@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
@@ -149,10 +150,11 @@ fn run_uback_pass(
     let batch_size = st.config.ingestion.effective_batch_size();
     let log_every = st.config.ingestion.log_every_batches.max(1);
     let io_workers = st.config.ingestion.effective_io_workers();
+    let yield_ms = st.config.ingestion.batch_yield_ms;
 
     info!(
-        "UBack scan complete: total={} pending={} skipped={} | batch_size={} io_workers={} | scan={}ms load_hashes={}ms filter={}ms",
-        total, pending.len(), skipped, batch_size, io_workers, scan_ms, load_hashes_ms, filter_ms
+        "UBack scan complete: total={} pending={} skipped={} | batch_size={} io_workers={} memory_mode={} yield={}ms | scan={}ms load_hashes={}ms filter={}ms",
+        total, pending.len(), skipped, batch_size, io_workers, st.config.ingestion.memory_mode, yield_ms, scan_ms, load_hashes_ms, filter_ms
     );
 
     // Dispatch Maildir .eml generation to the independent background worker in parallel!
@@ -185,6 +187,7 @@ fn run_uback_pass(
             .collect();
         let sqlite_ms = st.pipeline.write_index_batch(&batch_refs)?;
         cleanup_superseded_media(st, &messages, chunk)?;
+        st.db_dirty.store(true, Ordering::Relaxed);
 
         newly_indexed += chunk.len();
         total_sqlite_ms += sqlite_ms;
@@ -200,6 +203,10 @@ fn run_uback_pass(
                 "UBack sqlite batch {}/{}: {} msgs | sqlite={}ms ({:.1} msgs/s) | total_new={}",
                 batch_idx + 1, total_batches, chunk.len(), sqlite_ms, rate, newly_indexed
             );
+        }
+
+        if yield_ms > 0 && batch_idx + 1 < total_batches {
+            std::thread::sleep(Duration::from_millis(yield_ms));
         }
     }
 

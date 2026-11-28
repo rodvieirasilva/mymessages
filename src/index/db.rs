@@ -1,6 +1,8 @@
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
-use rusqlite::Connection;
+use rusqlite::{backup::Backup, Connection, OpenFlags};
 
 pub struct Database {
     conn: Connection,
@@ -49,6 +51,83 @@ impl Database {
         let db = Self { conn };
         db.init_schema("DELETE")?;
         Ok(db)
+    }
+
+    /// Open a `:memory:` SQLite database, hydrating it from `disk_path` if a valid
+    /// database file already exists on disk.
+    pub fn open_in_memory_from_disk<P: AsRef<Path>>(disk_path: P) -> Result<Self> {
+        let path_ref = disk_path.as_ref();
+        let mut mem_conn = Connection::open_in_memory()?;
+        if path_ref.is_file() && std::fs::metadata(path_ref).map(|m| m.len() > 0).unwrap_or(false) {
+            let src = Connection::open_with_flags(path_ref, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .with_context(|| format!("Failed to open disk DB {:?} for RAM hydration", path_ref))?;
+            let check: String = src.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+            if !check.eq_ignore_ascii_case("ok") {
+                anyhow::bail!("SQLite integrity check failed: {}", check);
+            }
+            let backup = Backup::new(&src, &mut mem_conn)
+                .context("Failed to initialize SQLite backup for RAM hydration")?;
+            backup
+                .run_to_completion(2000, Duration::from_millis(0), None)
+                .context("Failed to copy disk DB into RAM")?;
+        }
+        let db = Self { conn: mem_conn };
+        db.init_schema("MEMORY")?;
+        Ok(db)
+    }
+
+    /// Snapshot this database into a local file using the SQLite Online Backup API.
+    pub fn snapshot_to_file<P: AsRef<Path>>(&self, dest_path: P) -> Result<()> {
+        let dest = dest_path.as_ref();
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let _ = std::fs::remove_file(dest);
+        let mut dst_conn = Connection::open(dest)
+            .with_context(|| format!("Failed to open snapshot target {:?}", dest))?;
+        let backup = Backup::new(&self.conn, &mut dst_conn)
+            .context("Failed to initialize SQLite backup for disk sync")?;
+        backup
+            .run_to_completion(2000, Duration::from_millis(0), None)
+            .context("Failed to complete SQLite backup snapshot")?;
+        Ok(())
+    }
+
+    /// Atomically sync an in-memory `Database` to `target_path`:
+    /// 1. Snapshot RAM -> local temp file while holding the DB lock briefly.
+    /// 2. Release lock, then copy local temp file -> `<target_path>.sync.tmp` and rename atomically.
+    pub fn sync_to_disk(db: &Arc<Mutex<Database>>, target_path: &Path) -> Result<(u128, u128, u64)> {
+        let local_tmp = std::env::temp_dir().join(format!(
+            "mymessages_sync_{}_{}.sqlite3",
+            std::process::id(),
+            chrono::Utc::now().timestamp_millis()
+        ));
+
+        let t_snap = Instant::now();
+        {
+            let guard = db.lock().map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
+            guard.snapshot_to_file(&local_tmp)?;
+        }
+        let snap_ms = t_snap.elapsed().as_millis();
+
+        let t_copy = Instant::now();
+        let bytes = std::fs::metadata(&local_tmp).map(|m| m.len()).unwrap_or(0);
+        if let Some(parent) = target_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let remote_tmp = target_path.with_extension("sqlite3.sync.tmp");
+        std::fs::copy(&local_tmp, &remote_tmp)
+            .with_context(|| format!("Failed copying snapshot to {:?}", remote_tmp))?;
+        if let Err(_rename_err) = std::fs::rename(&remote_tmp, target_path) {
+            // Some SMB mounts reject atomic rename over an existing file
+            std::fs::copy(&remote_tmp, target_path)
+                .with_context(|| format!("Failed writing snapshot to {:?}", target_path))?;
+            let _ = std::fs::remove_file(&remote_tmp);
+        }
+        let _ = std::fs::remove_file(&local_tmp);
+        let copy_ms = t_copy.elapsed().as_millis();
+
+        Ok((snap_ms, copy_ms, bytes))
     }
 
     pub fn conn(&self) -> &Connection {
