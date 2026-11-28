@@ -1,3 +1,4 @@
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
@@ -6,6 +7,14 @@ use crate::api::state::AppState;
 use crate::config::{expand_tilde, CredentialsStore};
 use crate::index::load_indexed_hashes;
 use crate::models::CanonicalMessage;
+use crate::storage::StoragePipeline;
+
+struct MaildirJob {
+    messages: Arc<Vec<CanonicalMessage>>,
+    pending: Vec<(usize, String)>,
+    batch_size: usize,
+    log_every: usize,
+}
 
 pub fn spawn_uback_poller(state: AppState) {
     let Some(uback_cfg) = state.config.adapters.uback.clone() else { return };
@@ -16,6 +25,12 @@ pub fn spawn_uback_poller(state: AppState) {
     let backup_root = expand_tilde(&uback_cfg.backup_root);
     info!("Starting UBack background poller every {}s on {:?}", interval_secs, backup_root);
 
+    let maildir_tx = if state.pipeline.has_enabled_file_sink() {
+        Some(spawn_maildir_worker(state.pipeline.clone()))
+    } else {
+        None
+    };
+
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs));
         loop {
@@ -23,7 +38,8 @@ pub fn spawn_uback_poller(state: AppState) {
             let st = state.clone();
             let root = backup_root.clone();
             let cfg_clone = uback_cfg.clone();
-            let res = tokio::task::spawn_blocking(move || run_uback_pass(&st, root, cfg_clone)).await;
+            let tx_clone = maildir_tx.clone();
+            let res = tokio::task::spawn_blocking(move || run_uback_pass(&st, root, cfg_clone, tx_clone)).await;
 
             if let Ok(mut ing) = state.ingestion.lock() {
                 if ing.active {
@@ -42,10 +58,51 @@ pub fn spawn_uback_poller(state: AppState) {
     });
 }
 
+fn spawn_maildir_worker(pipeline: Arc<StoragePipeline>) -> mpsc::Sender<MaildirJob> {
+    let (tx, rx) = mpsc::channel::<MaildirJob>();
+    let _ = std::thread::Builder::new()
+        .name("uback-maildir-bg".to_string())
+        .spawn(move || {
+            while let Ok(job) = rx.recv() {
+                let t_start = Instant::now();
+                let total = job.pending.len();
+                let total_batches = total.div_ceil(job.batch_size);
+                let mut written = 0usize;
+                for (b_idx, chunk) in job.pending.chunks(job.batch_size).enumerate() {
+                    let refs: Vec<(&CanonicalMessage, &str)> = chunk
+                        .iter()
+                        .map(|(idx, h)| (&job.messages[*idx], h.as_str()))
+                        .collect();
+                    match pipeline.write_file_batch(&refs) {
+                        Ok(ms) => {
+                            written += refs.len();
+                            if b_idx == 0 || (b_idx + 1) % job.log_every == 0 || b_idx + 1 == total_batches {
+                                let rate = (refs.len() as f64 * 1000.0) / ms.max(1) as f64;
+                                info!(
+                                    "UBack maildir-bg batch {}/{}: {} eml | {}ms ({:.1} eml/s) | total_eml={}/{}",
+                                    b_idx + 1, total_batches, refs.len(), ms, rate, written, total
+                                );
+                            }
+                        }
+                        Err(e) => warn!("UBack maildir-bg batch {} error: {}", b_idx + 1, e),
+                    }
+                }
+                let elapsed_ms = t_start.elapsed().as_millis().max(1);
+                let rate = (written as f64 * 1000.0) / elapsed_ms as f64;
+                info!(
+                    "UBack maildir-bg finished: {}/{} eml in {}ms ({:.1} eml/s)",
+                    written, total, elapsed_ms, rate
+                );
+            }
+        });
+    tx
+}
+
 fn run_uback_pass(
     st: &AppState,
     root: std::path::PathBuf,
     cfg: crate::config::UbackAdapterConfig,
+    maildir_tx: Option<mpsc::Sender<MaildirJob>>,
 ) -> anyhow::Result<usize> {
     if let Ok(mut ing) = st.ingestion.lock() {
         ing.active = true;
@@ -64,7 +121,8 @@ fn run_uback_pass(
         warn!("UBack poller warning: {}", w);
     }
 
-    let total = summary.messages.len();
+    let messages = Arc::new(summary.messages);
+    let total = messages.len();
     if let Ok(mut ing) = st.ingestion.lock() {
         ing.phase = "indexing".to_string();
         ing.scanned_total = total;
@@ -78,11 +136,11 @@ fn run_uback_pass(
     let load_hashes_ms = t_hashes.elapsed().as_millis();
 
     let t_filter = Instant::now();
-    let mut pending: Vec<(&CanonicalMessage, String)> = Vec::new();
-    for msg in &summary.messages {
+    let mut pending: Vec<(usize, String)> = Vec::new();
+    for (idx, msg) in messages.iter().enumerate() {
         let hash = msg.compute_content_hash();
         if existing_hashes.insert(hash.clone()) {
-            pending.push((msg, hash));
+            pending.push((idx, hash));
         }
     }
     let filter_ms = t_filter.elapsed().as_millis();
@@ -97,42 +155,60 @@ fn run_uback_pass(
         total, pending.len(), skipped, batch_size, io_workers, scan_ms, load_hashes_ms, filter_ms
     );
 
+    // Dispatch Maildir .eml generation to the independent background worker in parallel!
+    if let Some(ref tx) = maildir_tx {
+        if !pending.is_empty() {
+            let _ = tx.send(MaildirJob {
+                messages: Arc::clone(&messages),
+                pending: pending.clone(),
+                batch_size,
+                log_every,
+            });
+            info!("UBack queued {} messages for independent background Maildir export", pending.len());
+        }
+    }
+
+    // Index strictly into SQLite at full speed with deterministic EML paths
     let mut newly_indexed = 0usize;
-    let mut total_maildir_ms = 0u128;
     let mut total_sqlite_ms = 0u128;
     let total_batches = pending.len().div_ceil(batch_size);
 
     for (batch_idx, chunk) in pending.chunks(batch_size).enumerate() {
-        let batch_refs: Vec<(&CanonicalMessage, &str)> =
-            chunk.iter().map(|(m, h)| (*m, h.as_str())).collect();
-        let timing = st.pipeline.write_batch(&batch_refs)?;
-        cleanup_superseded_media(st, chunk)?;
+        let eml_paths: Vec<String> = chunk
+            .iter()
+            .map(|(idx, h)| st.pipeline.expected_eml_path(&messages[*idx], h))
+            .collect();
+        let batch_refs: Vec<(&CanonicalMessage, &str, &str)> = chunk
+            .iter()
+            .zip(eml_paths.iter())
+            .map(|((idx, h), p)| (&messages[*idx], h.as_str(), p.as_str()))
+            .collect();
+        let sqlite_ms = st.pipeline.write_index_batch(&batch_refs)?;
+        cleanup_superseded_media(st, &messages, chunk)?;
 
-        newly_indexed += timing.count;
-        total_maildir_ms += timing.maildir_ms;
-        total_sqlite_ms += timing.sqlite_ms;
+        newly_indexed += chunk.len();
+        total_sqlite_ms += sqlite_ms;
 
         if let Ok(mut ing) = st.ingestion.lock() {
             ing.processed = skipped + newly_indexed;
             ing.newly_indexed = newly_indexed;
         }
 
-        let batch_ms = (timing.maildir_ms + timing.sqlite_ms).max(1);
-        let rate = (timing.count as f64 * 1000.0) / batch_ms as f64;
         if batch_idx == 0 || (batch_idx + 1) % log_every == 0 || batch_idx + 1 == total_batches {
+            let rate = (chunk.len() as f64 * 1000.0) / sqlite_ms.max(1) as f64;
             info!(
-                "UBack batch {}/{}: {} msgs | maildir={}ms sqlite={}ms ({:.1} msgs/s) | total_new={}",
-                batch_idx + 1, total_batches, timing.count, timing.maildir_ms, timing.sqlite_ms, rate, newly_indexed
+                "UBack sqlite batch {}/{}: {} msgs | sqlite={}ms ({:.1} msgs/s) | total_new={}",
+                batch_idx + 1, total_batches, chunk.len(), sqlite_ms, rate, newly_indexed
             );
         }
     }
 
     if newly_indexed > 0 {
         let elapsed_ms = t_pass.elapsed().as_millis().max(1);
-        let overall_rate = (newly_indexed as f64 * 1000.0) / elapsed_ms as f64;
+        let sql_rate = (newly_indexed as f64 * 1000.0) / total_sqlite_ms.max(1) as f64;
         info!(
-            "UBack pass summary: indexed={} | scan={}ms maildir={}ms sqlite={}ms total={}ms ({:.1} msgs/s)",
-            newly_indexed, scan_ms, total_maildir_ms, total_sqlite_ms, elapsed_ms, overall_rate
+            "UBack sqlite pass summary: indexed={} | scan={}ms sqlite={}ms ({:.1} msgs/s) total={}ms",
+            newly_indexed, scan_ms, total_sqlite_ms, sql_rate, elapsed_ms
         );
     }
 
@@ -148,10 +224,12 @@ fn run_uback_pass(
 
 fn cleanup_superseded_media(
     st: &AppState,
-    chunk: &[(&CanonicalMessage, String)],
+    messages: &[CanonicalMessage],
+    chunk: &[(usize, String)],
 ) -> anyhow::Result<()> {
     let mut ext_paths: Vec<String> = Vec::new();
-    for (msg, _) in chunk {
+    for (idx, _) in chunk {
+        let msg = &messages[*idx];
         if msg.id.starts_with("uback_media_") {
             continue;
         }

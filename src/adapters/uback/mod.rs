@@ -217,30 +217,58 @@ impl UbackAdapter {
             }
         }
 
+        // Open full msgstore first (if available) to extract `@lid` -> phone JID mappings
+        // so delta DBs (which omit `jid_map`) also resolve LID senders to real numbers / VCF names.
+        let mut opened_msgstore = None;
+        let mut msgstore_open_err = None;
+        let mut lid_map = std::collections::HashMap::new();
+        if let Some(ref db_file) = msgstore_file {
+            match open_or_decrypt_db(db_file, &target.account, &self.credentials) {
+                Ok(temp_msgstore) => {
+                    lid_map = msgstore::read_lid_map(temp_msgstore.path());
+                    opened_msgstore = Some(temp_msgstore);
+                }
+                Err(e) => {
+                    msgstore_open_err = Some((db_file.clone(), e));
+                }
+            }
+        }
+
         let mut all_messages = Vec::new();
         for delta_path in &delta_dbs {
-            match msgstore::read_msgstore(delta_path, &target.account, &target.source, &contacts, &media_index) {
+            match msgstore::read_msgstore_with_lids(
+                delta_path,
+                &target.account,
+                &target.source,
+                &contacts,
+                &media_index,
+                &lid_map,
+            ) {
                 Ok(msgs) => all_messages.extend(msgs),
                 Err(e) => warnings.push(format!("Failed reading delta {:?}: {}", delta_path, e)),
             }
         }
 
-        if let Some(db_file) = msgstore_file {
-            match open_or_decrypt_db(&db_file, &target.account, &self.credentials) {
-                Ok(temp_msgstore) => {
-                    let msgs = msgstore::read_msgstore(
-                        temp_msgstore.path(),
-                        &target.account,
-                        &target.source,
-                        &contacts,
-                        &media_index,
-                    )?;
-                    all_messages.extend(msgs);
-                }
-                Err(e) if !all_messages.is_empty() => {
-                    warnings.push(format!("Skipped encrypted DB {:?} (already loaded {} delta msgs): {}", db_file, all_messages.len(), e));
-                }
-                Err(e) => return Err(e),
+        if let Some(temp_msgstore) = opened_msgstore {
+            let msgs = msgstore::read_msgstore_with_lids(
+                temp_msgstore.path(),
+                &target.account,
+                &target.source,
+                &contacts,
+                &media_index,
+                &lid_map,
+            )?;
+            all_messages.extend(msgs);
+        } else if let Some((db_file, e)) = msgstore_open_err {
+            if !all_messages.is_empty() {
+                warnings.push(format!(
+                    "Skipped encrypted DB {:?} (already loaded {} delta msgs): {}",
+                    db_file,
+                    all_messages.len(),
+                    e
+                ));
+            } else {
+                return Err(e);
             }
         }
 

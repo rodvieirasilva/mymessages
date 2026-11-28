@@ -125,6 +125,54 @@ impl StoragePipeline {
         })
     }
 
+    /// Compute the deterministic relative EML path for a message without performing any disk I/O.
+    pub fn expected_eml_path(&self, msg: &CanonicalMessage, content_hash: &str) -> String {
+        for sink in &self.sinks {
+            if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail")) {
+                if let Some(p) = sink.expected_path(msg, content_hash) {
+                    return p;
+                }
+            }
+        }
+        String::new()
+    }
+
+    pub fn has_enabled_file_sink(&self) -> bool {
+        self.sinks
+            .iter()
+            .any(|s| s.is_enabled() && (s.name().contains("maildir") || s.name().contains("mail")))
+    }
+
+    /// Write a batch strictly to index sinks (SQLite) using precomputed EML paths.
+    pub fn write_index_batch(&self, items: &[(&CanonicalMessage, &str, &str)]) -> Result<u128> {
+        if items.is_empty() {
+            return Ok(0);
+        }
+        let t_sql = std::time::Instant::now();
+        for sink in &self.sinks {
+            if sink.is_enabled() && !sink.name().contains("maildir") && !sink.name().contains("mail") {
+                sink.write_batch_with_paths(items)?;
+            }
+        }
+        Ok(t_sql.elapsed().as_millis())
+    }
+
+    /// Write a batch strictly to file sinks (Maildir), independent of SQLite indexing.
+    pub fn write_file_batch(&self, items: &[(&CanonicalMessage, &str)]) -> Result<u128> {
+        if items.is_empty() {
+            return Ok(0);
+        }
+        let t_mail = std::time::Instant::now();
+        let empty_items: Vec<(&CanonicalMessage, &str, &str)> =
+            items.iter().map(|&(m, h)| (m, h, "")).collect();
+        for sink in &self.sinks {
+            if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail")) {
+                sink.write_batch_with_paths(&empty_items)?;
+            }
+        }
+        Ok(t_mail.elapsed().as_millis())
+    }
+
     pub fn list_sinks(&self) -> Vec<(&str, bool)> {
         self.sinks.iter().map(|s| (sink_name(s.as_ref()), s.is_enabled())).collect()
     }

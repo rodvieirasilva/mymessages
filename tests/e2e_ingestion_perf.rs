@@ -6,7 +6,7 @@ use chrono::{TimeZone, Utc};
 use rusqlite::Connection;
 
 use mymessages::adapters::uback::media_index::UbackMediaIndex;
-use mymessages::adapters::uback::msgstore::read_msgstore;
+use mymessages::adapters::uback::msgstore::{read_lid_map, read_msgstore, read_msgstore_with_lids};
 use mymessages::adapters::uback::wa_contacts::WaContact;
 use mymessages::config::{AppConfig, StorageEntry};
 use mymessages::index::{load_indexed_hashes, Database};
@@ -173,6 +173,79 @@ fn test_msgstore_lid_resolution_via_jid_map() {
     assert_eq!(msgs[1].sender.id, "5521988887777@s.whatsapp.net");
     assert_eq!(msgs[1].sender.name.as_deref(), Some("5521988887777"));
     assert_eq!(msgs[1].sender.phone_number.as_deref(), Some("5521988887777"));
+
+    // Now test cross-DB lid_map: a delta DB with NO jid_map table still resolves @lid using full msgstore's lid_map!
+    let lid_map = read_lid_map(&db_path);
+    assert_eq!(lid_map.get("2658651881663@lid").map(|s| s.as_str()), Some("5511999998888@s.whatsapp.net"));
+
+    let delta_path = dir.join("msgstore_delta.db");
+    let dconn = Connection::open(&delta_path).unwrap();
+    dconn.execute_batch(
+        "
+        CREATE TABLE jid (_id INTEGER PRIMARY KEY, raw_string TEXT);
+        CREATE TABLE chat (_id INTEGER PRIMARY KEY, jid_row_id INTEGER, subject TEXT);
+        CREATE TABLE message (
+            _id INTEGER PRIMARY KEY, key_id TEXT, chat_row_id INTEGER,
+            from_me INTEGER, sender_jid_row_id INTEGER, timestamp INTEGER, text_data TEXT
+        );
+        INSERT INTO jid (_id, raw_string) VALUES (1, '120363000000@g.us'), (2, '2658651881663@lid');
+        INSERT INTO chat (_id, jid_row_id, subject) VALUES (10, 1, 'Family Group');
+        INSERT INTO message (_id, key_id, chat_row_id, from_me, sender_jid_row_id, timestamp, text_data)
+            VALUES (200, 'delta_m1', 10, 0, 2, 1730000005000, 'Delta msg from LID');
+        ",
+    )
+    .unwrap();
+    drop(dconn);
+
+    let delta_msgs = read_msgstore_with_lids(&delta_path, "acct", "whatsapp", &contacts, &media_index, &lid_map).unwrap();
+    assert_eq!(delta_msgs.len(), 1);
+    assert_eq!(delta_msgs[0].sender.id, "5511999998888@s.whatsapp.net");
+    assert_eq!(delta_msgs[0].sender.name.as_deref(), Some("Maria Silva"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_independent_sqlite_and_maildir_parallel_sinks() {
+    let dir = std::env::temp_dir().join(format!("mymessages_split_sinks_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let db = Arc::new(Mutex::new(Database::open(dir.join("messages.sqlite3")).unwrap()));
+    let mail = Arc::new(MaildirStorage::new(dir.join("mail")));
+    let mut cfg = AppConfig::default();
+    cfg.storages = vec![
+        StorageEntry::new_maildir("maildir", dir.join("mail")),
+        StorageEntry::new_sqlite("sqlite", dir.join("messages.sqlite3")),
+    ];
+    let pipeline = Arc::new(StoragePipeline::from_config(&cfg, db.clone(), mail));
+    let items = make_sample_messages(50);
+
+    // 1. Write SQLite independently with deterministic expected_eml_path
+    let expected_paths: Vec<String> = items
+        .iter()
+        .map(|(m, h)| pipeline.expected_eml_path(m, h))
+        .collect();
+    let idx_refs: Vec<(&CanonicalMessage, &str, &str)> = items
+        .iter()
+        .zip(expected_paths.iter())
+        .map(|((m, h), p)| (m, h.as_str(), p.as_str()))
+        .collect();
+    pipeline.write_index_batch(&idx_refs).unwrap();
+
+    // 2. Write Maildir independently
+    let file_refs: Vec<(&CanonicalMessage, &str)> = items.iter().map(|(m, h)| (m, h.as_str())).collect();
+    pipeline.write_file_batch(&file_refs).unwrap();
+
+    // Verify every SQLite eml_path matches an actual file written by the independent Maildir sink!
+    let guard = db.lock().unwrap();
+    let mut stmt = guard.conn().prepare("SELECT eml_path FROM messages").unwrap();
+    let db_paths: Vec<String> = stmt.query_map([], |r| r.get(0)).unwrap().flatten().collect();
+    assert_eq!(db_paths.len(), 50);
+    for rel in &db_paths {
+        assert!(!rel.is_empty());
+        assert!(dir.join(rel).exists(), "Expected EML file at {:?}", dir.join(rel));
+    }
 
     let _ = fs::remove_dir_all(&dir);
 }
