@@ -68,10 +68,23 @@ impl Database {
         }
     }
 
+    pub fn apply_tuning(&self, cfg: &crate::config::IngestionConfig) -> Result<()> {
+        let sync_mode = cfg.sanitized_synchronous();
+        let cache_kb = cfg.sqlite_cache_kb.max(1024);
+        self.conn.execute_batch(&format!(
+            "PRAGMA synchronous = {}; PRAGMA cache_size = -{};",
+            sync_mode, cache_kb
+        ))?;
+        Ok(())
+    }
+
     fn init_schema(&self, journal_mode: &str) -> Result<()> {
         self.conn.execute_batch(&format!(
             "
             PRAGMA journal_mode = {};
+            PRAGMA synchronous = NORMAL;
+            PRAGMA cache_size = -32000;
+            PRAGMA temp_store = MEMORY;
             PRAGMA foreign_keys = ON;
             ",
             journal_mode

@@ -1,15 +1,19 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use anyhow::{Context, Result};
 
 pub struct MaildirStorage {
     pub root_dir: PathBuf,
+    initialized_dirs: Mutex<HashSet<PathBuf>>,
 }
 
 impl MaildirStorage {
     pub fn new<P: AsRef<Path>>(root_dir: P) -> Self {
         Self {
             root_dir: root_dir.as_ref().to_path_buf(),
+            initialized_dirs: Mutex::new(HashSet::new()),
         }
     }
 
@@ -50,12 +54,20 @@ impl MaildirStorage {
 
     pub fn init_chat_folders(&self, source: &str, account: &str, chat_id: &str) -> Result<PathBuf> {
         let chat_dir = self.get_chat_dir_for_account(source, account, chat_id);
+        if let Ok(cache) = self.initialized_dirs.lock() {
+            if cache.contains(&chat_dir) {
+                return Ok(chat_dir);
+            }
+        }
         fs::create_dir_all(chat_dir.join("tmp"))
             .with_context(|| format!("Failed to create maildir tmp in {:?}", chat_dir))?;
         fs::create_dir_all(chat_dir.join("new"))
             .with_context(|| format!("Failed to create maildir new in {:?}", chat_dir))?;
         fs::create_dir_all(chat_dir.join("cur"))
             .with_context(|| format!("Failed to create maildir cur in {:?}", chat_dir))?;
+        if let Ok(mut cache) = self.initialized_dirs.lock() {
+            cache.insert(chat_dir.clone());
+        }
         Ok(chat_dir)
     }
 

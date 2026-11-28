@@ -1,12 +1,25 @@
+use std::collections::HashSet;
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
 pub fn is_hash_indexed(conn: &Connection, content_hash: &str) -> Result<bool> {
     let mut stmt = conn
-        .prepare("SELECT 1 FROM indexed_hashes WHERE content_hash = ?1")
+        .prepare_cached("SELECT 1 FROM indexed_hashes WHERE content_hash = ?1")
         .context("Failed to prepare check indexed hash query")?;
     let exists = stmt.exists([content_hash])?;
     Ok(exists)
+}
+
+pub fn load_indexed_hashes(conn: &Connection) -> Result<HashSet<String>> {
+    let mut stmt = conn
+        .prepare("SELECT content_hash FROM indexed_hashes")
+        .context("Failed to prepare load indexed hashes query")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut set = HashSet::new();
+    for h in rows.flatten() {
+        set.insert(h);
+    }
+    Ok(set)
 }
 
 pub fn record_hash(conn: &Connection, content_hash: &str) -> Result<()> {

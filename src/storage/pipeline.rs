@@ -13,6 +13,13 @@ pub struct StorageReport {
     pub db_indexed: bool,
 }
 
+#[derive(Default, Debug, Clone, Copy)]
+pub struct BatchTiming {
+    pub count: usize,
+    pub maildir_ms: u128,
+    pub sqlite_ms: u128,
+}
+
 pub struct StoragePipeline {
     sinks: Vec<Arc<dyn StorageSink>>,
 }
@@ -36,7 +43,11 @@ impl StoragePipeline {
                     } else {
                         Arc::new(MaildirStorage::new(&entry.path))
                     };
-                    pipeline.add_sink(Arc::new(MaildirSink::new(&entry.name, entry.enabled, storage)));
+                    let sink = MaildirSink::new(&entry.name, entry.enabled, storage).with_parallelism(
+                        config.ingestion.effective_io_workers(),
+                        config.ingestion.parallel_threshold,
+                    );
+                    pipeline.add_sink(Arc::new(sink));
                 }
                 StorageType::Sqlite => {
                     pipeline.add_sink(Arc::new(SqliteSink::new(&entry.name, entry.enabled, db.clone())));
@@ -69,6 +80,49 @@ impl StoragePipeline {
         }
 
         Ok(report)
+    }
+
+    pub fn write_batch(&self, items: &[(&CanonicalMessage, &str)]) -> Result<BatchTiming> {
+        if items.is_empty() {
+            return Ok(BatchTiming::default());
+        }
+        let mut eml_paths: Vec<String> = vec![String::new(); items.len()];
+
+        // 1. Run file sinks (Maildir) in parallel batches
+        let t_mail = std::time::Instant::now();
+        let empty_items: Vec<(&CanonicalMessage, &str, &str)> =
+            items.iter().map(|&(m, h)| (m, h, "")).collect();
+        for sink in &self.sinks {
+            if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail")) {
+                let paths = sink.write_batch_with_paths(&empty_items)?;
+                for (slot, res) in eml_paths.iter_mut().zip(paths.into_iter()) {
+                    if let Some(p) = res {
+                        *slot = p;
+                    }
+                }
+            }
+        }
+        let maildir_ms = t_mail.elapsed().as_millis();
+
+        // 2. Run index sinks (SQLite) in a single transaction per batch
+        let t_sql = std::time::Instant::now();
+        let indexed_items: Vec<(&CanonicalMessage, &str, &str)> = items
+            .iter()
+            .zip(eml_paths.iter())
+            .map(|(&(m, h), p)| (m, h, p.as_str()))
+            .collect();
+        for sink in &self.sinks {
+            if sink.is_enabled() && !sink.name().contains("maildir") && !sink.name().contains("mail") {
+                sink.write_batch_with_paths(&indexed_items)?;
+            }
+        }
+        let sqlite_ms = t_sql.elapsed().as_millis();
+
+        Ok(BatchTiming {
+            count: items.len(),
+            maildir_ms,
+            sqlite_ms,
+        })
     }
 
     pub fn list_sinks(&self) -> Vec<(&str, bool)> {

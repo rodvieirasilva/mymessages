@@ -18,6 +18,13 @@ fn table_exists(conn: &Connection, name: &str) -> bool {
     .unwrap_or(false)
 }
 
+fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
+    let sql = format!("PRAGMA table_info({})", table);
+    let Ok(mut stmt) = conn.prepare(&sql) else { return false };
+    let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) else { return false };
+    rows.flatten().any(|c| c.eq_ignore_ascii_case(column))
+}
+
 pub fn read_msgstore(
     msgstore_path: &Path,
     account: &str,
@@ -31,10 +38,26 @@ pub fn read_msgstore(
     let sql = if table_exists(&conn, "message") {
         let has_chat = table_exists(&conn, "chat");
         let has_jid = table_exists(&conn, "jid");
+        let has_jid_map = has_jid
+            && table_exists(&conn, "jid_map")
+            && column_exists(&conn, "jid_map", "lid_row_id")
+            && column_exists(&conn, "jid_map", "jid_row_id");
         let has_media = table_exists(&conn, "message_media");
-        let chat_jid_expr = if has_chat && has_jid { "COALESCE(cj.raw_string, 'unknown@s.whatsapp.net')" } else { "'unknown@s.whatsapp.net'" };
+        let chat_jid_expr = if has_chat && has_jid_map {
+            "COALESCE(cjp.raw_string, cj.raw_string, 'unknown@s.whatsapp.net')"
+        } else if has_chat && has_jid {
+            "COALESCE(cj.raw_string, 'unknown@s.whatsapp.net')"
+        } else {
+            "'unknown@s.whatsapp.net'"
+        };
         let subject_expr = if has_chat { "c.subject" } else { "NULL" };
-        let sender_expr = if has_jid { "COALESCE(sj.raw_string, '')" } else { "''" };
+        let sender_expr = if has_jid_map {
+            "COALESCE(sjp.raw_string, sj.raw_string, '')"
+        } else if has_jid {
+            "COALESCE(sj.raw_string, '')"
+        } else {
+            "''"
+        };
         let media_cols = if has_media {
             "mm.file_path, mm.mime_type, mm.media_name, mm.media_caption, mm.file_size, mm.media_duration, mm.file_hash"
         } else {
@@ -43,7 +66,15 @@ pub fn read_msgstore(
         let mut joins = String::new();
         if has_chat { joins.push_str(" LEFT JOIN chat c ON c._id = m.chat_row_id"); }
         if has_chat && has_jid { joins.push_str(" LEFT JOIN jid cj ON cj._id = c.jid_row_id"); }
+        if has_chat && has_jid_map {
+            joins.push_str(" LEFT JOIN jid_map cjm ON cjm.lid_row_id = c.jid_row_id");
+            joins.push_str(" LEFT JOIN jid cjp ON cjp._id = cjm.jid_row_id");
+        }
         if has_jid { joins.push_str(" LEFT JOIN jid sj ON sj._id = m.sender_jid_row_id"); }
+        if has_jid_map {
+            joins.push_str(" LEFT JOIN jid_map sjm ON sjm.lid_row_id = m.sender_jid_row_id");
+            joins.push_str(" LEFT JOIN jid sjp ON sjp._id = sjm.jid_row_id");
+        }
         if has_media { joins.push_str(" LEFT JOIN message_media mm ON mm.message_row_id = m._id"); }
         format!(
             "SELECT COALESCE(m.key_id, CAST(m._id AS TEXT)), {chat_jid_expr}, {subject_expr},

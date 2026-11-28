@@ -70,11 +70,79 @@ impl StorageEntry {
     }
 }
 
+fn default_batch_size() -> usize { 500 }
+fn default_parallel_threshold() -> usize { 4 }
+fn default_log_every_batches() -> usize { 5 }
+fn default_sqlite_cache_kb() -> i64 { 32_000 }
+fn default_sqlite_synchronous() -> String { "NORMAL".to_string() }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IngestionConfig {
+    /// Messages grouped per Maildir + SQLite batch transaction.
+    #[serde(default = "default_batch_size")]
+    pub batch_size: usize,
+    /// Parallel I/O worker threads for Maildir writes. `0` = auto-detect CPU cores.
+    #[serde(default)]
+    pub io_workers: usize,
+    /// Minimum batch size before fanning out across parallel worker threads.
+    #[serde(default = "default_parallel_threshold")]
+    pub parallel_threshold: usize,
+    /// Emit timing breakdown logs every N batches.
+    #[serde(default = "default_log_every_batches")]
+    pub log_every_batches: usize,
+    /// SQLite page cache size in KiB (default 32000 = ~32 MB).
+    #[serde(default = "default_sqlite_cache_kb")]
+    pub sqlite_cache_kb: i64,
+    /// SQLite PRAGMA synchronous mode (OFF | NORMAL | FULL | EXTRA).
+    #[serde(default = "default_sqlite_synchronous")]
+    pub sqlite_synchronous: String,
+}
+
+impl Default for IngestionConfig {
+    fn default() -> Self {
+        Self {
+            batch_size: default_batch_size(),
+            io_workers: 0,
+            parallel_threshold: default_parallel_threshold(),
+            log_every_batches: default_log_every_batches(),
+            sqlite_cache_kb: default_sqlite_cache_kb(),
+            sqlite_synchronous: default_sqlite_synchronous(),
+        }
+    }
+}
+
+impl IngestionConfig {
+    pub fn effective_io_workers(&self) -> usize {
+        if self.io_workers > 0 {
+            self.io_workers
+        } else {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
+        }
+    }
+
+    pub fn effective_batch_size(&self) -> usize {
+        self.batch_size.max(1)
+    }
+
+    pub fn sanitized_synchronous(&self) -> &'static str {
+        match self.sqlite_synchronous.trim().to_ascii_uppercase().as_str() {
+            "OFF" => "OFF",
+            "FULL" => "FULL",
+            "EXTRA" => "EXTRA",
+            _ => "NORMAL",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppConfig {
     pub server: ServerConfig,
     pub storages: Vec<StorageEntry>,
     pub adapters: AdaptersConfig,
+    #[serde(default)]
+    pub ingestion: IngestionConfig,
     #[serde(default)]
     pub external_media_roots: Vec<PathBuf>,
 }
@@ -88,6 +156,7 @@ impl Default for AppConfig {
                 StorageEntry::new_sqlite("sqlite", "./data/messages.sqlite3"),
             ],
             adapters: AdaptersConfig::default(),
+            ingestion: IngestionConfig::default(),
             external_media_roots: Vec::new(),
         }
     }
