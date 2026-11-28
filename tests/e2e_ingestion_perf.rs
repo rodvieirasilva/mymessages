@@ -294,3 +294,91 @@ fn test_memory_mode_sync_to_disk_and_rehydrate() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_e2e_cross_host_media_path_remapping() {
+    use axum::{body::Body, http::{Request, StatusCode}};
+    use http_body_util::BodyExt;
+    use mymessages::api::{create_router, state::AppState};
+    use mymessages::models::CanonicalAttachment;
+    use tower::ServiceExt;
+
+    let dir = std::env::temp_dir().join(format!("mymessages_e2e_remap_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+
+    let indexer_root = dir.join("host_nas").join("phone");
+    let runner_root = dir.join("docker_mount").join("phone");
+    let rel_file = "acct/whatsapp/Media/IMG-test.jpg";
+    let indexer_file = indexer_root.join(rel_file);
+    fs::create_dir_all(indexer_file.parent().unwrap()).unwrap();
+    let payload = b"JPEG_BINARY_CONTENT_12345";
+    fs::write(&indexer_file, payload).unwrap();
+
+    // 1. Indexer stores message with host path `indexer_file`
+    let db_path = dir.join("messages.sqlite3");
+    let db = Database::open(&db_path).unwrap();
+    let mut cfg = AppConfig::default();
+    cfg.storages = vec![StorageEntry::new_sqlite("sqlite", &db_path)];
+    let msg = CanonicalMessage {
+        id: "remap_msg_1".into(),
+        source: "whatsapp".into(),
+        account: "acct".into(),
+        conversation_id: "chat_1".into(),
+        conversation_name: Some("Remap Chat".into()),
+        is_group: false,
+        sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+        recipients: vec![],
+        timestamp: Utc::now(),
+        body: Some("Photo".into()),
+        attachments: vec![CanonicalAttachment::from_external(
+            Some("IMG-test.jpg".into()),
+            "image/jpeg".into(),
+            indexer_file.clone(),
+            payload.len() as u64,
+            "sha_remap_1".into(),
+        )],
+        reply_to_id: None,
+        is_from_me: false,
+        raw_payload: serde_json::json!({}),
+    };
+    let hash = msg.compute_content_hash();
+    {
+        let mut db_mut = db;
+        mymessages::index::index_messages_batch(db_mut.conn_mut(), &[(&msg, hash.as_str(), "")]).unwrap();
+    }
+
+    // 2. Simulate Runner (Docker) where the same files are mounted at `runner_root` instead of `indexer_root`
+    fs::create_dir_all(runner_root.parent().unwrap()).unwrap();
+    fs::rename(&indexer_root, &runner_root).unwrap();
+    assert!(!indexer_file.exists());
+
+    let mut runner_cfg = AppConfig::default();
+    runner_cfg.storages = vec![StorageEntry::new_sqlite("sqlite", &db_path)];
+    runner_cfg.external_media_path_mappings.insert(
+        indexer_root.to_string_lossy().to_string(),
+        runner_root.clone(),
+    );
+
+    let runner_db = Database::open(&db_path).unwrap();
+    let att_id: String = runner_db
+        .conn()
+        .query_row("SELECT id FROM attachments LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+    let state = AppState::new(runner_db, dir.clone(), runner_cfg);
+    let app = create_router(state, None);
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/attachments/{}", att_id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&body[..], payload);
+
+    let _ = fs::remove_dir_all(&dir);
+}
