@@ -68,7 +68,8 @@ fn read_external_attachment(
     state: &AppState,
     ext_path: &StdPath,
 ) -> Result<Vec<u8>, (StatusCode, String)> {
-    let canonical_target = fs::canonicalize(ext_path)
+    let resolved_path = state.config.resolve_external_media_path(ext_path);
+    let canonical_target = fs::canonicalize(&resolved_path)
         .map_err(|_| (StatusCode::NOT_FOUND, "External attachment file not found".into()))?;
 
     let mut allowed_roots = state.config.allowed_media_roots();

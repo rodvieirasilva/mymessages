@@ -122,3 +122,18 @@ Because all platform specifics stop at the adapter level, adding new platforms i
 | **Signal** | `signal` | `signal-backup-decode` output | Batch CLI import |
 | **Discord** | `discord` | Discord Bot Gateway / Webhook | Live Webhook or Export |
 | **SMS** | `sms` | SMS Backup & Restore XML | Batch CLI import |
+
+---
+
+### Cross-Host / Docker Path Remapping (`external_media_path_mappings`)
+
+By default, UBack indexes media attachments by storing their original filesystem path in `attachments.external_path` (zero-duplication).
+
+If you **index on one machine** (e.g., your workstation) and **serve the same SQLite database from another environment** (e.g., a Docker container) where the media folder is mounted at a different path, configure `[external_media_path_mappings]` in `mymessages.toml`:
+
+```toml
+[external_media_path_mappings]
+"/home/user/NAS/phone" = "/data/phone"
+```
+
+When `/v1/attachments/{id}` serves an attachment, `mymessages` rewrites the indexed prefix (`/home/user/NAS/phone/...` → `/data/phone/...`) and automatically allows the mapped target directory as a valid media root.

@@ -38,3 +38,15 @@ fn test_config_save_and_load() {
 
     let _ = fs::remove_file(temp_file);
 }
+
+#[test]
+fn test_external_media_path_remapping() {
+    let mut cfg = AppConfig::default();
+    cfg.external_media_path_mappings.insert(
+        "/home/host/NAS/phone".to_string(),
+        PathBuf::from("/data/phone"),
+    );
+    let mapped = cfg.resolve_external_media_path(Path::new("/home/host/NAS/phone/acct/whatsapp/IMG-1.jpg"));
+    assert_eq!(mapped, PathBuf::from("/data/phone/acct/whatsapp/IMG-1.jpg"));
+    assert!(cfg.allowed_media_roots().contains(&PathBuf::from("/data/phone")));
+}
