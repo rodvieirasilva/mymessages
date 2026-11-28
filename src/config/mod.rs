@@ -1,6 +1,7 @@
 pub mod adapters;
 pub mod credentials;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
@@ -159,6 +160,10 @@ pub struct AppConfig {
     pub ingestion: IngestionConfig,
     #[serde(default)]
     pub external_media_roots: Vec<PathBuf>,
+    /// Rewrite indexed `external_path` prefixes when the runner (e.g. Docker) mounts
+    /// the same media directory at a different path than the indexer.
+    #[serde(default)]
+    pub external_media_path_mappings: BTreeMap<String, PathBuf>,
 }
 
 impl Default for AppConfig {
@@ -172,6 +177,7 @@ impl Default for AppConfig {
             adapters: AdaptersConfig::default(),
             ingestion: IngestionConfig::default(),
             external_media_roots: Vec::new(),
+            external_media_path_mappings: BTreeMap::new(),
         }
     }
 }
@@ -198,6 +204,11 @@ impl AppConfig {
                 roots.push(expand_tilde(p));
             }
         }
+        for target in self.external_media_path_mappings.values() {
+            if !target.as_os_str().is_empty() {
+                roots.push(expand_tilde(target));
+            }
+        }
         if let Some(ref uback) = self.adapters.uback {
             if !uback.backup_root.as_os_str().is_empty() {
                 roots.push(expand_tilde(&uback.backup_root));
@@ -209,6 +220,25 @@ impl AppConfig {
             }
         }
         roots
+    }
+
+    /// Remap an indexed `external_path` using `external_media_path_mappings`
+    /// (longest matching prefix wins). Falls back to `raw` unchanged if no mapping matches.
+    pub fn resolve_external_media_path(&self, raw: &Path) -> PathBuf {
+        let mut pairs: Vec<(PathBuf, PathBuf)> = self
+            .external_media_path_mappings
+            .iter()
+            .filter(|(k, v)| !k.trim().is_empty() && !v.as_os_str().is_empty())
+            .map(|(k, v)| (expand_tilde(Path::new(k)), expand_tilde(v)))
+            .collect();
+        pairs.sort_by_key(|(from, _)| std::cmp::Reverse(from.as_os_str().len()));
+
+        for (from_prefix, to_prefix) in pairs {
+            if let Ok(rel) = raw.strip_prefix(&from_prefix) {
+                return to_prefix.join(rel);
+            }
+        }
+        raw.to_path_buf()
     }
 
     pub fn load_from_file<P: AsRef<Path>>(path: P) -> Result<Self> {
