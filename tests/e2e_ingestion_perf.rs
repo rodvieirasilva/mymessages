@@ -249,3 +249,48 @@ fn test_independent_sqlite_and_maildir_parallel_sinks() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_memory_mode_sync_to_disk_and_rehydrate() {
+    let dir = std::env::temp_dir().join(format!("mymessages_mem_sync_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let disk_path = dir.join("messages.sqlite3");
+
+    // 1. Start fresh in memory_mode and index 100 messages
+    let mem_db = Arc::new(Mutex::new(Database::open_in_memory_from_disk(&disk_path).unwrap()));
+    let items = make_sample_messages(100);
+    {
+        let mut guard = mem_db.lock().unwrap();
+        let refs: Vec<(&CanonicalMessage, &str, &str)> = items.iter().map(|(m, h)| (m, h.as_str(), "")).collect();
+        mymessages::index::index_messages_batch(guard.conn_mut(), &refs).unwrap();
+    }
+
+    // 2. Sync RAM -> disk atomically
+    let (snap_ms, copy_ms, bytes) = Database::sync_to_disk(&mem_db, &disk_path).unwrap();
+    assert!(bytes > 0);
+    assert!(disk_path.exists());
+    eprintln!("[MEM_SYNC] 100 msgs -> {} bytes (snap={}ms copy={}ms)", bytes, snap_ms, copy_ms);
+
+    // 3. Rehydrate a brand-new RAM DB from the synced disk file and verify search + count
+    let restored = Database::open_in_memory_from_disk(&disk_path).unwrap();
+    let count: i64 = restored
+        .conn()
+        .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 100);
+
+    let results = mymessages::index::search_messages(
+        restored.conn(),
+        &mymessages::index::SearchQuery {
+            query: String::new(),
+            source: Some("whatsapp".into()),
+            limit: Some(10),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(results.len(), 10);
+
+    let _ = fs::remove_dir_all(&dir);
+}

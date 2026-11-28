@@ -75,6 +75,8 @@ fn default_parallel_threshold() -> usize { 4 }
 fn default_log_every_batches() -> usize { 5 }
 fn default_sqlite_cache_kb() -> i64 { 32_000 }
 fn default_sqlite_synchronous() -> String { "NORMAL".to_string() }
+fn default_disk_sync_interval_seconds() -> u64 { 60 }
+fn default_batch_yield_ms() -> u64 { 5 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct IngestionConfig {
@@ -96,6 +98,15 @@ pub struct IngestionConfig {
     /// SQLite PRAGMA synchronous mode (OFF | NORMAL | FULL | EXTRA).
     #[serde(default = "default_sqlite_synchronous")]
     pub sqlite_synchronous: String,
+    /// Run SQLite in RAM (`:memory:`) and atomically sync snapshots to disk on an interval & shutdown.
+    #[serde(default)]
+    pub memory_mode: bool,
+    /// Interval in seconds between background RAM -> disk snapshots when `memory_mode = true`.
+    #[serde(default = "default_disk_sync_interval_seconds")]
+    pub disk_sync_interval_seconds: u64,
+    /// Brief pause (ms) between ingestion batches so HTTP search queries never starve.
+    #[serde(default = "default_batch_yield_ms")]
+    pub batch_yield_ms: u64,
 }
 
 impl Default for IngestionConfig {
@@ -107,6 +118,9 @@ impl Default for IngestionConfig {
             log_every_batches: default_log_every_batches(),
             sqlite_cache_kb: default_sqlite_cache_kb(),
             sqlite_synchronous: default_sqlite_synchronous(),
+            memory_mode: false,
+            disk_sync_interval_seconds: default_disk_sync_interval_seconds(),
+            batch_yield_ms: default_batch_yield_ms(),
         }
     }
 }

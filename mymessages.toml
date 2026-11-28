@@ -13,6 +13,9 @@ parallel_threshold = 4
 log_every_batches = 5
 sqlite_cache_kb = 32000
 sqlite_synchronous = "NORMAL"
+memory_mode = false          # true = run SQLite in RAM & sync atomically to disk
+disk_sync_interval_seconds = 60
+batch_yield_ms = 5
 
 # Modular list of storage targets
 [[storages]]

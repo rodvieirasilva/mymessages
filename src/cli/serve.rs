@@ -1,5 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 use anyhow::{Context, Result};
 use tracing::{info, warn};
 
@@ -36,8 +38,16 @@ pub async fn run_serve_command(
 
     let db_path = cfg.get_storage_path("sqlite")
         .unwrap_or_else(|| base_data_dir.join("messages.sqlite3"));
-    let db = open_or_recover_db(&db_path)?;
+    let memory_mode = cfg.ingestion.memory_mode;
+    let db = open_or_recover_db(&db_path, memory_mode)?;
     db.apply_tuning(&cfg.ingestion)?;
+    if memory_mode {
+        info!(
+            "SQLite running in RAM memory_mode (syncing atomically to {:?} every {}s)",
+            db_path,
+            cfg.ingestion.disk_sync_interval_seconds.max(5)
+        );
+    }
     match get_vault_stats(db.conn(), &db_path) {
         Ok(stats) => {
             info!(
@@ -61,6 +71,9 @@ pub async fn run_serve_command(
     let state = AppState::new(db, base_data_dir, cfg);
     let shutdown_state = state.clone();
     spawn_uback_poller(state.clone());
+    if state.config.ingestion.memory_mode {
+        spawn_disk_sync_worker(state.clone());
+    }
     let app = create_router(state, static_opt);
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
@@ -68,13 +81,59 @@ pub async fn run_serve_command(
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
-    info!("Shutting down cleanly: checkpointing SQLite DB and cleaning temp files...");
-    if let Ok(guard) = shutdown_state.db.lock() {
+    info!("Shutting down cleanly: persisting SQLite DB and cleaning temp files...");
+    if shutdown_state.config.ingestion.memory_mode {
+        if shutdown_state.db_dirty.swap(false, Ordering::AcqRel) || !shutdown_state.db_path.exists() {
+            match Database::sync_to_disk(&shutdown_state.db, &shutdown_state.db_path) {
+                Ok((snap_ms, copy_ms, bytes)) => info!(
+                    "Final RAM -> disk sync complete: {:.2} MB (snapshot={}ms copy={}ms)",
+                    bytes as f64 / 1_048_576.0,
+                    snap_ms,
+                    copy_ms
+                ),
+                Err(e) => warn!("Final RAM -> disk sync failed: {}", e),
+            }
+        }
+    } else if let Ok(guard) = shutdown_state.db.lock() {
         let _ = guard.conn().execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;");
     }
     cleanup_temp_files();
     info!("Shutdown complete.");
     Ok(())
+}
+
+fn spawn_disk_sync_worker(state: AppState) {
+    let interval_secs = state.config.ingestion.disk_sync_interval_seconds.max(5);
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs));
+        ticker.tick().await; // skip immediate tick on startup
+        loop {
+            ticker.tick().await;
+            if !state.db_dirty.swap(false, Ordering::AcqRel) {
+                continue;
+            }
+            let db = state.db.clone();
+            let target = state.db_path.clone();
+            let dirty_flag = state.db_dirty.clone();
+            let res = tokio::task::spawn_blocking(move || Database::sync_to_disk(&db, &target)).await;
+            match res {
+                Ok(Ok((snap_ms, copy_ms, bytes))) => info!(
+                    "RAM -> disk sync complete: {:.2} MB | snapshot={}ms copy={}ms",
+                    bytes as f64 / 1_048_576.0,
+                    snap_ms,
+                    copy_ms
+                ),
+                Ok(Err(e)) => {
+                    warn!("RAM -> disk sync failed (will retry): {}", e);
+                    dirty_flag.store(true, Ordering::Relaxed);
+                }
+                Err(e) => {
+                    warn!("RAM -> disk sync task panicked: {}", e);
+                    dirty_flag.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+    });
 }
 
 async fn shutdown_signal() {
@@ -107,11 +166,15 @@ fn cleanup_temp_files() {
     }
 }
 
-fn open_or_recover_db(db_path: &std::path::Path) -> Result<Database> {
+fn open_or_recover_db(db_path: &std::path::Path, memory_mode: bool) -> Result<Database> {
     let try_open = || -> Result<Database> {
-        let db = Database::open(db_path)?;
-        db.check_integrity()?;
-        Ok(db)
+        if memory_mode {
+            Database::open_in_memory_from_disk(db_path)
+        } else {
+            let db = Database::open(db_path)?;
+            db.check_integrity()?;
+            Ok(db)
+        }
     };
     match try_open() {
         Ok(db) => Ok(db),
@@ -133,7 +196,11 @@ fn open_or_recover_db(db_path: &std::path::Path) -> Result<Database> {
                 let base = db_path.to_string_lossy();
                 let _ = fs::remove_file(format!("{}-wal", base));
                 let _ = fs::remove_file(format!("{}-shm", base));
-                Database::open(db_path)
+                if memory_mode {
+                    Database::open_in_memory_from_disk(db_path)
+                } else {
+                    Database::open(db_path)
+                }
             } else {
                 Err(e)
             }
@@ -153,7 +220,7 @@ mod tests {
         let db_path = dir.join("messages.sqlite3");
         fs::write(&db_path, b"not a valid sqlite database file at all!!!").unwrap();
 
-        let db = open_or_recover_db(&db_path).unwrap();
+        let db = open_or_recover_db(&db_path, false).unwrap();
         assert!(db.check_integrity().is_ok());
         let has_backup = fs::read_dir(&dir)
             .unwrap()

@@ -28,6 +28,14 @@ const MIGRATIONS: &[Migration] = &[
             CREATE INDEX IF NOT EXISTS idx_conversations_source_acct ON conversations(source_id, account_id);
         ",
     },
+    Migration {
+        version: 3,
+        name: "003_search_indexes",
+        sql: "
+            CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(timestamp DESC);
+            CREATE INDEX IF NOT EXISTS idx_messages_source_ts ON messages(source_id, timestamp DESC);
+        ",
+    },
 ];
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {

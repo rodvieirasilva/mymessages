@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -26,6 +27,7 @@ pub struct AppState {
     pub db_path: PathBuf,
     pub config: AppConfig,
     pub ingestion: Arc<Mutex<IngestionStatus>>,
+    pub db_dirty: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -49,6 +51,7 @@ impl AppState {
                 phase: "idle".to_string(),
                 ..Default::default()
             })),
+            db_dirty: Arc::new(AtomicBool::new(false)),
         }
     }
 }

@@ -28,7 +28,6 @@ pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<Searc
     };
     let has_text = !match_expr.is_empty();
 
-    let sender_pattern = q.sender.as_ref().map(|s| format!("%{}%", s));
     let order_clause = if q.sort_asc { "ORDER BY m.timestamp ASC" } else { "ORDER BY m.timestamp DESC" };
 
     let mut sql = if has_text {
@@ -39,17 +38,7 @@ pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<Searc
         FROM messages_fts f
         JOIN messages m ON m.id = f.message_id
         JOIN conversations c ON c.id = m.conversation_id
-        JOIN contacts ct ON ct.id = m.sender_id
-        WHERE messages_fts MATCH ?1
-          AND (?2 IS NULL OR m.source_id LIKE ?2)
-          AND (?3 IS NULL OR m.conversation_id = ?3 OR c.remote_id = ?3)
-          AND (?4 IS NULL OR m.has_attachments = ?4)
-          AND (?5 IS NULL OR m.is_from_me = ?5)
-          AND (?6 IS NULL OR EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.media_type LIKE ?6))
-          AND (?7 IS NULL OR ct.display_name LIKE ?7 OR ct.remote_id LIKE ?7)
-          AND (?8 IS NULL OR m.timestamp >= ?8)
-          AND (?9 IS NULL OR m.timestamp <= ?9)
-          AND (?12 IS NULL OR m.account_id LIKE ?12)".to_string()
+        JOIN contacts ct ON ct.id = m.sender_id".to_string()
     } else {
         "SELECT 
             m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
@@ -57,48 +46,85 @@ pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<Searc
             NULL as snippet
         FROM messages m
         JOIN conversations c ON c.id = m.conversation_id
-        JOIN contacts ct ON ct.id = m.sender_id
-        WHERE (?2 IS NULL OR m.source_id LIKE ?2)
-          AND (?3 IS NULL OR m.conversation_id = ?3 OR c.remote_id = ?3)
-          AND (?4 IS NULL OR m.has_attachments = ?4)
-          AND (?5 IS NULL OR m.is_from_me = ?5)
-          AND (?6 IS NULL OR EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.media_type LIKE ?6))
-          AND (?7 IS NULL OR ct.display_name LIKE ?7 OR ct.remote_id LIKE ?7)
-          AND (?8 IS NULL OR m.timestamp >= ?8)
-          AND (?9 IS NULL OR m.timestamp <= ?9)
-          AND (?12 IS NULL OR m.account_id LIKE ?12)".to_string()
+        JOIN contacts ct ON ct.id = m.sender_id".to_string()
     };
 
-    let mut param_index = 13;
-    for _ in q.metadata_filters.iter().take(20) {
-        sql.push_str(&format!(
-            " AND EXISTS (SELECT 1 FROM message_metadata md WHERE md.message_id = m.id AND md.key = ?{} AND md.value = ?{})",
-            param_index,
-            param_index + 1
+    let mut conditions: Vec<String> = Vec::new();
+    let mut params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+    let mut push_param = |val: Box<dyn rusqlite::ToSql>| -> usize {
+        params.push(val);
+        params.len()
+    };
+
+    if has_text {
+        let p = push_param(Box::new(match_expr));
+        conditions.push(format!("messages_fts MATCH ?{}", p));
+    }
+    if let Some(ref src) = q.source {
+        let p = push_param(Box::new(src.clone()));
+        if src.contains('%') || src.contains('_') {
+            conditions.push(format!("m.source_id LIKE ?{}", p));
+        } else {
+            conditions.push(format!("m.source_id = ?{}", p));
+        }
+    }
+    if let Some(ref chat) = q.chat_id {
+        let p = push_param(Box::new(chat.clone()));
+        conditions.push(format!("(m.conversation_id = ?{} OR c.remote_id = ?{})", p, p));
+    }
+    if let Some(has_media) = q.has_media {
+        let p = push_param(Box::new(has_media));
+        conditions.push(format!("m.has_attachments = ?{}", p));
+    }
+    if let Some(is_from_me) = q.is_from_me {
+        let p = push_param(Box::new(is_from_me));
+        conditions.push(format!("m.is_from_me = ?{}", p));
+    }
+    if let Some(ref mt) = q.media_type {
+        let p = push_param(Box::new(mt.clone()));
+        conditions.push(format!(
+            "EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.media_type LIKE ?{})",
+            p
         ));
-        param_index += 2;
     }
-
-    sql.push_str(&format!(" {} LIMIT ?10 OFFSET ?11", order_clause));
-
-    let mut params: Vec<Box<dyn rusqlite::ToSql>> = vec![
-        Box::new(match_expr),
-        Box::new(q.source.clone()),
-        Box::new(q.chat_id.clone()),
-        Box::new(q.has_media),
-        Box::new(q.is_from_me),
-        Box::new(q.media_type.clone()),
-        Box::new(sender_pattern),
-        Box::new(q.from_timestamp),
-        Box::new(q.to_timestamp),
-        Box::new(q.limit as i64),
-        Box::new(q.offset as i64),
-        Box::new(q.account.clone()),
-    ];
+    if let Some(ref sender) = q.sender {
+        let p = push_param(Box::new(format!("%{}%", sender)));
+        conditions.push(format!("(ct.display_name LIKE ?{} OR ct.remote_id LIKE ?{})", p, p));
+    }
+    if let Some(from_ts) = q.from_timestamp {
+        let p = push_param(Box::new(from_ts));
+        conditions.push(format!("m.timestamp >= ?{}", p));
+    }
+    if let Some(to_ts) = q.to_timestamp {
+        let p = push_param(Box::new(to_ts));
+        conditions.push(format!("m.timestamp <= ?{}", p));
+    }
+    if let Some(ref acct) = q.account {
+        let p = push_param(Box::new(acct.clone()));
+        if acct.contains('%') || acct.contains('_') {
+            conditions.push(format!("m.account_id LIKE ?{}", p));
+        } else {
+            conditions.push(format!("m.account_id = ?{}", p));
+        }
+    }
     for (k, v) in q.metadata_filters.iter().take(20) {
-        params.push(Box::new(k.clone()));
-        params.push(Box::new(v.clone()));
+        let pk = push_param(Box::new(k.clone()));
+        let pv = push_param(Box::new(v.clone()));
+        conditions.push(format!(
+            "EXISTS (SELECT 1 FROM message_metadata md WHERE md.message_id = m.id AND md.key = ?{} AND md.value = ?{})",
+            pk, pv
+        ));
     }
+
+    if !conditions.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(&conditions.join(" AND "));
+    }
+
+    let p_limit = push_param(Box::new(q.limit as i64));
+    let p_offset = push_param(Box::new(q.offset as i64));
+    sql.push_str(&format!(" {} LIMIT ?{} OFFSET ?{}", order_clause, p_limit, p_offset));
+
     let param_refs: Vec<&dyn rusqlite::ToSql> = params.iter().map(|b| &**b).collect();
 
     let mut stmt = conn.prepare(&sql).context("Failed to prepare FTS search query")?;
