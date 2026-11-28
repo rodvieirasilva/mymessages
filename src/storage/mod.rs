@@ -7,5 +7,5 @@ pub mod sink;
 pub use eml::build_eml;
 pub use eml_parser::{extract_header, parse_eml_to_canonical};
 pub use maildir::MaildirStorage;
-pub use pipeline::{StoragePipeline, StorageReport};
+pub use pipeline::{BatchTiming, StoragePipeline, StorageReport};
 pub use sink::{MaildirSink, SqliteSink, StorageSink};

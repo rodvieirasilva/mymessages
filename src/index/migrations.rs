@@ -17,6 +17,17 @@ const MIGRATIONS: &[Migration] = &[
             CREATE INDEX IF NOT EXISTS idx_attachments_msg ON attachments(message_id);
         ",
     },
+    Migration {
+        version: 2,
+        name: "002_join_indexes",
+        sql: "
+            CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender_id);
+            CREATE INDEX IF NOT EXISTS idx_messages_source_conv ON messages(source_id, conversation_id);
+            CREATE INDEX IF NOT EXISTS idx_messages_account_ts ON messages(account_id, timestamp DESC);
+            CREATE INDEX IF NOT EXISTS idx_attachments_ext_path ON attachments(external_path);
+            CREATE INDEX IF NOT EXISTS idx_conversations_source_acct ON conversations(source_id, account_id);
+        ",
+    },
 ];
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {

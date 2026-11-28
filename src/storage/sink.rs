@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use anyhow::Result;
 
-use crate::index::{index_message, Database};
+use crate::index::{index_message, index_messages_batch, Database};
 use crate::models::CanonicalMessage;
 use crate::storage::{build_eml, MaildirStorage};
 
@@ -9,21 +9,42 @@ pub trait StorageSink: Send + Sync {
     fn name(&self) -> &str;
     fn is_enabled(&self) -> bool;
     fn write_message_with_path(&self, msg: &CanonicalMessage, content_hash: &str, path: &str) -> Result<Option<String>>;
+
+    fn write_batch_with_paths(&self, items: &[(&CanonicalMessage, &str, &str)]) -> Result<Vec<Option<String>>> {
+        let mut out = Vec::with_capacity(items.len());
+        for &(msg, hash, path) in items {
+            out.push(self.write_message_with_path(msg, hash, path)?);
+        }
+        Ok(out)
+    }
 }
 
 pub struct MaildirSink {
     name: String,
     enabled: bool,
     storage: Arc<MaildirStorage>,
+    io_workers: usize,
+    parallel_threshold: usize,
 }
 
 impl MaildirSink {
     pub fn new(name: &str, enabled: bool, storage: Arc<MaildirStorage>) -> Self {
+        let default_workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4);
         Self {
             name: name.to_string(),
             enabled,
             storage,
+            io_workers: default_workers,
+            parallel_threshold: 4,
         }
+    }
+
+    pub fn with_parallelism(mut self, io_workers: usize, parallel_threshold: usize) -> Self {
+        self.io_workers = io_workers.max(1);
+        self.parallel_threshold = parallel_threshold.max(1);
+        self
     }
 }
 
@@ -51,6 +72,57 @@ impl StorageSink for MaildirSink {
             &eml_content,
         )?;
         Ok(Some(rel_path.to_string_lossy().to_string()))
+    }
+
+    fn write_batch_with_paths(&self, items: &[(&CanonicalMessage, &str, &str)]) -> Result<Vec<Option<String>>> {
+        if !self.enabled {
+            return Ok(vec![None; items.len()]);
+        }
+        if items.len() <= self.parallel_threshold || self.io_workers <= 1 {
+            let mut out = Vec::with_capacity(items.len());
+            for &(msg, hash, path) in items {
+                out.push(self.write_message_with_path(msg, hash, path)?);
+            }
+            return Ok(out);
+        }
+        // Pre-warm unique chat directories once before fanning out I/O
+        for &(msg, _, _) in items {
+            self.storage.init_chat_folders(&msg.source, &msg.account, &msg.conversation_id)?;
+        }
+        let workers = self.io_workers.min(items.len());
+        let chunk_size = items.len().div_ceil(workers);
+        let mut results: Vec<Result<Vec<Option<String>>>> = Vec::with_capacity(workers);
+        std::thread::scope(|s| {
+            let mut handles = Vec::with_capacity(workers);
+            for chunk in items.chunks(chunk_size) {
+                let storage = &self.storage;
+                handles.push(s.spawn(move || {
+                    let mut local = Vec::with_capacity(chunk.len());
+                    for &(msg, hash, _) in chunk {
+                        let eml_content = build_eml(msg, hash);
+                        let rel_path = storage.write_message_for_account(
+                            &msg.source,
+                            &msg.account,
+                            &msg.conversation_id,
+                            &msg.id,
+                            msg.timestamp.timestamp(),
+                            hash,
+                            &eml_content,
+                        )?;
+                        local.push(Some(rel_path.to_string_lossy().to_string()));
+                    }
+                    Ok::<Vec<Option<String>>, anyhow::Error>(local)
+                }));
+            }
+            for h in handles {
+                results.push(h.join().unwrap_or_else(|_| Err(anyhow::anyhow!("Maildir worker panicked"))));
+            }
+        });
+        let mut out = Vec::with_capacity(items.len());
+        for res in results {
+            out.extend(res?);
+        }
+        Ok(out)
     }
 }
 
@@ -86,6 +158,15 @@ impl StorageSink for SqliteSink {
         let mut db = self.db.lock().map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
         index_message(db.conn_mut(), msg, content_hash, path)?;
         Ok(Some(msg.id.clone()))
+    }
+
+    fn write_batch_with_paths(&self, items: &[(&CanonicalMessage, &str, &str)]) -> Result<Vec<Option<String>>> {
+        if !self.enabled {
+            return Ok(vec![None; items.len()]);
+        }
+        let mut db = self.db.lock().map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
+        index_messages_batch(db.conn_mut(), items)?;
+        Ok(items.iter().map(|(m, _, _)| Some(m.id.clone())).collect())
     }
 }
 
