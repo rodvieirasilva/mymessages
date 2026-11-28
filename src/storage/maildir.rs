@@ -84,6 +84,32 @@ impl MaildirStorage {
     }
 
     #[allow(clippy::too_many_arguments)]
+    pub fn expected_eml_rel_path(
+        &self,
+        source: &str,
+        account: &str,
+        chat_id: &str,
+        message_id: &str,
+        timestamp: i64,
+        content_hash: &str,
+    ) -> PathBuf {
+        let chat_dir = self.get_chat_dir_for_account(source, account, chat_id);
+        let clean_msg_id = Self::sanitize_name(message_id);
+        let hash_prefix = if content_hash.len() >= 8 { &content_hash[..8] } else { content_hash };
+        let filename = format!("{}.{}.{}.eml", timestamp, clean_msg_id, hash_prefix);
+        let cur_path = chat_dir.join("cur").join(&filename);
+        let base_dir = if self.root_dir.ends_with("mail") {
+            self.root_dir.parent().unwrap_or(&self.root_dir)
+        } else {
+            &self.root_dir
+        };
+        cur_path
+            .strip_prefix(base_dir)
+            .map(|p| p.to_path_buf())
+            .unwrap_or(cur_path)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn write_message_for_account(
         &self,
         source: &str,

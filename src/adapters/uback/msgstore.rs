@@ -25,12 +25,57 @@ fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
     rows.flatten().any(|c| c.eq_ignore_ascii_case(column))
 }
 
+/// Extract `@lid` -> phone JID mappings (`jid_map` + `jid`) from a full WhatsApp `msgstore.db`
+/// so delta DBs (which omit `jid_map`) can still resolve LID senders to real phone numbers / VCF contacts.
+pub fn read_lid_map(msgstore_path: &Path) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let Ok(conn) = Connection::open_with_flags(msgstore_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return map;
+    };
+    if !table_exists(&conn, "jid")
+        || !table_exists(&conn, "jid_map")
+        || !column_exists(&conn, "jid_map", "lid_row_id")
+        || !column_exists(&conn, "jid_map", "jid_row_id")
+    {
+        return map;
+    }
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT l.raw_string, p.raw_string
+         FROM jid_map m
+         JOIN jid l ON l._id = m.lid_row_id
+         JOIN jid p ON p._id = m.jid_row_id
+         WHERE l.raw_string IS NOT NULL AND p.raw_string IS NOT NULL",
+    ) else {
+        return map;
+    };
+    let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) else {
+        return map;
+    };
+    for (lid, phone_jid) in rows.flatten() {
+        if !lid.is_empty() && !phone_jid.is_empty() {
+            map.insert(lid, phone_jid);
+        }
+    }
+    map
+}
+
 pub fn read_msgstore(
     msgstore_path: &Path,
     account: &str,
     source: &str,
     contacts: &HashMap<String, WaContact>,
     media_index: &UbackMediaIndex,
+) -> Result<Vec<CanonicalMessage>> {
+    read_msgstore_with_lids(msgstore_path, account, source, contacts, media_index, &HashMap::new())
+}
+
+pub fn read_msgstore_with_lids(
+    msgstore_path: &Path,
+    account: &str,
+    source: &str,
+    contacts: &HashMap<String, WaContact>,
+    media_index: &UbackMediaIndex,
+    lid_map: &HashMap<String, String>,
 ) -> Result<Vec<CanonicalMessage>> {
     let conn = Connection::open_with_flags(msgstore_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .with_context(|| format!("Failed to open msgstore.db at {:?}", msgstore_path))?;
@@ -122,7 +167,7 @@ pub fn read_msgstore(
 
     Ok(rows
         .flatten()
-        .filter_map(|r| r.into_canonical(account, source, contacts, media_index))
+        .filter_map(|r| r.into_canonical(account, source, contacts, media_index, lid_map))
         .collect())
 }
 
@@ -150,6 +195,7 @@ impl RawWaRow {
         source: &str,
         contacts: &HashMap<String, WaContact>,
         media_index: &UbackMediaIndex,
+        lid_map: &HashMap<String, String>,
     ) -> Option<CanonicalMessage> {
         let body = self.text_data.filter(|s| !s.is_empty()).or_else(|| self.media_caption.filter(|s| !s.is_empty()));
         let mut attachments = Vec::new();
@@ -165,12 +211,14 @@ impl RawWaRow {
         }
         if body.is_none() && attachments.is_empty() { return None; }
 
-        let is_group = self.chat_jid.ends_with("@g.us");
+        let chat_jid = lid_map.get(&self.chat_jid).cloned().unwrap_or(self.chat_jid);
+        let is_group = chat_jid.ends_with("@g.us");
         let ts_secs = if self.timestamp_ms > 10_000_000_000 { self.timestamp_ms / 1000 } else { self.timestamp_ms };
         let timestamp = DateTime::from_timestamp(ts_secs, 0).unwrap_or_else(Utc::now);
-        let sender_jid = if self.is_from_me { "me".to_string() } else if !self.sender_jid.is_empty() { self.sender_jid } else { self.chat_jid.clone() };
+        let raw_sender = if self.is_from_me { "me".to_string() } else if !self.sender_jid.is_empty() { self.sender_jid } else { chat_jid.clone() };
+        let sender_jid = lid_map.get(&raw_sender).cloned().unwrap_or(raw_sender);
         let sender_contact = lookup_contact(contacts, &sender_jid);
-        let chat_contact = lookup_contact(contacts, &self.chat_jid);
+        let chat_contact = lookup_contact(contacts, &chat_jid);
 
         let sender_name = if self.is_from_me {
             Some(account.to_string())
@@ -179,16 +227,16 @@ impl RawWaRow {
         };
         let sender_phone = sender_contact.and_then(|c| c.phone_number.clone()).or_else(|| jid_phone(&sender_jid));
         let conversation_name = if is_group {
-            self.chat_subject.filter(|s| !s.is_empty()).or_else(|| chat_contact.and_then(|c| c.display_name.clone())).or_else(|| Some(jid_short(&self.chat_jid)))
+            self.chat_subject.filter(|s| !s.is_empty()).or_else(|| chat_contact.and_then(|c| c.display_name.clone())).or_else(|| Some(jid_short(&chat_jid)))
         } else {
-            chat_contact.and_then(|c| c.display_name.clone()).or_else(|| self.chat_subject.filter(|s| !s.is_empty())).or_else(|| Some(jid_short(&self.chat_jid)))
+            chat_contact.and_then(|c| c.display_name.clone()).or_else(|| self.chat_subject.filter(|s| !s.is_empty())).or_else(|| Some(jid_short(&chat_jid)))
         };
 
         Some(CanonicalMessage {
             id: self.msg_id,
             source: source.to_string(),
             account: account.to_string(),
-            conversation_id: self.chat_jid,
+            conversation_id: chat_jid,
             conversation_name,
             is_group,
             sender: CanonicalParticipant { id: sender_jid, name: sender_name, phone_number: sender_phone },

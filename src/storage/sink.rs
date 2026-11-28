@@ -10,6 +10,10 @@ pub trait StorageSink: Send + Sync {
     fn is_enabled(&self) -> bool;
     fn write_message_with_path(&self, msg: &CanonicalMessage, content_hash: &str, path: &str) -> Result<Option<String>>;
 
+    fn expected_path(&self, _msg: &CanonicalMessage, _content_hash: &str) -> Option<String> {
+        None
+    }
+
     fn write_batch_with_paths(&self, items: &[(&CanonicalMessage, &str, &str)]) -> Result<Vec<Option<String>>> {
         let mut out = Vec::with_capacity(items.len());
         for &(msg, hash, path) in items {
@@ -55,6 +59,25 @@ impl StorageSink for MaildirSink {
 
     fn is_enabled(&self) -> bool {
         self.enabled
+    }
+
+    fn expected_path(&self, msg: &CanonicalMessage, content_hash: &str) -> Option<String> {
+        if !self.enabled {
+            return None;
+        }
+        Some(
+            self.storage
+                .expected_eml_rel_path(
+                    &msg.source,
+                    &msg.account,
+                    &msg.conversation_id,
+                    &msg.id,
+                    msg.timestamp.timestamp(),
+                    content_hash,
+                )
+                .to_string_lossy()
+                .to_string(),
+        )
     }
 
     fn write_message_with_path(&self, msg: &CanonicalMessage, content_hash: &str, _path: &str) -> Result<Option<String>> {
