@@ -124,19 +124,51 @@ fn parse_vcf_into(content: &str, out: &mut HashMap<String, WaContact>) {
                     }
                 }
             }
-        } else if let Some(val) = line.strip_prefix("FN:").or_else(|| line.strip_prefix("fn:")) {
-            let clean = val.trim().to_string();
-            if !clean.is_empty() {
-                current_name = Some(clean);
-            }
         } else if let Some((key, val)) = line.split_once(':') {
-            if key.to_ascii_uppercase().starts_with("TEL") {
+            let upper_key = key.to_ascii_uppercase();
+            if upper_key == "FN" || upper_key.starts_with("FN;") {
+                let decoded = if upper_key.contains("QUOTED-PRINTABLE") {
+                    decode_quoted_printable(val.trim())
+                } else {
+                    val.trim().to_string()
+                };
+                if !decoded.is_empty() {
+                    current_name = Some(decoded);
+                }
+            } else if upper_key.starts_with("TEL") {
                 let clean = val.trim().to_string();
                 if !clean.is_empty() {
                     current_phones.push(clean);
                 }
             }
         }
+    }
+}
+
+fn decode_quoted_printable(input: &str) -> String {
+    let mut bytes = Vec::with_capacity(input.len());
+    let raw = input.as_bytes();
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'=' && i + 2 < raw.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(raw[i + 1]), hex_val(raw[i + 2])) {
+                bytes.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        bytes.push(raw[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&bytes).trim().to_string()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
     }
 }
 
@@ -151,5 +183,26 @@ fn collect_vcf_files(dir: &Path, out: &mut Vec<PathBuf>) {
         {
             out.push(path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_vcf_quoted_printable_and_carrier_prefix() {
+        let vcf = "\
+BEGIN:VCARD
+VERSION:2.1
+N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:;=4D=C3=83=45=20;;;
+FN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=4D=C3=83=45
+TEL;CELL;PREF:01515997230299
+END:VCARD
+";
+        let mut map = HashMap::new();
+        parse_vcf_into(vcf, &mut map);
+        let found = lookup_contact(&map, "5515997230299@s.whatsapp.net").expect("should resolve via last 8 digits");
+        assert_eq!(found.display_name.as_deref(), Some("MÃE"));
     }
 }
