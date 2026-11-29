@@ -92,6 +92,16 @@ export function MessageCard({ msg }: MessageCardProps) {
           })}
         </div>
       )}
+      {msg.conversation_id && (
+        <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex justify-end">
+          <a
+            href={`/chats/${encodeURIComponent(msg.conversation_id)}`}
+            className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300"
+          >
+            View in chat →
+          </a>
+        </div>
+      )}
     </div>
   );
 }

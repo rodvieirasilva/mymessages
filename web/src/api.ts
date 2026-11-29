@@ -29,6 +29,15 @@ export interface VaultStats {
   db_size_bytes: number;
   total_messages: number;
   total_chats: number;
+  total_attachments?: number;
+  oldest_timestamp?: number | null;
+  newest_timestamp?: number | null;
+  top_chats?: Array<{
+    id: string;
+    name: string | null;
+    source: string;
+    message_count: number;
+  }>;
   sources: SourceStats[];
   ingestion?: IngestionStatus;
   embeddings?: {

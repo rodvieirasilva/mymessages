@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Database, HardDrive, MessageSquare, RefreshCw, Users } from 'lucide-react';
 import { fetchStats } from '../api';
-import { formatBytes } from '../lib/format';
+import { formatBytes, formatDate } from '../lib/format';
 
 export function DashboardPage() {
   const { data: stats, isLoading, isError, refetch } = useQuery({
@@ -142,6 +142,61 @@ export function DashboardPage() {
           </div>
         )}
 
+        {/* Additional Stats: Attachments & Timeline */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+              Total Attachments
+            </div>
+            <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-100">
+              {(stats.total_attachments ?? 0).toLocaleString()}
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+              Timeline Span
+            </div>
+            <div className="mt-2 text-sm font-medium text-slate-800 dark:text-slate-200">
+              {stats.oldest_timestamp && stats.newest_timestamp
+                ? `${formatDate(stats.oldest_timestamp)} → ${formatDate(stats.newest_timestamp)}`
+                : "No messages"}
+            </div>
+          </div>
+        </div>
+
+        {/* Top 5 Largest Chats */}
+        {stats.top_chats && stats.top_chats.length > 0 && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+              <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                Top 5 Largest Chats
+              </h2>
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              {stats.top_chats.map((c) => (
+                <a
+                  key={c.id}
+                  href={`/chats/${encodeURIComponent(c.id)}`}
+                  className="flex items-center justify-between px-5 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                >
+                  <div className="min-w-0 pr-4">
+                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                      {c.name || c.id}
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      {c.source}
+                    </div>
+                  </div>
+                  <div className="text-sm font-semibold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
+                    {c.message_count.toLocaleString()} msgs
+                  </div>
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Messages by Source */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
           <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 px-4 py-3">
             <Database className="h-4 w-4 text-blue-500" />
