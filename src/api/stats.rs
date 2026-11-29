@@ -18,6 +18,14 @@ pub struct EmbeddingStats {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct TopChatStat {
+    pub id: String,
+    pub name: Option<String>,
+    pub source: String,
+    pub message_count: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct StatsResponse {
     pub version: &'static str,
     pub build_time: &'static str,
@@ -26,6 +34,10 @@ pub struct StatsResponse {
     pub db_size_bytes: u64,
     pub total_messages: i64,
     pub total_chats: i64,
+    pub total_attachments: i64,
+    pub oldest_timestamp: Option<i64>,
+    pub newest_timestamp: Option<i64>,
+    pub top_chats: Vec<TopChatStat>,
     pub sources: Vec<SourceStats>,
     pub ingestion: IngestionStatus,
     pub embeddings: EmbeddingStats,
@@ -57,6 +69,36 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                 .conn()
                 .query_row("SELECT COUNT(*) FROM message_embeddings", [], |r| r.get(0))
                 .unwrap_or(0);
+            let total_attachments: i64 = guard
+                .conn()
+                .query_row("SELECT COUNT(*) FROM attachments", [], |r| r.get(0))
+                .unwrap_or(0);
+            let (oldest_timestamp, newest_timestamp): (Option<i64>, Option<i64>) = guard
+                .conn()
+                .query_row("SELECT MIN(timestamp), MAX(timestamp) FROM messages", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap_or((None, None));
+            let mut top_chats = Vec::new();
+            if let Ok(mut stmt) = guard.conn().prepare(
+                "SELECT c.id, c.name, c.source_id, COUNT(m.id) as cnt
+                 FROM messages m
+                 JOIN conversations c ON c.id = m.conversation_id
+                 GROUP BY m.conversation_id
+                 ORDER BY cnt DESC
+                 LIMIT 5",
+            ) {
+                if let Ok(rows) = stmt.query_map([], |r| {
+                    Ok(TopChatStat {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        source: r.get(2)?,
+                        message_count: r.get(3)?,
+                    })
+                }) {
+                    top_chats = rows.flatten().collect();
+                }
+            }
             let vec_cfg = &state.config.search.vector;
             Json(StatsResponse {
                 version: env!("CARGO_PKG_VERSION"),
@@ -66,6 +108,10 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                 db_size_bytes: stats.db_size_bytes,
                 total_messages: stats.total_messages,
                 total_chats: stats.total_chats,
+                total_attachments,
+                oldest_timestamp,
+                newest_timestamp,
+                top_chats,
                 sources: stats.sources,
                 ingestion,
                 embeddings: EmbeddingStats {
