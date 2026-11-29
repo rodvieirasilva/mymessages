@@ -1,11 +1,19 @@
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::api::state::AppState;
+
+#[derive(Debug, Deserialize)]
+pub struct PeopleQuery {
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
+    pub account: Option<String>,
+    pub source: Option<String>,
+}
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PersonSummary {
@@ -29,15 +37,27 @@ pub struct PersonChatStat {
     get,
     path = "/v1/people",
     tag = "people",
+    params(
+        ("limit" = Option<usize>, Query, description = "Maximum people to return (default 50, max 200)"),
+        ("offset" = Option<usize>, Query, description = "Pagination offset (default 0)"),
+        ("account" = Option<String>, Query, description = "Filter by account ID"),
+        ("source" = Option<String>, Query, description = "Filter by source ID"),
+    ),
     responses(
         (status = 200, description = "List of people with message and chat counts", body = Vec<PersonSummary>),
         (status = 500, description = "Database error")
     )
 )]
-pub async fn list_people_handler(State(state): State<AppState>) -> Result<impl IntoResponse, (StatusCode, String)> {
+pub async fn list_people_handler(
+    State(state): State<AppState>,
+    Query(params): Query<PeopleQuery>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
     let db = state.reader_db().lock().map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
     })?;
+
+    let limit = params.limit.unwrap_or(50).min(200) as i64;
+    let offset = params.offset.unwrap_or(0) as i64;
 
     let mut stmt = db
         .conn()
@@ -47,22 +67,27 @@ pub async fn list_people_handler(State(state): State<AppState>) -> Result<impl I
                     COUNT(DISTINCT m.conversation_id) as chat_count
              FROM contacts ct
              JOIN messages m ON m.sender_id = ct.id
+             WHERE (?1 IS NULL OR m.account_id = ?1)
+               AND (?2 IS NULL OR m.source_id = ?2)
              GROUP BY ct.id
              ORDER BY total_messages DESC
-             LIMIT 200",
+             LIMIT ?3 OFFSET ?4",
         )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query prepare error: {}", e)))?;
 
     let rows = stmt
-        .query_map([], |r| {
-            Ok(PersonSummary {
-                id: r.get(0)?,
-                display_name: r.get(1)?,
-                remote_id: r.get(2)?,
-                total_messages: r.get(3)?,
-                chat_count: r.get(4)?,
-            })
-        })
+        .query_map(
+            rusqlite::params![params.account, params.source, limit, offset],
+            |r| {
+                Ok(PersonSummary {
+                    id: r.get(0)?,
+                    display_name: r.get(1)?,
+                    remote_id: r.get(2)?,
+                    total_messages: r.get(3)?,
+                    chat_count: r.get(4)?,
+                })
+            },
+        )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query error: {}", e)))?;
 
     let mut people = Vec::new();
@@ -78,6 +103,10 @@ pub async fn list_people_handler(State(state): State<AppState>) -> Result<impl I
     tag = "people",
     params(
         ("id" = String, Path, description = "Contact unique ID"),
+        ("limit" = Option<usize>, Query, description = "Maximum chats to return (default 50, max 200)"),
+        ("offset" = Option<usize>, Query, description = "Pagination offset (default 0)"),
+        ("account" = Option<String>, Query, description = "Filter by account ID"),
+        ("source" = Option<String>, Query, description = "Filter by source ID"),
     ),
     responses(
         (status = 200, description = "Chats this person belongs to", body = Vec<PersonChatStat>),
@@ -87,10 +116,14 @@ pub async fn list_people_handler(State(state): State<AppState>) -> Result<impl I
 pub async fn get_person_chats_handler(
     State(state): State<AppState>,
     Path(person_id): Path<String>,
+    Query(params): Query<PeopleQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let db = state.reader_db().lock().map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
     })?;
+
+    let limit = params.limit.unwrap_or(50).min(200) as i64;
+    let offset = params.offset.unwrap_or(0) as i64;
 
     let mut stmt = db
         .conn()
@@ -99,21 +132,27 @@ pub async fn get_person_chats_handler(
              FROM messages m
              JOIN conversations c ON c.id = m.conversation_id
              WHERE m.sender_id = ?1
+               AND (?2 IS NULL OR m.account_id = ?2)
+               AND (?3 IS NULL OR m.source_id = ?3)
              GROUP BY c.id
-             ORDER BY cnt DESC",
+             ORDER BY cnt DESC
+             LIMIT ?4 OFFSET ?5",
         )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query prepare error: {}", e)))?;
 
     let rows = stmt
-        .query_map(rusqlite::params![person_id], |r| {
-            Ok(PersonChatStat {
-                chat_id: r.get(0)?,
-                chat_name: r.get(1)?,
-                source: r.get(2)?,
-                message_count: r.get(3)?,
-                last_message_at: r.get(4)?,
-            })
-        })
+        .query_map(
+            rusqlite::params![person_id, params.account, params.source, limit, offset],
+            |r| {
+                Ok(PersonChatStat {
+                    chat_id: r.get(0)?,
+                    chat_name: r.get(1)?,
+                    source: r.get(2)?,
+                    message_count: r.get(3)?,
+                    last_message_at: r.get(4)?,
+                })
+            },
+        )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query error: {}", e)))?;
 
     let mut chats = Vec::new();
@@ -133,9 +172,11 @@ mod tests {
     async fn test_list_people_and_person_chats_handlers() {
         let db = Database::in_memory().unwrap();
         let state = AppState::new(db, ":memory:".into(), AppConfig::default());
-        let resp = list_people_handler(State(state.clone())).await.unwrap().into_response();
+        let q = PeopleQuery { limit: Some(10), offset: Some(0), account: None, source: None };
+        let resp = list_people_handler(State(state.clone()), Query(q)).await.unwrap().into_response();
         assert_eq!(resp.status(), StatusCode::OK);
-        let resp2 = get_person_chats_handler(State(state), Path("c1".to_string()))
+        let q2 = PeopleQuery { limit: Some(10), offset: Some(0), account: None, source: None };
+        let resp2 = get_person_chats_handler(State(state), Path("c1".to_string()), Query(q2))
             .await
             .unwrap()
             .into_response();
