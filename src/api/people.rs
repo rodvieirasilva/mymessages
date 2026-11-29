@@ -171,12 +171,20 @@ mod tests {
     #[tokio::test]
     async fn test_list_people_and_person_chats_handlers() {
         let db = Database::in_memory().unwrap();
+        db.conn()
+            .execute_batch(
+                "INSERT INTO contacts (id, source_id, account_id, remote_id, display_name) VALUES ('ct1', 'whatsapp', 'acc1', '5511999', 'Alice');
+                 INSERT INTO conversations (id, source_id, account_id, remote_id, name, is_group) VALUES ('conv1', 'whatsapp', 'acc1', 'g1', 'Chat 1', 0);
+                 INSERT INTO messages (id, source_id, account_id, conversation_id, sender_id, timestamp, body, eml_path, has_attachments, is_from_me)
+                 VALUES ('m1', 'whatsapp', 'acc1', 'conv1', 'ct1', 1700000000, 'hello', 'a.eml', 0, 0);",
+            )
+            .unwrap();
         let state = AppState::new(db, ":memory:".into(), AppConfig::default());
-        let q = PeopleQuery { limit: Some(10), offset: Some(0), account: None, source: None };
+        let q = PeopleQuery { limit: Some(10), offset: Some(0), account: Some("acc1".into()), source: Some("whatsapp".into()) };
         let resp = list_people_handler(State(state.clone()), Query(q)).await.unwrap().into_response();
         assert_eq!(resp.status(), StatusCode::OK);
         let q2 = PeopleQuery { limit: Some(10), offset: Some(0), account: None, source: None };
-        let resp2 = get_person_chats_handler(State(state), Path("c1".to_string()), Query(q2))
+        let resp2 = get_person_chats_handler(State(state), Path("ct1".to_string()), Query(q2))
             .await
             .unwrap()
             .into_response();
