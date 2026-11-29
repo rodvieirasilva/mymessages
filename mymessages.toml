@@ -35,6 +35,7 @@ sqlite_synchronous = "NORMAL"
 memory_mode = false          # true = run SQLite in RAM & sync atomically to disk
 disk_sync_interval_seconds = 60
 batch_yield_ms = 5
+separate_read_connection = false # true = dedicated read-only connection (best with WAL)
 
 # Modular list of storage targets
 [[storages]]

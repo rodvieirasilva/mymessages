@@ -5,7 +5,7 @@
 # mymessages
 
 [![CI](https://github.com/rodvieirasilva/mymessages/actions/workflows/ci.yml/badge.svg)](https://github.com/rodvieirasilva/mymessages/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-v0.4.0-blue.svg)](https://github.com/rodvieirasilva/mymessages/releases)
+[![Version](https://img.shields.io/badge/version-v0.4.3-blue.svg)](https://github.com/rodvieirasilva/mymessages/releases)
 [![Rust](https://img.shields.io/badge/rust-1.99.1-orange.svg)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green.svg)](LICENSE)
 
@@ -260,3 +260,9 @@ For agents operating via terminal commands or REST HTTP calls:
 ## License
 
 Dual-licensed under either Apache 2.0 or MIT at your option.
+
+---
+
+## Database & Performance Tuning
+
+For local SSD (`WAL` + `separate_read_connection`), NAS/SMB (`memory_mode`), and SQLite PRAGMA tuning, see [docs/DATABASE_OPTIMIZATION.md](docs/DATABASE_OPTIMIZATION.md).

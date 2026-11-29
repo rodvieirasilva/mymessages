@@ -35,7 +35,7 @@ pub async fn search_unified_handler(
     Query(get_params): Query<SearchQuery>,
     body_bytes: Bytes,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let db = state.db.lock().map_err(|e| {
+    let db = state.reader_db().lock().map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
     })?;
 

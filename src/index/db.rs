@@ -53,6 +53,33 @@ impl Database {
         Ok(db)
     }
 
+    /// Open a separate read-only SQLite connection (ideal for concurrent WAL readers
+    /// so HTTP `SELECT` queries never contend with the writer `Mutex`).
+    pub fn open_read_only<P: AsRef<Path>>(path: P) -> Result<Self> {
+        let raw = path.as_ref().to_string_lossy();
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
+        let conn = if raw.starts_with("file:") || raw.starts_with("sqlite://") {
+            let uri = if let Some(rest) = raw.strip_prefix("sqlite://") {
+                format!("file:{}", rest)
+            } else {
+                raw.to_string()
+            };
+            Connection::open_with_flags(&uri, flags)?
+        } else {
+            Connection::open_with_flags(path.as_ref(), OpenFlags::SQLITE_OPEN_READ_ONLY)?
+        };
+        conn.execute_batch(
+            "
+            PRAGMA busy_timeout = 5000;
+            PRAGMA cache_size = -64000;
+            PRAGMA temp_store = MEMORY;
+            PRAGMA mmap_size = 268435456;
+            PRAGMA query_only = ON;
+            ",
+        )?;
+        Ok(Self { conn })
+    }
+
     /// Open a `:memory:` SQLite database, hydrating it from `disk_path` if a valid
     /// database file already exists on disk.
     pub fn open_in_memory_from_disk<P: AsRef<Path>>(disk_path: P) -> Result<Self> {
