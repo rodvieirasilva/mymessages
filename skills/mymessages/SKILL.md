@@ -237,3 +237,19 @@ cp skills/mymessages/SKILL.md .agents/skills/mymessages/
 ```
 
 Once installed, `agy` discovers the skill and queries `mymessages search` or the `/v1/*` HTTP API when answering questions about stored messages.
+
+---
+
+### Hybrid & Vector Search Parameters (`/v1/search` & MCP `search_messages`)
+When `[search.vector]` is enabled in `mymessages.toml`, you can control search backends per request:
+- `use_fts5` (`bool`, default `true`): enable/disable SQLite FTS5 keyword search.
+- `use_vector` (`bool`, default `false`): enable/disable semantic vector similarity search.
+- `merge_results` (`bool`, default `true`): merge FTS5 + Vector rankings using Reciprocal Rank Fusion (RRF).
+
+> Returning `use_vector=true` when `search.vector.enabled = false` (or `use_fts5=true` when `fts5_enabled = false`) returns `400 Bad Request` / `Invalid request`.
+
+### 2D PCA Embedding Projection (`GET /v1/embeddings/projection` & MCP `get_embeddings_projection`)
+```bash
+# Project up to 500 message embeddings into 2D (x, y) coordinates via PCA
+curl "http://localhost:8765/v1/embeddings/projection?source=whatsapp&limit=500"
+```

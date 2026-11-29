@@ -136,6 +136,18 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             }
             Err(e) => McpCallToolResult::error(format!("Failed to list accounts: {}", e)),
         },
+        "get_embeddings_projection" => {
+            let source = args.get("source").and_then(|s| s.as_str());
+            let limit = args.get("limit").and_then(|l| l.as_u64()).map(|u| u as usize).unwrap_or(200);
+            let model = args.get("model").and_then(|m| m.as_str()).unwrap_or("local-minilm-384");
+            match crate::index::pca::project_embeddings_pca(db.conn(), model, source, limit) {
+                Ok(points) => {
+                    let json_text = serde_json::to_string_pretty(&points).unwrap_or_default();
+                    McpCallToolResult::text(format!("Projected {} embedding points:\n{}", points.len(), json_text))
+                }
+                Err(e) => McpCallToolResult::error(format!("Failed to project embeddings: {}", e)),
+            }
+        }
 
         "list_chats" => {
             let source = args.get("source").and_then(|s| s.as_str());
