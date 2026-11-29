@@ -142,8 +142,32 @@ export function DashboardPage() {
           </div>
         )}
 
-        {/* Additional Stats: Attachments & Timeline */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Additional Stats: Attachments, Sent/Received & Timeline */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+              Sent vs Received
+            </div>
+            <div className="mt-2 flex items-baseline gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <span className="text-indigo-600 dark:text-indigo-400">
+                {(stats.sent_messages ?? 0).toLocaleString()} sent
+              </span>
+              <span className="text-slate-400">/</span>
+              <span className="text-emerald-600 dark:text-emerald-400">
+                {(stats.received_messages ?? 0).toLocaleString()} received
+              </span>
+            </div>
+            {stats.total_messages > 0 && (
+              <div className="mt-2.5 h-2 w-full rounded-full bg-emerald-500/25 overflow-hidden">
+                <div
+                  className="h-full bg-indigo-500"
+                  style={{
+                    width: `${Math.round(((stats.sent_messages ?? 0) / stats.total_messages) * 100)}%`,
+                  }}
+                />
+              </div>
+            )}
+          </div>
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
             <div className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               Total Attachments
@@ -163,6 +187,43 @@ export function DashboardPage() {
             </div>
           </div>
         </div>
+
+        {/* By Account / Phone & Source */}
+        {stats.accounts && stats.accounts.length > 0 && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+              <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                By Account / Phone &amp; Source
+              </h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs uppercase text-slate-500 dark:text-slate-400">
+                  <tr>
+                    <th className="px-5 py-2.5 font-medium">Account / Phone</th>
+                    <th className="px-5 py-2.5 font-medium">Source</th>
+                    <th className="px-5 py-2.5 font-medium text-right">Chats</th>
+                    <th className="px-5 py-2.5 font-medium text-right">Sent</th>
+                    <th className="px-5 py-2.5 font-medium text-right">Received</th>
+                    <th className="px-5 py-2.5 font-medium text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {stats.accounts.map((a) => (
+                    <tr key={`${a.account}:${a.source}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td className="px-5 py-2.5 font-medium text-slate-900 dark:text-slate-100">{a.account}</td>
+                      <td className="px-5 py-2.5 text-slate-600 dark:text-slate-300">{a.source}</td>
+                      <td className="px-5 py-2.5 text-right tabular-nums text-slate-700 dark:text-slate-300">{a.chat_count.toLocaleString()}</td>
+                      <td className="px-5 py-2.5 text-right tabular-nums text-indigo-600 dark:text-indigo-400">{a.sent_count.toLocaleString()}</td>
+                      <td className="px-5 py-2.5 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{a.received_count.toLocaleString()}</td>
+                      <td className="px-5 py-2.5 text-right tabular-nums font-semibold text-slate-900 dark:text-slate-100">{a.total_count.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {/* Top 5 Largest Chats */}
         {stats.top_chats && stats.top_chats.length > 0 && (

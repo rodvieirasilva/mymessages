@@ -28,6 +28,8 @@ export interface VaultStats {
   db_path: string;
   db_size_bytes: number;
   total_messages: number;
+  sent_messages?: number;
+  received_messages?: number;
   total_chats: number;
   total_attachments?: number;
   oldest_timestamp?: number | null;
@@ -37,6 +39,14 @@ export interface VaultStats {
     name: string | null;
     source: string;
     message_count: number;
+  }>;
+  accounts?: Array<{
+    account: string;
+    source: string;
+    chat_count: number;
+    sent_count: number;
+    received_count: number;
+    total_count: number;
   }>;
   sources: SourceStats[];
   ingestion?: IngestionStatus;
