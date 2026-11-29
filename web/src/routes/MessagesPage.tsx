@@ -118,6 +118,7 @@ export function MessagesPage({ chatId, activeChat, filters, anchorTs, highlightM
           {participantsQuery.data && participantsQuery.data.length > 0 && (
             <button
               type="button"
+              data-testid="chat-participants-toggle"
               onClick={() => setShowParticipants((v) => !v)}
               className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:border-indigo-500"
             >
@@ -128,7 +129,10 @@ export function MessagesPage({ chatId, activeChat, filters, anchorTs, highlightM
         </div>
 
         {showParticipants && participantsQuery.data && (
-          <div className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 px-4 py-2.5 max-h-48 overflow-y-auto">
+          <div
+            data-testid="chat-participants-panel"
+            className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 px-4 py-2.5 max-h-48 overflow-y-auto"
+          >
             <div className="flex flex-wrap gap-2">
               {participantsQuery.data.map((p) => (
                 <div
