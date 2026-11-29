@@ -1,0 +1,285 @@
+use std::collections::HashMap;
+use anyhow::Result;
+use rusqlite::Connection;
+
+use crate::index::embeddings::EmbeddingProvider;
+use crate::index::fts::get_message_attachments;
+use crate::index::search_models::SearchResult;
+
+pub fn encode_f32_blob(vec: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(vec.len() * 4);
+    for &f in vec {
+        out.extend_from_slice(&f.to_le_bytes());
+    }
+    out
+}
+
+pub fn decode_f32_blob(blob: &[u8]) -> Vec<f32> {
+    blob.chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect()
+}
+
+pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
+    if a.len() != b.len() || a.is_empty() {
+        return 0.0;
+    }
+    a.iter().zip(b.iter()).map(|(x, y)| x * y).sum()
+}
+
+pub fn upsert_embedding(
+    conn: &Connection,
+    message_id: &str,
+    model: &str,
+    vector: &[f32],
+) -> Result<()> {
+    let blob = encode_f32_blob(vector);
+    conn.execute(
+        "INSERT INTO message_embeddings (message_id, model, dimensions, vector, updated_at)
+         VALUES (?1, ?2, ?3, ?4, unixepoch())
+         ON CONFLICT(message_id) DO UPDATE SET
+           model = excluded.model,
+           dimensions = excluded.dimensions,
+           vector = excluded.vector,
+           updated_at = excluded.updated_at",
+        rusqlite::params![message_id, model, vector.len() as i64, blob],
+    )?;
+    Ok(())
+}
+
+/// Incrementally backfill embeddings for messages that do not yet have a vector for `provider.model_name()`.
+pub fn backfill_embeddings_batch(
+    conn: &mut Connection,
+    provider: &dyn EmbeddingProvider,
+    batch_size: usize,
+) -> Result<usize> {
+    let model = provider.model_name();
+    let mut stmt = conn.prepare(
+        "SELECT m.id, COALESCE(m.body, '')
+         FROM messages m
+         LEFT JOIN message_embeddings e ON e.message_id = m.id AND e.model = ?1
+         WHERE e.message_id IS NULL AND m.body IS NOT NULL AND length(trim(m.body)) > 0
+         ORDER BY m.timestamp DESC
+         LIMIT ?2",
+    )?;
+    let rows: Vec<(String, String)> = stmt
+        .query_map(rusqlite::params![model, batch_size.max(1) as i64], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .flatten()
+        .collect();
+    drop(stmt);
+
+    if rows.is_empty() {
+        return Ok(0);
+    }
+
+    let texts: Vec<&str> = rows.iter().map(|(_, b)| b.as_str()).collect();
+    let vectors = provider.embed_batch(&texts)?;
+    let tx = conn.transaction()?;
+    for ((msg_id, _), vec) in rows.iter().zip(vectors.iter()) {
+        let blob = encode_f32_blob(vec);
+        tx.prepare_cached(
+            "INSERT INTO message_embeddings (message_id, model, dimensions, vector, updated_at)
+             VALUES (?1, ?2, ?3, ?4, unixepoch())
+             ON CONFLICT(message_id) DO UPDATE SET
+               model = excluded.model,
+               dimensions = excluded.dimensions,
+               vector = excluded.vector,
+               updated_at = excluded.updated_at",
+        )?
+        .execute(rusqlite::params![msg_id, model, vec.len() as i64, blob])?;
+    }
+    tx.commit()?;
+    Ok(rows.len())
+}
+
+pub fn vector_search(
+    conn: &Connection,
+    query_vec: &[f32],
+    model: &str,
+    limit: usize,
+) -> Result<Vec<SearchResult>> {
+    let mut stmt = conn.prepare(
+        "SELECT m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
+                m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me, e.vector
+         FROM message_embeddings e
+         JOIN messages m ON m.id = e.message_id
+         JOIN conversations c ON c.id = m.conversation_id
+         JOIN contacts ct ON ct.id = m.sender_id
+         WHERE e.model = ?1",
+    )?;
+    let mut scored: Vec<(f32, SearchResult)> = Vec::new();
+    let rows = stmt.query_map([model], |row| {
+        let blob: Vec<u8> = row.get(11)?;
+        Ok((
+            blob,
+            SearchResult {
+                id: row.get(0)?,
+                source: row.get(1)?,
+                account: row.get(2)?,
+                conversation_id: row.get(3)?,
+                conversation_name: row.get(4)?,
+                sender_name: row.get(5)?,
+                timestamp: row.get(6)?,
+                body: row.get(7)?,
+                eml_path: row.get(8)?,
+                has_attachments: row.get(9)?,
+                is_from_me: row.get(10)?,
+                snippet: None,
+                attachments: Vec::new(),
+            },
+        ))
+    })?;
+
+    for item in rows.flatten() {
+        let (blob, mut res) = item;
+        let vec = decode_f32_blob(&blob);
+        let score = cosine_similarity(query_vec, &vec);
+        if res.has_attachments {
+            res.attachments = get_message_attachments(conn, &res.id)?;
+        }
+        scored.push((score, res));
+    }
+
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    scored.truncate(limit);
+    Ok(scored.into_iter().map(|(_, r)| r).collect())
+}
+
+/// Merge FTS5 and Vector rankings using Reciprocal Rank Fusion (RRF).
+pub fn merge_rrf(
+    fts_results: Vec<SearchResult>,
+    vec_results: Vec<SearchResult>,
+    hybrid_weight: f32,
+    limit: usize,
+) -> Vec<SearchResult> {
+    let w_vec = hybrid_weight.clamp(0.0, 1.0);
+    let w_fts = 1.0 - w_vec;
+    let k = 60.0f32;
+    let mut scores: HashMap<String, (f32, SearchResult)> = HashMap::new();
+
+    for (rank, res) in fts_results.into_iter().enumerate() {
+        let s = w_fts / (k + rank as f32 + 1.0);
+        scores.insert(res.id.clone(), (s, res));
+    }
+    for (rank, res) in vec_results.into_iter().enumerate() {
+        let s = w_vec / (k + rank as f32 + 1.0);
+        scores
+            .entry(res.id.clone())
+            .and_modify(|(existing, _)| *existing += s)
+            .or_insert((s, res));
+    }
+
+    let mut merged: Vec<(f32, SearchResult)> = scores.into_values().collect();
+    merged.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    merged.truncate(limit);
+    merged.into_iter().map(|(_, r)| r).collect()
+}
+
+#[derive(Debug)]
+pub enum SearchExecError {
+    InvalidRequest(String),
+    Internal(anyhow::Error),
+}
+
+/// Shared hybrid search execution & validation for both HTTP API and MCP tools.
+pub fn execute_hybrid_search(
+    conn: &Connection,
+    cfg: &crate::config::SearchConfig,
+    compiled: &crate::index::query_dsl::CompiledQuery,
+    raw_query: &str,
+    use_fts5: Option<bool>,
+    use_vector: Option<bool>,
+    merge_results: Option<bool>,
+) -> std::result::Result<Vec<SearchResult>, SearchExecError> {
+    let want_fts5 = use_fts5.unwrap_or(cfg.fts5_enabled);
+    let want_vector = use_vector.unwrap_or(false);
+    let should_merge = merge_results.unwrap_or(true);
+
+    if want_fts5 && !cfg.fts5_enabled {
+        return Err(SearchExecError::InvalidRequest(
+            "FTS5 search is disabled in configuration (search.fts5_enabled = false)".into(),
+        ));
+    }
+    if want_vector && !cfg.vector.enabled {
+        return Err(SearchExecError::InvalidRequest(
+            "Vector search is disabled in configuration (search.vector.enabled = false)".into(),
+        ));
+    }
+    if !want_fts5 && !want_vector {
+        return Err(SearchExecError::InvalidRequest(
+            "At least one search backend (use_fts5 or use_vector) must be true".into(),
+        ));
+    }
+
+    let fts_results = if want_fts5 {
+        crate::index::fts::search_compiled(conn, compiled).map_err(SearchExecError::Internal)?
+    } else {
+        Vec::new()
+    };
+
+    let vec_results = if want_vector && !raw_query.trim().is_empty() {
+        let provider = crate::index::embeddings::create_embedding_provider(&cfg.vector)
+            .map_err(SearchExecError::Internal)?
+            .ok_or_else(|| SearchExecError::InvalidRequest("Vector provider not configured".into()))?;
+        let qv = provider
+            .embed_batch(&[raw_query])
+            .map_err(SearchExecError::Internal)?
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+        vector_search(conn, &qv, provider.model_name(), compiled.limit)
+            .map_err(SearchExecError::Internal)?
+    } else {
+        Vec::new()
+    };
+
+    if want_fts5 && want_vector && should_merge {
+        Ok(merge_rrf(fts_results, vec_results, cfg.vector.hybrid_weight, compiled.limit))
+    } else if !want_fts5 {
+        Ok(vec_results)
+    } else {
+        Ok(fts_results)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::embeddings::LocalRustEmbeddingProvider;
+    use crate::index::{index_message, Database};
+    use crate::models::{CanonicalMessage, CanonicalParticipant};
+    use chrono::Utc;
+
+    #[test]
+    fn test_vector_backfill_search_and_rrf() {
+        let mut db = Database::in_memory().unwrap();
+        let msg = CanonicalMessage {
+            id: "v_1".into(),
+            source: "whatsapp".into(),
+            account: "default".into(),
+            conversation_id: "c_1".into(),
+            conversation_name: Some("Docs".into()),
+            is_group: false,
+            sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+            recipients: vec![],
+            timestamp: Utc::now(),
+            body: Some("Contrato de aluguel assinado".into()),
+            attachments: vec![],
+            reply_to_id: None,
+            is_from_me: false,
+            raw_payload: serde_json::json!({}),
+        };
+        index_message(db.conn_mut(), &msg, "hash_v1", "").unwrap();
+
+        let provider = LocalRustEmbeddingProvider::new("local-minilm-384", 64);
+        let n = backfill_embeddings_batch(db.conn_mut(), &provider, 10).unwrap();
+        assert_eq!(n, 1);
+
+        let qv = provider.embed_batch(&["contrato aluguel"]).unwrap().pop().unwrap();
+        let res = vector_search(db.conn(), &qv, "local-minilm-384", 5).unwrap();
+        assert_eq!(res.len(), 1);
+        assert_eq!(res[0].id, "whatsapp:v_1");
+    }
+}

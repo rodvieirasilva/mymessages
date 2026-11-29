@@ -151,13 +151,81 @@ impl IngestionConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+fn default_vector_provider() -> String { "local".to_string() }
+fn default_vector_model() -> String { "local-minilm-384".to_string() }
+fn default_vector_endpoint() -> String { "http://127.0.0.1:11434".to_string() }
+fn default_vector_dimensions() -> usize { 384 }
+fn default_vector_batch_size() -> usize { 64 }
+fn default_hybrid_weight() -> f32 { 0.5 }
+fn default_true() -> bool { true }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct VectorSearchConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Embedding provider: "local" (native Rust), "ollama", or "openai" (OpenAI-compatible HTTP).
+    #[serde(default = "default_vector_provider")]
+    pub provider: String,
+    #[serde(default = "default_vector_model")]
+    pub model: String,
+    #[serde(default = "default_vector_endpoint")]
+    pub endpoint: String,
+    /// Optional env var name holding an API key for OpenAI-compatible endpoints.
+    #[serde(default)]
+    pub api_key_env: Option<String>,
+    #[serde(default = "default_vector_dimensions")]
+    pub dimensions: usize,
+    #[serde(default = "default_vector_batch_size")]
+    pub batch_size: usize,
+    /// Weight for Reciprocal Rank Fusion (0.0 = FTS5 only, 1.0 = vector only).
+    #[serde(default = "default_hybrid_weight")]
+    pub hybrid_weight: f32,
+    #[serde(default = "default_true")]
+    pub index_in_background: bool,
+}
+
+impl Default for VectorSearchConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            provider: default_vector_provider(),
+            model: default_vector_model(),
+            endpoint: default_vector_endpoint(),
+            api_key_env: None,
+            dimensions: default_vector_dimensions(),
+            batch_size: default_vector_batch_size(),
+            hybrid_weight: default_hybrid_weight(),
+            index_in_background: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SearchConfig {
+    #[serde(default = "default_true")]
+    pub fts5_enabled: bool,
+    #[serde(default)]
+    pub vector: VectorSearchConfig,
+}
+
+impl Default for SearchConfig {
+    fn default() -> Self {
+        Self {
+            fts5_enabled: true,
+            vector: VectorSearchConfig::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppConfig {
     pub server: ServerConfig,
     pub storages: Vec<StorageEntry>,
     pub adapters: AdaptersConfig,
     #[serde(default)]
     pub ingestion: IngestionConfig,
+    #[serde(default)]
+    pub search: SearchConfig,
     #[serde(default)]
     pub external_media_roots: Vec<PathBuf>,
     /// Rewrite indexed `external_path` prefixes when the runner (e.g. Docker) mounts
@@ -176,6 +244,7 @@ impl Default for AppConfig {
             ],
             adapters: AdaptersConfig::default(),
             ingestion: IngestionConfig::default(),
+            search: SearchConfig::default(),
             external_media_roots: Vec::new(),
             external_media_path_mappings: BTreeMap::new(),
         }

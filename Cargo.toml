@@ -24,6 +24,7 @@ tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["cors", "fs", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+ureq = { version = "2.12", features = ["json"] }
 utoipa = "6"
 utoipa-swagger-ui = { version = "10", features = ["axum"] }
 

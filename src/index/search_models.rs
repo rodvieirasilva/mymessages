@@ -14,6 +14,9 @@ pub struct SearchQuery {
     pub is_from_me: Option<bool>,
     pub limit: Option<usize>,
     pub offset: Option<usize>,
+    pub use_fts5: Option<bool>,
+    pub use_vector: Option<bool>,
+    pub merge_results: Option<bool>,
 }
 
 impl SearchQuery {

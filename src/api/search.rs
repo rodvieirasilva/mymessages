@@ -5,7 +5,8 @@ use axum::response::IntoResponse;
 use axum::Json;
 
 use crate::api::state::AppState;
-use crate::index::{search_compiled, SearchQuery, SearchRequest, SearchResult};
+use crate::index::vector::{execute_hybrid_search, SearchExecError};
+use crate::index::{SearchQuery, SearchRequest, SearchResult};
 
 #[utoipa::path(
     get,
@@ -53,8 +54,18 @@ pub async fn search_unified_handler(
         return Err((StatusCode::METHOD_NOT_ALLOWED, "Method not allowed. Use GET, POST, or QUERY.".into()));
     };
 
-    let results = search_compiled(db.conn(), &compiled).map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("Search failed: {}", e))
+    let results = execute_hybrid_search(
+        db.conn(),
+        &state.config.search,
+        &compiled,
+        &get_params.query,
+        get_params.use_fts5,
+        get_params.use_vector,
+        get_params.merge_results,
+    )
+    .map_err(|e| match e {
+        SearchExecError::InvalidRequest(msg) => (StatusCode::BAD_REQUEST, msg),
+        SearchExecError::Internal(err) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Search failed: {}", err)),
     })?;
 
     Ok(Json(results))

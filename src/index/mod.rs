@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod chats;
 pub mod db;
+pub mod embeddings;
 pub mod fts;
 pub mod hasher;
 pub mod lucene;
@@ -11,6 +12,7 @@ pub mod query_dsl;
 pub mod reindex;
 pub mod search_models;
 pub mod stats;
+pub mod vector;
 pub mod writer;
 
 pub use accounts::{list_accounts, AccountSummary};
