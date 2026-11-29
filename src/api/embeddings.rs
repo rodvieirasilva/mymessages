@@ -50,3 +50,62 @@ pub async fn embeddings_projection_handler(
 
     Ok(Json(points))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::AppConfig;
+    use crate::index::embeddings::LocalRustEmbeddingProvider;
+    use crate::index::vector::backfill_embeddings_batch;
+    use crate::index::{index_message, Database};
+    use crate::models::{CanonicalMessage, CanonicalParticipant};
+    use chrono::Utc;
+
+    #[tokio::test]
+    async fn test_embeddings_projection_handler() {
+        let disabled_state = AppState::new(Database::in_memory().unwrap(), std::env::temp_dir(), AppConfig::default());
+        let Err((code, _)) = embeddings_projection_handler(
+            State(disabled_state),
+            Query(ProjectionParams { source: None, limit: None }),
+        )
+        .await else {
+            panic!("expected 400 Bad Request");
+        };
+        assert_eq!(code, StatusCode::BAD_REQUEST);
+
+        let mut db = Database::in_memory().unwrap();
+        let msg = CanonicalMessage {
+            id: "emb_api_1".into(),
+            source: "whatsapp".into(),
+            account: "default".into(),
+            conversation_id: "c1".into(),
+            conversation_name: Some("Chat".into()),
+            is_group: false,
+            sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+            recipients: vec![],
+            timestamp: Utc::now(),
+            body: Some("Hello vector projection".into()),
+            attachments: vec![],
+            reply_to_id: None,
+            is_from_me: false,
+            raw_payload: serde_json::json!({}),
+        };
+        let h = msg.compute_content_hash();
+        index_message(db.conn_mut(), &msg, &h, "").unwrap();
+        let prov = LocalRustEmbeddingProvider::new("local-minilm-384", 64);
+        backfill_embeddings_batch(db.conn_mut(), &prov, 10).unwrap();
+
+        let mut cfg = AppConfig::default();
+        cfg.search.vector.enabled = true;
+        cfg.search.vector.model = "local-minilm-384".into();
+        let state = AppState::new(db, std::env::temp_dir(), cfg);
+        let resp = embeddings_projection_handler(
+            State(state),
+            Query(ProjectionParams { source: Some("whatsapp".into()), limit: Some(10) }),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+}

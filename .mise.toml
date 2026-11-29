@@ -71,3 +71,8 @@ run = "node scripts/generate_demo_gif.mjs"
 [tasks.dev]
 description = "Run development backend server"
 run = "cargo run -- serve"
+
+[tasks.build-windows]
+description = "Cross-compile Windows x86_64 .exe locally (requires cargo-xwin + x86_64-pc-windows-msvc target)"
+depends = ["web:build"]
+run = "cargo xwin build --release --target x86_64-pc-windows-msvc"
