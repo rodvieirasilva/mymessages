@@ -74,6 +74,9 @@ pub async fn run_serve_command(
     if state.config.ingestion.memory_mode {
         spawn_disk_sync_worker(state.clone());
     }
+    if state.config.search.vector.enabled && state.config.search.vector.index_in_background {
+        spawn_embedding_backfill_worker(state.clone());
+    }
     let app = create_router(state, static_opt);
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
@@ -100,6 +103,36 @@ pub async fn run_serve_command(
     cleanup_temp_files();
     info!("Shutdown complete.");
     Ok(())
+}
+
+fn spawn_embedding_backfill_worker(state: AppState) {
+    let vec_cfg = state.config.search.vector.clone();
+    let Ok(Some(provider)) = crate::index::embeddings::create_embedding_provider(&vec_cfg) else {
+        return;
+    };
+    info!(
+        "Starting background vector embedding backfill (provider={}, model={}, batch_size={})",
+        provider.provider_name(),
+        provider.model_name(),
+        vec_cfg.batch_size
+    );
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(10));
+        loop {
+            ticker.tick().await;
+            let db_arc = state.db.clone();
+            let prov = provider.clone();
+            let batch_size = vec_cfg.batch_size.max(1);
+            let res = tokio::task::spawn_blocking(move || {
+                let mut guard = db_arc.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+                crate::index::vector::backfill_embeddings_batch(guard.conn_mut(), prov.as_ref(), batch_size)
+            })
+            .await;
+            if let Ok(Err(e)) = res {
+                warn!("Vector embedding backfill error: {}", e);
+            }
+        }
+    });
 }
 
 fn spawn_disk_sync_worker(state: AppState) {

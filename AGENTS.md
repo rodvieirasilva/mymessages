@@ -2,6 +2,10 @@
 
 This guide defines the engineering standards, architecture, and quality gates for autonomous AI agents (Antigravity, Claude Code, Cursor, Cline, Copilot, Goose) developing and modifying the `mymessages` codebase.
 
+### Rule 10: Incremental Database Migrations (Never Delete the Vault DB)
+- **Never delete or reset** the user's SQLite database when adding tables, columns, or indexes.
+- All schema changes MUST be **incremental and idempotent** via `MIGRATIONS` in [src/index/migrations.rs](src/index/migrations.rs) (`schema_migrations` table).
+
 ---
 
 ## 1. Core Architecture & Philosophy
@@ -44,6 +48,10 @@ flowchart TD
 3. **Dual Agent Integration**: Users can choose how AI assistants query `mymessages`:
    - **MCP Server** (`mymessages mcp` over `stdio`) — documented in [docs/MCP.md](docs/MCP.md).
    - **CLI / HTTP Skill** (`mymessages search` or `/v1/*`) — documented in [skills/mymessages/SKILL.md](skills/mymessages/SKILL.md).
+
+### Rule 10: Incremental Database Migrations (Never Delete the Vault DB)
+- **Never delete or reset** the user's SQLite database when adding tables, columns, or indexes.
+- All schema changes MUST be **incremental and idempotent** via `MIGRATIONS` in [src/index/migrations.rs](src/index/migrations.rs) (`schema_migrations` table).
 
 ---
 
@@ -110,6 +118,10 @@ mise run web:dev     # Run frontend Vite dev server
   3. Regenerate UI assets via `mise run screenshot` and `mise run gif`, and verify the GIF reflects live filtering.
   4. Run `mise run build`, commit all changes, create annotated tag `vX.Y.Z`, and push `git push origin master --tags`.
 
+### Rule 10: Incremental Database Migrations (Never Delete the Vault DB)
+- **Never delete or reset** the user's SQLite database when adding tables, columns, or indexes.
+- All schema changes MUST be **incremental and idempotent** via `MIGRATIONS` in [src/index/migrations.rs](src/index/migrations.rs) (`schema_migrations` table).
+
 ---
 
 ## 3. Directory Layout
@@ -143,6 +155,10 @@ mise run web:dev     # Run frontend Vite dev server
 ├── tests/               # E2E integration tests & sample messages
 └── web/                 # Static TypeScript frontend (Vite + Vitest)
 ```
+
+### Rule 10: Incremental Database Migrations (Never Delete the Vault DB)
+- **Never delete or reset** the user's SQLite database when adding tables, columns, or indexes.
+- All schema changes MUST be **incremental and idempotent** via `MIGRATIONS` in [src/index/migrations.rs](src/index/migrations.rs) (`schema_migrations` table).
 
 ---
 

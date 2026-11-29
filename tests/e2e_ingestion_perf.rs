@@ -382,3 +382,125 @@ async fn test_e2e_cross_host_media_path_remapping() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_e2e_hybrid_vector_search_and_validation() {
+    use axum::{body::Body, http::{Request, StatusCode}};
+    use mymessages::api::{create_router, state::AppState};
+    use mymessages::index::embeddings::LocalRustEmbeddingProvider;
+    use mymessages::index::vector::backfill_embeddings_batch;
+    use tower::ServiceExt;
+
+    let mut db = Database::in_memory().unwrap();
+    let msg = CanonicalMessage {
+        id: "vec_e2e_1".into(),
+        source: "whatsapp".into(),
+        account: "acct".into(),
+        conversation_id: "chat_vec".into(),
+        conversation_name: Some("Vector Chat".into()),
+        is_group: false,
+        sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+        recipients: vec![],
+        timestamp: Utc::now(),
+        body: Some("Contrato de aluguel residencial".into()),
+        attachments: vec![],
+        reply_to_id: None,
+        is_from_me: false,
+        raw_payload: serde_json::json!({}),
+    };
+    let hash = msg.compute_content_hash();
+    mymessages::index::index_messages_batch(db.conn_mut(), &[(&msg, hash.as_str(), "")]).unwrap();
+
+    // 1. Disabled vector search + use_vector=true -> 400 Bad Request
+    let disabled_state = AppState::new(Database::in_memory().unwrap(), std::env::temp_dir(), AppConfig::default());
+    let app_disabled = create_router(disabled_state, None);
+    let resp_bad = app_disabled
+        .oneshot(Request::builder().uri("/v1/search?query=contrato&use_vector=true").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp_bad.status(), StatusCode::BAD_REQUEST);
+
+    // 2. Enabled local vector search + backfill + hybrid merge_results=true -> 200 OK
+    let provider = LocalRustEmbeddingProvider::new("local-minilm-384", 64);
+    backfill_embeddings_batch(db.conn_mut(), &provider, 10).unwrap();
+    let mut cfg = AppConfig::default();
+    cfg.search.vector.enabled = true;
+    cfg.search.vector.provider = "local".into();
+    cfg.search.vector.model = "local-minilm-384".into();
+    cfg.search.vector.dimensions = 64;
+    let state = AppState::new(db, std::env::temp_dir(), cfg);
+    let app = create_router(state, None);
+    let resp_ok = app
+        .oneshot(
+            Request::builder()
+                .uri("/v1/search?query=contrato&use_fts5=true&use_vector=true&merge_results=true")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_ok.status(), StatusCode::OK);
+}
+
+#[test]
+fn test_e2e_embedding_toggle_lifecycle() {
+    use mymessages::index::embeddings::create_embedding_provider;
+    use mymessages::index::vector::backfill_embeddings_batch;
+
+    let mut db = Database::in_memory().unwrap();
+    let mut cfg = AppConfig::default();
+    cfg.search.vector.provider = "local".into();
+    cfg.search.vector.model = "local-minilm-384".into();
+    cfg.search.vector.dimensions = 64;
+
+    let make_msg = |id: &str, body: &str| CanonicalMessage {
+        id: id.into(),
+        source: "whatsapp".into(),
+        account: "acct".into(),
+        conversation_id: "chat_toggle".into(),
+        conversation_name: Some("Toggle Chat".into()),
+        is_group: false,
+        sender: CanonicalParticipant { id: "u1".into(), name: Some("Bob".into()), phone_number: None },
+        recipients: vec![],
+        timestamp: Utc::now(),
+        body: Some(body.into()),
+        attachments: vec![],
+        reply_to_id: None,
+        is_from_me: false,
+        raw_payload: serde_json::json!({}),
+    };
+
+    // 1. Disabled: ingest 2 messages -> 0 embeddings
+    cfg.search.vector.enabled = false;
+    let m1 = make_msg("tog_1", "First message before embeddings");
+    let m2 = make_msg("tog_2", "Second message before embeddings");
+    let h1 = m1.compute_content_hash();
+    let h2 = m2.compute_content_hash();
+    mymessages::index::index_messages_batch(db.conn_mut(), &[(&m1, h1.as_str(), ""), (&m2, h2.as_str(), "")]).unwrap();
+    assert!(create_embedding_provider(&cfg.search.vector).unwrap().is_none());
+    let cnt: i64 = db.conn().query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0)).unwrap();
+    assert_eq!(cnt, 0);
+
+    // 2. Enabled: backfill -> 2 embeddings
+    cfg.search.vector.enabled = true;
+    let prov = create_embedding_provider(&cfg.search.vector).unwrap().unwrap();
+    assert_eq!(backfill_embeddings_batch(db.conn_mut(), prov.as_ref(), 10).unwrap(), 2);
+    let cnt: i64 = db.conn().query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0)).unwrap();
+    assert_eq!(cnt, 2);
+
+    // 3. Disabled again: ingest 3rd message -> still 2 embeddings
+    cfg.search.vector.enabled = false;
+    let m3 = make_msg("tog_3", "Third message while disabled");
+    let h3 = m3.compute_content_hash();
+    mymessages::index::index_messages_batch(db.conn_mut(), &[(&m3, h3.as_str(), "")]).unwrap();
+    assert!(create_embedding_provider(&cfg.search.vector).unwrap().is_none());
+    let cnt: i64 = db.conn().query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0)).unwrap();
+    assert_eq!(cnt, 2);
+
+    // 4. Re-enabled: backfill -> all 3 messages embedded
+    cfg.search.vector.enabled = true;
+    let prov2 = create_embedding_provider(&cfg.search.vector).unwrap().unwrap();
+    assert_eq!(backfill_embeddings_batch(db.conn_mut(), prov2.as_ref(), 10).unwrap(), 1);
+    let cnt: i64 = db.conn().query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0)).unwrap();
+    assert_eq!(cnt, 3);
+}

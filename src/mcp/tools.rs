@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use crate::index::{get_chat_messages, list_accounts, list_chats, search_compiled, Database, SearchRequest};
+use crate::index::{get_chat_messages, list_accounts, list_chats, Database, SearchRequest};
 use super::protocol::{McpCallToolResult, McpTool};
 
 pub fn get_available_tools() -> Vec<McpTool> {
@@ -101,13 +101,31 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
                 req.metadata = Some(map);
             }
 
+            let use_fts5 = args.get("use_fts5").and_then(|v| v.as_bool());
+            let use_vector = args.get("use_vector").and_then(|v| v.as_bool());
+            let merge_results = args.get("merge_results").and_then(|v| v.as_bool());
+            let raw_q = args.get("query").and_then(|q| q.as_str()).unwrap_or("");
             let compiled = req.compile();
-            match search_compiled(db.conn(), &compiled) {
+            let cfg = crate::config::SearchConfig::default();
+            match crate::index::vector::execute_hybrid_search(
+                db.conn(),
+                &cfg,
+                &compiled,
+                raw_q,
+                use_fts5,
+                use_vector,
+                merge_results,
+            ) {
                 Ok(results) => {
                     let json_text = serde_json::to_string_pretty(&results).unwrap_or_default();
                     McpCallToolResult::text(format!("Found {} messages:\n{}", results.len(), json_text))
                 }
-                Err(e) => McpCallToolResult::error(format!("Search failed: {}", e)),
+                Err(crate::index::vector::SearchExecError::InvalidRequest(msg)) => {
+                    McpCallToolResult::error(format!("Invalid request: {}", msg))
+                }
+                Err(crate::index::vector::SearchExecError::Internal(e)) => {
+                    McpCallToolResult::error(format!("Search failed: {}", e))
+                }
             }
         }
 

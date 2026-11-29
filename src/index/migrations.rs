@@ -36,6 +36,20 @@ const MIGRATIONS: &[Migration] = &[
             CREATE INDEX IF NOT EXISTS idx_messages_source_ts ON messages(source_id, timestamp DESC);
         ",
     },
+    Migration {
+        version: 4,
+        name: "004_vector_embeddings",
+        sql: "
+            CREATE TABLE IF NOT EXISTS message_embeddings (
+                message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+                model TEXT NOT NULL,
+                dimensions INTEGER NOT NULL,
+                vector BLOB NOT NULL,
+                updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+            );
+            CREATE INDEX IF NOT EXISTS idx_embeddings_model ON message_embeddings(model);
+        ",
+    },
 ];
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
