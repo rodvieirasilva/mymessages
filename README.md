@@ -295,3 +295,12 @@ provider = "local"               # "local" | "ollama" | "openai"
 model = "local-minilm-384"
 dimensions = 384
 ```
+
+---
+
+## Optional Vector Search & 2D PCA Explorer
+
+`mymessages` supports optional, configurable semantic vector search alongside SQLite FTS5:
+- **Extensible `EmbeddingProvider` trait**: built-in **Local Rust** (offline), **Ollama** (`/api/embed`), and **OpenAI-compatible** (`/v1/embeddings`).
+- **Hybrid Search (RRF)**: `/v1/search` and MCP `search_messages` support `use_fts5`, `use_vector`, and `merge_results`.
+- **2D PCA Explorer**: `GET /v1/embeddings/projection`, MCP `get_embeddings_projection`, and the `/embeddings` Web UI scatter plot.
