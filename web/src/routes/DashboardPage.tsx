@@ -7,7 +7,8 @@ export function DashboardPage() {
   const { data: stats, isLoading, isError, refetch } = useQuery({
     queryKey: ['stats'],
     queryFn: () => fetchStats(),
-    refetchInterval: 5000,
+    staleTime: 60_000,
+    refetchInterval: (query) => (query.state.data?.ingestion?.active ? 5000 : false),
   });
 
   if (isLoading) {
