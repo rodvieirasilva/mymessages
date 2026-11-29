@@ -12,8 +12,8 @@ use crate::storage::{MaildirStorage, StoragePipeline};
 
 pub async fn execute_command(command: Commands) -> Result<()> {
     match command {
-        Commands::Serve { config, port, host, data_dir } => {
-            crate::cli::serve::run_serve_command(config, port, host, data_dir).await?;
+        Commands::Serve { config, port, host, data_dir, readonly } => {
+            crate::cli::serve::run_serve_command(config, port, host, data_dir, readonly).await?;
         }
 
         Commands::Search {

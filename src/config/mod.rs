@@ -21,6 +21,9 @@ pub struct ServerConfig {
     #[serde(default)]
     pub tmp_dir: Option<PathBuf>,
     pub cors_allowed_origins: Vec<String>,
+    /// Disable all ingestion (pollers, background embeddings, webhooks) and serve strictly read-only.
+    #[serde(default)]
+    pub readonly: bool,
 }
 
 impl Default for ServerConfig {
@@ -31,6 +34,7 @@ impl Default for ServerConfig {
             static_dir: None,
             tmp_dir: None,
             cors_allowed_origins: vec!["*".into()],
+            readonly: false,
         }
     }
 }

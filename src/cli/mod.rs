@@ -34,6 +34,10 @@ pub enum Commands {
 
         #[arg(short, long, env = "MYMESSAGES_DATA_DIR")]
         data_dir: Option<PathBuf>,
+
+        /// Run in strict read-only mode (disables all pollers, webhooks, and background embeddings)
+        #[arg(long, env = "MYMESSAGES_READONLY")]
+        readonly: bool,
     },
 
     /// Search indexed messages from the command line
