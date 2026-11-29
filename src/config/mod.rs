@@ -108,6 +108,9 @@ pub struct IngestionConfig {
     /// Brief pause (ms) between ingestion batches so HTTP search queries never starve.
     #[serde(default = "default_batch_yield_ms")]
     pub batch_yield_ms: u64,
+    /// Open a separate read-only SQLite connection for HTTP queries (lock-free reads in WAL mode).
+    #[serde(default)]
+    pub separate_read_connection: bool,
 }
 
 impl Default for IngestionConfig {
@@ -122,6 +125,7 @@ impl Default for IngestionConfig {
             memory_mode: false,
             disk_sync_interval_seconds: default_disk_sync_interval_seconds(),
             batch_yield_ms: default_batch_yield_ms(),
+            separate_read_connection: false,
         }
     }
 }

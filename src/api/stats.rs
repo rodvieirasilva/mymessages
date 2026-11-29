@@ -40,7 +40,7 @@ pub struct StatsResponse {
     )
 )]
 pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
-    let guard = match state.db.lock() {
+    let guard = match state.reader_db().lock() {
         Ok(g) => g,
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "DB lock failed").into_response(),
     };

@@ -37,7 +37,7 @@ pub async fn embeddings_projection_handler(
         ));
     }
     let guard = state
-        .db
+        .reader_db()
         .lock()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e)))?;
     let points = project_embeddings_pca(
