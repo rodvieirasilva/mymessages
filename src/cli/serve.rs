@@ -16,11 +16,13 @@ pub async fn run_serve_command(
     port: Option<u16>,
     host: Option<String>,
     data_dir: Option<PathBuf>,
+    readonly: bool,
 ) -> Result<()> {
     let t_start = std::time::Instant::now();
     let mut cfg = AppConfig::load_or_default(config.as_deref());
     if let Some(h) = host { cfg.server.host = h; }
     if let Some(p) = port { cfg.server.port = p; }
+    if readonly { cfg.server.readonly = true; }
     if let Some(tmp) = std::env::var_os("MYMESSAGES_TMP_DIR").map(PathBuf::from).or_else(|| cfg.server.tmp_dir.clone()) {
         let expanded = expand_tilde(&tmp);
         fs::create_dir_all(&expanded)
@@ -58,12 +60,16 @@ pub async fn run_serve_command(
 
     let state = AppState::new(db, base_data_dir, cfg);
     let shutdown_state = state.clone();
-    spawn_uback_poller(state.clone());
-    if state.config.ingestion.memory_mode {
-        spawn_disk_sync_worker(state.clone());
-    }
-    if state.config.search.vector.enabled && state.config.search.vector.index_in_background {
-        spawn_embedding_backfill_worker(state.clone());
+    if state.config.server.readonly {
+        info!("Server running in READ-ONLY mode: all ingestion pollers, webhooks, and background embeddings are disabled.");
+    } else {
+        spawn_uback_poller(state.clone());
+        if state.config.ingestion.memory_mode {
+            spawn_disk_sync_worker(state.clone());
+        }
+        if state.config.search.vector.enabled && state.config.search.vector.index_in_background {
+            spawn_embedding_backfill_worker(state.clone());
+        }
     }
     let app = create_router(state.clone(), static_opt);
 

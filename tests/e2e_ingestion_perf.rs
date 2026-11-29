@@ -504,3 +504,62 @@ fn test_e2e_embedding_toggle_lifecycle() {
     let cnt: i64 = db.conn().query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0)).unwrap();
     assert_eq!(cnt, 3);
 }
+
+#[tokio::test]
+async fn test_e2e_separate_read_connection_and_readonly_mode() {
+    use axum::{body::Body, http::{Request, StatusCode}};
+    use mymessages::api::{create_router, state::AppState};
+    use tower::ServiceExt;
+
+    let dir = std::env::temp_dir().join(format!("mymessages_e2e_wal_ro_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("messages.sqlite3");
+    let db_uri = format!("file://{}?journal_mode=WAL", db_path.display());
+
+    let mut db = Database::open(&db_uri).unwrap();
+    let msg = CanonicalMessage {
+        id: "wal_ro_1".into(),
+        source: "whatsapp".into(),
+        account: "acct".into(),
+        conversation_id: "chat_wal".into(),
+        conversation_name: Some("WAL Chat".into()),
+        is_group: false,
+        sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+        recipients: vec![],
+        timestamp: Utc::now(),
+        body: Some("Concurrent WAL read test".into()),
+        attachments: vec![],
+        reply_to_id: None,
+        is_from_me: false,
+        raw_payload: serde_json::json!({}),
+    };
+    let hash = msg.compute_content_hash();
+    mymessages::index::index_messages_batch(db.conn_mut(), &[(&msg, hash.as_str(), "")]).unwrap();
+
+    let mut cfg = AppConfig::default();
+    cfg.storages = vec![StorageEntry::new_sqlite("sqlite", &db_uri)];
+    cfg.ingestion.separate_read_connection = true;
+    cfg.server.readonly = true;
+
+    let state = AppState::new(db, dir.clone(), cfg);
+    assert!(state.read_db.is_some(), "separate_read_connection should open read_db in WAL mode");
+
+    // Even if the write `db` mutex is held, `reader_db()` serves `/v1/search` and `/v1/stats`!
+    let _write_guard = state.db.lock().unwrap();
+    let app = create_router(state.clone(), None);
+    let resp_search = app
+        .clone()
+        .oneshot(Request::builder().uri("/v1/search?query=Concurrent").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp_search.status(), StatusCode::OK);
+
+    let resp_stats = app
+        .oneshot(Request::builder().uri("/v1/stats").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp_stats.status(), StatusCode::OK);
+
+    let _ = fs::remove_dir_all(&dir);
+}
