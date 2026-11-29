@@ -266,3 +266,32 @@ Dual-licensed under either Apache 2.0 or MIT at your option.
 ## Database & Performance Tuning
 
 For local SSD (`WAL` + `separate_read_connection`), NAS/SMB (`memory_mode`), and SQLite PRAGMA tuning, see [docs/DATABASE_OPTIMIZATION.md](docs/DATABASE_OPTIMIZATION.md).
+
+### Recommended Production Config (`mymessages.toml`)
+```toml
+[server]
+host = "0.0.0.0"
+port = 8765
+readonly = false                 # true = disable all pollers, webhooks & background embeddings
+
+[[storages]]
+name = "sqlite"
+type = "sqlite"
+enabled = true
+path = "file:///path/to/messages.sqlite3?journal_mode=WAL"
+
+[ingestion]
+batch_size = 500
+io_workers = 0                   # 0 = auto-detect CPU cores
+separate_read_connection = true  # lock-free concurrent HTTP reads in WAL mode
+memory_mode = false              # true = run SQLite in RAM & sync atomically to disk
+
+[search]
+fts5_enabled = true
+
+[search.vector]
+enabled = false
+provider = "local"               # "local" | "ollama" | "openai"
+model = "local-minilm-384"
+dimensions = 384
+```
