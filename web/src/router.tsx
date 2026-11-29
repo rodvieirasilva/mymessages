@@ -13,6 +13,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { fetchAccounts, fetchChats, fetchStats } from './api';
 import { AppHeader } from './components/AppHeader';
 import { ChatSidebar } from './components/ChatSidebar';
+import { PeoplePage } from './routes/PeoplePage';
 import { FacetBar } from './components/FacetBar';
 import { DashboardPage } from './routes/DashboardPage';
 import { EmbeddingsPage } from './routes/EmbeddingsPage';
@@ -191,9 +192,10 @@ const rootRoute = createRootRoute({ component: RootLayout });
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: IndexRouteComponent });
 const chatRoute = createRoute({ getParentRoute: () => rootRoute, path: '/chats/$chatId', component: ChatRouteComponent });
 const dashboardRoute = createRoute({ getParentRoute: () => rootRoute, path: '/dashboard', component: DashboardPage });
+const peopleRoute = createRoute({ getParentRoute: () => rootRoute, path: '/people', component: PeoplePage });
 const embeddingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/embeddings', component: EmbeddingsPage });
 
-const routeTree = rootRoute.addChildren([indexRoute, chatRoute, dashboardRoute, embeddingsRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, chatRoute, dashboardRoute, peopleRoute, embeddingsRoute]);
 export const router = createRouter({ routeTree });
 
 export function App() {

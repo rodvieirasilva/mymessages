@@ -103,6 +103,64 @@ pub async fn get_chat_messages_handler(
     Ok(Json(messages))
 }
 
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct ChatParticipant {
+    pub id: String,
+    pub display_name: Option<String>,
+    pub remote_id: String,
+    pub message_count: i64,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/chats/{id}/participants",
+    tag = "chats",
+    params(
+        ("id" = String, Path, description = "Conversation unique ID"),
+    ),
+    responses(
+        (status = 200, description = "List of participants in conversation", body = Vec<ChatParticipant>),
+        (status = 500, description = "Database error")
+    )
+)]
+pub async fn get_chat_participants_handler(
+    State(state): State<AppState>,
+    Path(chat_id): Path<String>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let db = state.reader_db().lock().map_err(|e| {
+        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+    })?;
+
+    let mut stmt = db
+        .conn()
+        .prepare(
+            "SELECT ct.id, ct.display_name, ct.remote_id, COUNT(m.id) as cnt
+             FROM messages m
+             JOIN contacts ct ON ct.id = m.sender_id
+             WHERE m.conversation_id = ?1
+             GROUP BY ct.id
+             ORDER BY cnt DESC",
+        )
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query prepare error: {}", e)))?;
+
+    let rows = stmt
+        .query_map(rusqlite::params![chat_id], |r| {
+            Ok(ChatParticipant {
+                id: r.get(0)?,
+                display_name: r.get(1)?,
+                remote_id: r.get(2)?,
+                message_count: r.get(3)?,
+            })
+        })
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query error: {}", e)))?;
+
+    let mut participants = Vec::new();
+    for row in rows.flatten() {
+        participants.push(row);
+    }
+    Ok(Json(participants))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

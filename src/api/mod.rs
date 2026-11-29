@@ -6,6 +6,7 @@ pub mod fields;
 pub mod health;
 pub mod mcp;
 pub mod openapi;
+pub mod people;
 pub mod search;
 pub mod state;
 pub mod static_assets;
@@ -48,6 +49,9 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .route("/search", any(search::search_unified_handler))
         .route("/chats", get(chats::list_chats_handler))
         .route("/chats/{id}/messages", get(chats::get_chat_messages_handler))
+        .route("/chats/{id}/participants", get(chats::get_chat_participants_handler))
+        .route("/people", get(people::list_people_handler))
+        .route("/people/{id}/chats", get(people::get_person_chats_handler))
         .route("/attachments/{id}", get(attachments::get_attachment_handler))
         .route("/mcp", post(mcp::mcp_http_handler))
         .route("/webhook/evolution", post(webhook::evolution_webhook_handler))

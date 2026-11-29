@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ArrowUp, Loader2, RefreshCw } from 'lucide-react';
-import { useEffect, useRef } from 'react';
-import { fetchChatMessages, searchMessages, type ChatMessagesParams } from '../api';
+import { ArrowUp, Loader2, RefreshCw, Users } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { fetchChatMessages, fetchChatParticipants, searchMessages, type ChatMessagesParams } from '../api';
 import { MessageCard } from '../components/MessageCard';
 import type { ChatSummary, SearchFilters } from '../types';
 
@@ -16,6 +16,7 @@ export interface MessagesPageProps {
 export function MessagesPage({ chatId, activeChat, filters, anchorTs, highlightMsgId }: MessagesPageProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const prevChatIdRef = useRef<string | undefined>(undefined);
+  const [showParticipants, setShowParticipants] = useState(false);
 
   const hasSearch =
     Boolean(filters.query.trim()) ||
@@ -49,6 +50,12 @@ export function MessagesPage({ chatId, activeChat, filters, anchorTs, highlightM
     queryFn: ({ signal }) => searchMessages(filters, signal),
     enabled: !chatId && hasSearch,
     retry: 2,
+  });
+
+  const participantsQuery = useQuery({
+    queryKey: ['chat-participants', chatId],
+    queryFn: () => fetchChatParticipants(chatId!),
+    enabled: Boolean(chatId),
   });
 
   const rawChatMessages = chatQuery.data
@@ -103,10 +110,45 @@ export function MessagesPage({ chatId, activeChat, filters, anchorTs, highlightM
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-100 dark:bg-slate-950">
         <div
           data-testid="content-header"
-          className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-semibold text-slate-900 dark:text-white"
+          className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 flex items-center justify-between gap-3"
         >
-          {activeChat ? activeChat.name || activeChat.remote_id : `Chat ${chatId}`}
+          <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+            {activeChat ? activeChat.name || activeChat.remote_id : `Chat ${chatId}`}
+          </span>
+          {participantsQuery.data && participantsQuery.data.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowParticipants((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:border-indigo-500"
+            >
+              <Users className="h-3.5 w-3.5" />
+              People ({participantsQuery.data.length})
+            </button>
+          )}
         </div>
+
+        {showParticipants && participantsQuery.data && (
+          <div className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 px-4 py-2.5 max-h-48 overflow-y-auto">
+            <div className="flex flex-wrap gap-2">
+              {participantsQuery.data.map((p) => (
+                <div
+                  key={p.id}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs"
+                >
+                  <span className="font-medium text-slate-900 dark:text-slate-100">
+                    {p.display_name || p.remote_id}
+                  </span>
+                  {p.display_name && p.display_name !== p.remote_id && (
+                    <span className="text-slate-400 dark:text-slate-500">{p.remote_id}</span>
+                  )}
+                  <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                    {p.message_count.toLocaleString()}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div
           ref={scrollRef}
