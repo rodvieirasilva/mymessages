@@ -21,7 +21,13 @@ pub struct VaultStats {
 }
 
 pub fn get_vault_stats(conn: &Connection, db_path: &Path) -> Result<VaultStats> {
-    let db_size_bytes = std::fs::metadata(db_path).map(|m| m.len()).unwrap_or(0);
+    let raw_path = db_path.to_string_lossy();
+    let fs_path_str = raw_path
+        .strip_prefix("file://")
+        .or_else(|| raw_path.strip_prefix("sqlite://"))
+        .unwrap_or(&raw_path);
+    let fs_path_str = fs_path_str.split('?').next().unwrap_or(fs_path_str);
+    let db_size_bytes = std::fs::metadata(fs_path_str).map(|m| m.len()).unwrap_or(0);
     let total_messages: i64 =
         conn.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0))?;
     let total_chats: i64 =
