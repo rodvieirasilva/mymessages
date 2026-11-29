@@ -9,6 +9,15 @@ use crate::api::state::{AppState, IngestionStatus};
 use crate::index::{get_vault_stats, SourceStats};
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct EmbeddingStats {
+    pub enabled: bool,
+    pub provider: String,
+    pub model: String,
+    pub dimensions: usize,
+    pub embedded_messages: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct StatsResponse {
     pub version: &'static str,
     pub build_time: &'static str,
@@ -19,6 +28,7 @@ pub struct StatsResponse {
     pub total_chats: i64,
     pub sources: Vec<SourceStats>,
     pub ingestion: IngestionStatus,
+    pub embeddings: EmbeddingStats,
 }
 
 #[utoipa::path(
@@ -42,18 +52,32 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
         .unwrap_or_default();
 
     match get_vault_stats(guard.conn(), &state.db_path) {
-        Ok(stats) => Json(StatsResponse {
-            version: env!("CARGO_PKG_VERSION"),
-            build_time: option_env!("MYMESSAGES_BUILD_TIME").unwrap_or("unknown"),
-            commit: option_env!("MYMESSAGES_GIT_SHA").unwrap_or("unknown"),
-            db_path: stats.db_path,
-            db_size_bytes: stats.db_size_bytes,
-            total_messages: stats.total_messages,
-            total_chats: stats.total_chats,
-            sources: stats.sources,
-            ingestion,
-        })
-        .into_response(),
+        Ok(stats) => {
+            let embedded_messages: i64 = guard
+                .conn()
+                .query_row("SELECT COUNT(*) FROM message_embeddings", [], |r| r.get(0))
+                .unwrap_or(0);
+            let vec_cfg = &state.config.search.vector;
+            Json(StatsResponse {
+                version: env!("CARGO_PKG_VERSION"),
+                build_time: option_env!("MYMESSAGES_BUILD_TIME").unwrap_or("unknown"),
+                commit: option_env!("MYMESSAGES_GIT_SHA").unwrap_or("unknown"),
+                db_path: stats.db_path,
+                db_size_bytes: stats.db_size_bytes,
+                total_messages: stats.total_messages,
+                total_chats: stats.total_chats,
+                sources: stats.sources,
+                ingestion,
+                embeddings: EmbeddingStats {
+                    enabled: vec_cfg.enabled,
+                    provider: vec_cfg.provider.clone(),
+                    model: vec_cfg.model.clone(),
+                    dimensions: vec_cfg.dimensions,
+                    embedded_messages,
+                },
+            })
+            .into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }

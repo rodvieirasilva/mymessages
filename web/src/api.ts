@@ -31,6 +31,13 @@ export interface VaultStats {
   total_chats: number;
   sources: SourceStats[];
   ingestion?: IngestionStatus;
+  embeddings?: {
+    enabled: boolean;
+    provider: string;
+    model: string;
+    dimensions: number;
+    embedded_messages: number;
+  };
 }
 
 export async function fetchStats(): Promise<VaultStats> {
