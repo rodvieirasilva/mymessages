@@ -73,6 +73,30 @@ export interface VaultStats {
   };
 }
 
+export interface MonthlyActivityPoint {
+  month: string;
+  sent: number;
+  received: number;
+  total: number;
+}
+
+export async function fetchActivityStats(params?: {
+  account?: string;
+  source?: string;
+  limit?: number;
+}): Promise<MonthlyActivityPoint[]> {
+  const qs = new URLSearchParams();
+  if (params?.account) qs.set('account', params.account);
+  if (params?.source) qs.set('source', params.source);
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await fetch(`${BASE_URL}/stats/activity${suffix}`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch activity stats with status ${res.status}`);
+  }
+  return res.json();
+}
+
 export async function fetchStats(): Promise<VaultStats> {
   const res = await fetch(`${BASE_URL}/stats`);
   if (!res.ok) {

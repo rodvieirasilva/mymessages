@@ -272,6 +272,75 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct ActivityQuery {
+    pub account: Option<String>,
+    pub source: Option<String>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MonthlyActivityPoint {
+    pub month: String,
+    pub sent: i64,
+    pub received: i64,
+    pub total: i64,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/stats/activity",
+    tag = "stats",
+    params(
+        ("account" = Option<String>, Query, description = "Filter by account ID"),
+        ("source" = Option<String>, Query, description = "Filter by source ID"),
+        ("limit" = Option<usize>, Query, description = "Max months to return (default 12)"),
+    ),
+    responses(
+        (status = 200, description = "Monthly sent/received message counts", body = Vec<MonthlyActivityPoint>),
+        (status = 500, description = "Database error")
+    )
+)]
+pub async fn stats_activity_handler(
+    State(state): State<AppState>,
+    axum::extract::Query(params): axum::extract::Query<ActivityQuery>,
+) -> impl IntoResponse {
+    let guard = match state.reader_db().lock() {
+        Ok(g) => g,
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "DB lock failed").into_response(),
+    };
+    let limit = params.limit.unwrap_or(12).min(60) as i64;
+    let mut stmt = match guard.conn().prepare(
+        "SELECT strftime('%Y-%m', timestamp, 'unixepoch') as month,
+                COALESCE(SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), 0) as sent,
+                COALESCE(SUM(CASE WHEN is_from_me = 0 THEN 1 ELSE 0 END), 0) as received,
+                COUNT(*) as total
+         FROM messages
+         WHERE (?1 IS NULL OR account_id = ?1)
+           AND (?2 IS NULL OR source_id = ?2)
+         GROUP BY month
+         ORDER BY month DESC
+         LIMIT ?3",
+    ) {
+        Ok(s) => s,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, format!("Query error: {}", e)).into_response(),
+    };
+
+    let mut points: Vec<MonthlyActivityPoint> = stmt
+        .query_map(rusqlite::params![params.account, params.source, limit], |r| {
+            Ok(MonthlyActivityPoint {
+                month: r.get(0)?,
+                sent: r.get(1)?,
+                received: r.get(2)?,
+                total: r.get(3)?,
+            })
+        })
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default();
+    points.reverse();
+    Json(points).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
