@@ -131,7 +131,7 @@ export function MessagesPage({ chatId, activeChat, filters, anchorTs, highlightM
         {showParticipants && participantsQuery.data && (
           <div
             data-testid="chat-participants-panel"
-            className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 px-4 py-2.5 max-h-48 overflow-y-auto"
+            className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 px-4 py-2.5 max-h-48 overflow-y-auto custom-scroll"
           >
             <div className="flex flex-wrap gap-2">
               {participantsQuery.data.map((p) => (
