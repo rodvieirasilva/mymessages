@@ -26,6 +26,16 @@ pub struct TopChatStat {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct AccountStats {
+    pub account: String,
+    pub source: String,
+    pub chat_count: i64,
+    pub sent_count: i64,
+    pub received_count: i64,
+    pub total_count: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct StatsResponse {
     pub version: &'static str,
     pub build_time: &'static str,
@@ -33,11 +43,14 @@ pub struct StatsResponse {
     pub db_path: String,
     pub db_size_bytes: u64,
     pub total_messages: i64,
+    pub sent_messages: i64,
+    pub received_messages: i64,
     pub total_chats: i64,
     pub total_attachments: i64,
     pub oldest_timestamp: Option<i64>,
     pub newest_timestamp: Option<i64>,
     pub top_chats: Vec<TopChatStat>,
+    pub accounts: Vec<AccountStats>,
     pub sources: Vec<SourceStats>,
     pub ingestion: IngestionStatus,
     pub embeddings: EmbeddingStats,
@@ -69,6 +82,42 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                 .conn()
                 .query_row("SELECT COUNT(*) FROM message_embeddings", [], |r| r.get(0))
                 .unwrap_or(0);
+            let (sent_messages, received_messages): (i64, i64) = guard
+                .conn()
+                .query_row(
+                    "SELECT COALESCE(SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), 0),
+                            COALESCE(SUM(CASE WHEN is_from_me = 0 THEN 1 ELSE 0 END), 0)
+                     FROM messages",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap_or((0, 0));
+            let mut accounts = Vec::new();
+            if let Ok(mut stmt) = guard.conn().prepare(
+                "SELECT m.account_id, m.source_id,
+                        COUNT(DISTINCT m.conversation_id) as chats,
+                        COALESCE(SUM(CASE WHEN m.is_from_me = 1 THEN 1 ELSE 0 END), 0) as sent,
+                        COALESCE(SUM(CASE WHEN m.is_from_me = 0 THEN 1 ELSE 0 END), 0) as received,
+                        COUNT(*) as total
+                 FROM messages m
+                 GROUP BY m.account_id, m.source_id
+                 ORDER BY total DESC",
+            ) {
+                if let Ok(rows) = stmt.query_map([], |r| {
+                    Ok(AccountStats {
+                        account: r.get(0)?,
+                        source: r.get(1)?,
+                        chat_count: r.get(2)?,
+                        sent_count: r.get(3)?,
+                        received_count: r.get(4)?,
+                        total_count: r.get(5)?,
+                    })
+                }) {
+                    for row in rows.flatten() {
+                        accounts.push(row);
+                    }
+                }
+            }
             let total_attachments: i64 = guard
                 .conn()
                 .query_row("SELECT COUNT(*) FROM attachments", [], |r| r.get(0))
@@ -107,11 +156,14 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                 db_path: stats.db_path,
                 db_size_bytes: stats.db_size_bytes,
                 total_messages: stats.total_messages,
+                sent_messages,
+                received_messages,
                 total_chats: stats.total_chats,
                 total_attachments,
                 oldest_timestamp,
                 newest_timestamp,
                 top_chats,
+                accounts,
                 sources: stats.sources,
                 ingestion,
                 embeddings: EmbeddingStats {
