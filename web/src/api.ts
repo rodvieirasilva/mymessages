@@ -30,7 +30,10 @@ export interface VaultStats {
   total_messages: number;
   sent_messages?: number;
   received_messages?: number;
+  messages_with_media?: number;
   total_chats: number;
+  group_chats?: number;
+  direct_chats?: number;
   total_attachments?: number;
   oldest_timestamp?: number | null;
   newest_timestamp?: number | null;
@@ -39,6 +42,17 @@ export interface VaultStats {
     name: string | null;
     source: string;
     message_count: number;
+  }>;
+  recent_chats?: Array<{
+    id: string;
+    name: string | null;
+    source: string;
+    last_message_at: number;
+    message_count: number;
+  }>;
+  media_types?: Array<{
+    media_type: string;
+    count: number;
   }>;
   accounts?: Array<{
     account: string;
