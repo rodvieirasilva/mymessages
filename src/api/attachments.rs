@@ -28,7 +28,7 @@ pub async fn get_attachment_handler(
     Path(att_id): Path<String>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (eml_rel_path, mimetype, filename, sha256, external_path) = {
-        let db = state.db.lock().map_err(|e| {
+        let db = state.reader_db().lock().map_err(|e| {
             (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
         })?;
 

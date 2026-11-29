@@ -41,7 +41,7 @@ pub async fn list_chats_handler(
     State(state): State<AppState>,
     Query(params): Query<ChatsFilter>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let db = state.db.lock().map_err(|e| {
+    let db = state.reader_db().lock().map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
     })?;
 
@@ -79,7 +79,7 @@ pub async fn get_chat_messages_handler(
     Path(chat_id): Path<String>,
     Query(params): Query<ChatMessagesQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let db = state.db.lock().map_err(|e| {
+    let db = state.reader_db().lock().map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
     })?;
 
