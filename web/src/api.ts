@@ -156,6 +156,53 @@ export async function fetchChatMessages(
   return res.json();
 }
 
+export interface ChatParticipant {
+  id: string;
+  display_name: string | null;
+  remote_id: string;
+  message_count: number;
+}
+
+export async function fetchChatParticipants(chatId: string): Promise<ChatParticipant[]> {
+  const res = await fetch(`${BASE_URL}/chats/${encodeURIComponent(chatId)}/participants`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch chat participants with status ${res.status}`);
+  }
+  return res.json();
+}
+
+export interface PersonSummary {
+  id: string;
+  display_name: string | null;
+  remote_id: string;
+  total_messages: number;
+  chat_count: number;
+}
+
+export interface PersonChatStat {
+  chat_id: string;
+  chat_name: string | null;
+  source: string;
+  message_count: number;
+  last_message_at: number;
+}
+
+export async function fetchPeople(): Promise<PersonSummary[]> {
+  const res = await fetch(`${BASE_URL}/people`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch people with status ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function fetchPersonChats(personId: string): Promise<PersonChatStat[]> {
+  const res = await fetch(`${BASE_URL}/people/${encodeURIComponent(personId)}/chats`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch person chats with status ${res.status}`);
+  }
+  return res.json();
+}
+
 export interface EmbeddingPoint {
   id: string;
   x: number;
