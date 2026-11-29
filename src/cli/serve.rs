@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use anyhow::{Context, Result};
-use tracing::{info, warn};
+use axum::response::IntoResponse;
+use tracing::{error, info, warn};
 
 use crate::api::create_router;
 use crate::api::state::AppState;
@@ -42,70 +43,132 @@ pub async fn run_serve_command(
     let db_path = cfg.get_storage_path("sqlite")
         .unwrap_or_else(|| base_data_dir.join("messages.sqlite3"));
     let memory_mode = cfg.ingestion.memory_mode;
-    let t_db = std::time::Instant::now();
-    let db = open_or_recover_db(&db_path, memory_mode)?;
-    db.apply_tuning(&cfg.ingestion)?;
-    let db_open_ms = t_db.elapsed().as_millis();
-    if memory_mode {
-        info!(
-            "SQLite running in RAM memory_mode (syncing atomically to {:?} every {}s)",
-            db_path,
-            cfg.ingestion.disk_sync_interval_seconds.max(5)
-        );
-    }
     let static_opt = cfg.server.static_dir.clone().filter(|p| p.exists());
-
     let addr = format!("{}:{}", cfg.server.host, cfg.server.port);
-    info!("Starting mymessages server on http://{} (db_open={}ms, startup_ready={}ms)", addr, db_open_ms, t_start.elapsed().as_millis());
-
-    let state = AppState::new(db, base_data_dir, cfg);
-    let shutdown_state = state.clone();
-    if state.config.server.readonly {
-        info!("Server running in READ-ONLY mode: all ingestion pollers, webhooks, and background embeddings are disabled.");
-    } else {
-        spawn_uback_poller(state.clone());
-        if state.config.ingestion.memory_mode {
-            spawn_disk_sync_worker(state.clone());
-        }
-        if state.config.search.vector.enabled && state.config.search.vector.index_in_background {
-            spawn_embedding_backfill_worker(state.clone());
-        }
-    }
-    let app = create_router(state.clone(), static_opt);
-
-    let t_stats_state = state.clone();
-    tokio::spawn(async move {
-        let _ = tokio::task::spawn_blocking(move || {
-            let t_stats = std::time::Instant::now();
-            if let Ok(guard) = t_stats_state.db.lock() {
-                match get_vault_stats(guard.conn(), &t_stats_state.db_path) {
-                    Ok(stats) => {
-                        info!(
-                            "Vault DB: {} ({:.2} MB) — {} messages across {} chats (stats={}ms)",
-                            stats.db_path,
-                            stats.db_size_bytes as f64 / 1_048_576.0,
-                            stats.total_messages,
-                            stats.total_chats,
-                            t_stats.elapsed().as_millis()
-                        );
-                        for s in &stats.sources {
-                            info!("  Source '{}': {} messages, {} chats", s.source, s.message_count, s.chat_count);
-                        }
-                    }
-                    Err(e) => warn!("Failed to read initial vault stats: {}", e),
-                }
-            }
-        })
-        .await;
-    });
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
+    info!("HTTP listener bound on http://{} (startup={}ms) — loading database {:?} (memory_mode={})...", addr, t_start.elapsed().as_millis(), db_path, memory_mode);
+
+    let ready_app: std::sync::Arc<tokio::sync::RwLock<Option<axum::Router>>> =
+        std::sync::Arc::new(tokio::sync::RwLock::new(None));
+    let ready_app_bg = ready_app.clone();
+    let shutdown_state_slot: std::sync::Arc<std::sync::Mutex<Option<AppState>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let shutdown_state_bg = shutdown_state_slot.clone();
+
+    tokio::spawn(async move {
+        let t_db = std::time::Instant::now();
+        let db_path_c = db_path.clone();
+        let cfg_c = cfg.clone();
+        let db_res = tokio::task::spawn_blocking(move || {
+            let db = open_or_recover_db(&db_path_c, memory_mode)?;
+            db.apply_tuning(&cfg_c.ingestion)?;
+            Ok::<Database, anyhow::Error>(db)
+        })
+        .await;
+
+        match db_res {
+            Ok(Ok(db)) => {
+                let db_open_ms = t_db.elapsed().as_millis();
+                if memory_mode {
+                    info!(
+                        "SQLite running in RAM memory_mode (syncing atomically to {:?} every {}s)",
+                        db_path,
+                        cfg.ingestion.disk_sync_interval_seconds.max(5)
+                    );
+                }
+                info!("Database ready in {}ms (total_startup={}ms) — serving full API on http://{}", db_open_ms, t_start.elapsed().as_millis(), addr);
+
+                let state = AppState::new(db, base_data_dir, cfg);
+                if let Ok(mut slot) = shutdown_state_bg.lock() {
+                    *slot = Some(state.clone());
+                }
+                if state.config.server.readonly {
+                    info!("Server running in READ-ONLY mode: all ingestion pollers, webhooks, and background embeddings are disabled.");
+                } else {
+                    spawn_uback_poller(state.clone());
+                    if state.config.ingestion.memory_mode {
+                        spawn_disk_sync_worker(state.clone());
+                    }
+                    if state.config.search.vector.enabled && state.config.search.vector.index_in_background {
+                        spawn_embedding_backfill_worker(state.clone());
+                    }
+                }
+                let full_router = create_router(state.clone(), static_opt);
+                *ready_app_bg.write().await = Some(full_router);
+
+                let t_stats_state = state.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let t_stats = std::time::Instant::now();
+                    if let Ok(guard) = t_stats_state.db.lock() {
+                        match get_vault_stats(guard.conn(), &t_stats_state.db_path) {
+                            Ok(stats) => {
+                                info!(
+                                    "Vault DB: {} ({:.2} MB) — {} messages across {} chats (stats={}ms)",
+                                    stats.db_path,
+                                    stats.db_size_bytes as f64 / 1_048_576.0,
+                                    stats.total_messages,
+                                    stats.total_chats,
+                                    t_stats.elapsed().as_millis()
+                                );
+                                for s in &stats.sources {
+                                    info!("  Source '{}': {} messages, {} chats", s.source, s.message_count, s.chat_count);
+                                }
+                            }
+                            Err(e) => warn!("Failed to read initial vault stats: {}", e),
+                        }
+                    }
+                })
+                .await;
+            }
+            Ok(Err(e)) => error!("Failed to open database: {}", e),
+            Err(e) => error!("Database init task panicked: {}", e),
+        }
+    });
+
+    let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+        let ready_app = ready_app.clone();
+        async move {
+            if let Some(router) = ready_app.read().await.as_ref() {
+                use tower::ServiceExt;
+                return router.clone().oneshot(req).await.into_response();
+            }
+            let path = req.uri().path();
+            if path == "/v1/health" || path == "/api/v1/health" {
+                return (
+                    axum::http::StatusCode::OK,
+                    axum::Json(serde_json::json!({
+                        "status": "loading",
+                        "message": "Database is loading..."
+                    })),
+                )
+                    .into_response();
+            }
+            if path.starts_with("/v1/") || path.starts_with("/api/v1/") {
+                return (
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    axum::Json(serde_json::json!({
+                        "status": "loading",
+                        "message": "Database is loading, please wait..."
+                    })),
+                )
+                    .into_response();
+            }
+            axum::response::Html(
+                "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"3\"><title>mymessages — Loading</title></head><body style=\"font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;background:#0f172a;color:#e2e8f0\"><div><h2>mymessages</h2><p>Database is loading, please wait...</p></div></body></html>",
+            )
+            .into_response()
+        }
+    });
+
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
     info!("Shutting down cleanly: persisting SQLite DB and cleaning temp files...");
-    if shutdown_state.config.ingestion.memory_mode {
+    let shutdown_state_opt = shutdown_state_slot.lock().ok().and_then(|mut g| g.take());
+    if let Some(shutdown_state) = shutdown_state_opt {
+        if shutdown_state.config.ingestion.memory_mode {
         if shutdown_state.db_dirty.swap(false, Ordering::AcqRel) || !shutdown_state.db_path.exists() {
             match Database::sync_to_disk(&shutdown_state.db, &shutdown_state.db_path) {
                 Ok((snap_ms, copy_ms, bytes)) => info!(
@@ -119,6 +182,7 @@ pub async fn run_serve_command(
         }
     } else if let Ok(guard) = shutdown_state.db.lock() {
         let _ = guard.conn().execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;");
+    }
     }
     cleanup_temp_files();
     info!("Shutdown complete.");
