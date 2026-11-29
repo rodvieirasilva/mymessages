@@ -5,12 +5,14 @@ use axum::Json;
 use serde::Deserialize;
 
 use crate::api::state::AppState;
-use crate::index::{get_chat_messages, list_chats, ChatSummary, SearchResult};
+use crate::index::{get_chat_messages_window, list_chats, ChatSummary, SearchResult};
 
 #[derive(Debug, Deserialize)]
 pub struct ChatMessagesQuery {
     pub limit: Option<usize>,
     pub before: Option<i64>,
+    pub after: Option<i64>,
+    pub around: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,7 +69,9 @@ pub async fn list_chats_handler(
     params(
         ("id" = String, Path, description = "Conversation unique ID"),
         ("limit" = Option<usize>, Query, description = "Maximum messages to return (default 50)"),
-        ("before" = Option<i64>, Query, description = "Timestamp pagination cursor"),
+        ("before" = Option<i64>, Query, description = "Fetch messages older than this timestamp"),
+        ("after" = Option<i64>, Query, description = "Fetch messages newer than this timestamp"),
+        ("around" = Option<i64>, Query, description = "Fetch messages centered around this timestamp"),
     ),
     responses(
         (status = 200, description = "List of messages in conversation", body = Vec<SearchResult>),
@@ -84,7 +88,15 @@ pub async fn get_chat_messages_handler(
     })?;
 
     let limit = params.limit.unwrap_or(50);
-    let messages = get_chat_messages(db.conn(), &chat_id, limit, params.before).map_err(|e| {
+    let messages = get_chat_messages_window(
+        db.conn(),
+        &chat_id,
+        limit,
+        params.before,
+        params.after,
+        params.around,
+    )
+    .map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to get chat messages: {}", e))
     })?;
 
@@ -121,7 +133,7 @@ mod tests {
         let resp_msgs = get_chat_messages_handler(
             State(state),
             Path("chat_123".into()),
-            Query(ChatMessagesQuery { limit: Some(10), before: None }),
+            Query(ChatMessagesQuery { limit: Some(10), before: None, after: None, around: None }),
         )
         .await
         .unwrap();

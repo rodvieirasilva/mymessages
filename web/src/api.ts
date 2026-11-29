@@ -106,13 +106,25 @@ export async function fetchChats(
   return res.json();
 }
 
+export interface ChatMessagesParams {
+  before?: number;
+  after?: number;
+  around?: number;
+}
+
 export async function fetchChatMessages(
   chatId: string,
   limit = 50,
-  before?: number,
+  cursor?: number | ChatMessagesParams,
 ): Promise<SearchResult[]> {
   const params = new URLSearchParams({ limit: String(limit) });
-  if (before !== undefined) params.set('before', String(before));
+  if (typeof cursor === 'number') {
+    params.set('before', String(cursor));
+  } else if (cursor) {
+    if (cursor.before !== undefined) params.set('before', String(cursor.before));
+    if (cursor.after !== undefined) params.set('after', String(cursor.after));
+    if (cursor.around !== undefined) params.set('around', String(cursor.around));
+  }
   const res = await fetch(`${BASE_URL}/chats/${encodeURIComponent(chatId)}/messages?${params.toString()}`);
   if (!res.ok) {
     throw new Error(`Failed to fetch chat messages with status ${res.status}`);

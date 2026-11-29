@@ -17,7 +17,7 @@ pub mod vector;
 pub mod writer;
 
 pub use accounts::{list_accounts, AccountSummary};
-pub use chats::{get_chat_messages, list_chats, ChatSummary};
+pub use chats::{get_chat_messages, get_chat_messages_window, list_chats, ChatSummary};
 pub use db::Database;
 pub use fts::{get_message_attachments, search_compiled, search_messages, AttachmentInfo, SearchQuery, SearchResult};
 pub use hasher::{is_hash_indexed, load_indexed_hashes, record_hash};

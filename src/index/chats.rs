@@ -129,21 +129,82 @@ pub fn get_chat_messages(
     limit: usize,
     before: Option<i64>,
 ) -> Result<Vec<SearchResult>> {
-    let sql = "
-        SELECT 
+    get_chat_messages_window(conn, chat_id, limit, before, None, None)
+}
+
+/// Fetch chat messages with optional `before`, `after`, or `around` timestamp cursors.
+/// Results are always returned in descending timestamp order (`DESC`).
+pub fn get_chat_messages_window(
+    conn: &Connection,
+    chat_id: &str,
+    limit: usize,
+    before: Option<i64>,
+    after: Option<i64>,
+    around: Option<i64>,
+) -> Result<Vec<SearchResult>> {
+    if let Some(ts) = around {
+        let half = (limit / 2).max(1);
+        let rest = limit.saturating_sub(half).max(1);
+        let older = query_chat_messages_raw(
+            conn,
+            chat_id,
+            "AND m.timestamp <= ?2 ORDER BY m.timestamp DESC LIMIT ?3",
+            Some(ts),
+            half,
+        )?;
+        let mut newer = query_chat_messages_raw(
+            conn,
+            chat_id,
+            "AND m.timestamp > ?2 ORDER BY m.timestamp ASC LIMIT ?3",
+            Some(ts),
+            rest,
+        )?;
+        newer.reverse();
+        newer.extend(older);
+        return Ok(newer);
+    }
+
+    if let Some(ts) = after {
+        let mut newer = query_chat_messages_raw(
+            conn,
+            chat_id,
+            "AND m.timestamp > ?2 ORDER BY m.timestamp ASC LIMIT ?3",
+            Some(ts),
+            limit,
+        )?;
+        newer.reverse();
+        return Ok(newer);
+    }
+
+    query_chat_messages_raw(
+        conn,
+        chat_id,
+        "AND (?2 IS NULL OR m.timestamp < ?2) ORDER BY m.timestamp DESC LIMIT ?3",
+        before,
+        limit,
+    )
+}
+
+fn query_chat_messages_raw(
+    conn: &Connection,
+    chat_id: &str,
+    clause: &str,
+    ts: Option<i64>,
+    limit: usize,
+) -> Result<Vec<SearchResult>> {
+    let sql = format!(
+        "SELECT 
             m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
             m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me
         FROM messages m
         JOIN conversations c ON c.id = m.conversation_id
         JOIN contacts ct ON ct.id = m.sender_id
         WHERE m.conversation_id = ?1
-          AND (?2 IS NULL OR m.timestamp < ?2)
-        ORDER BY m.timestamp DESC
-        LIMIT ?3
-    ";
+          {clause}"
+    );
 
-    let mut stmt = conn.prepare(sql)?;
-    let rows = stmt.query_map(rusqlite::params![chat_id, before, limit as i64], |row| {
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params![chat_id, ts, limit as i64], |row| {
         Ok(SearchResult {
             id: row.get(0)?,
             source: row.get(1)?,
