@@ -356,8 +356,15 @@ mod tests {
         let db = Database::open(&db_path).unwrap();
         let state = AppState::new(db, dir.clone(), AppConfig::default());
 
-        let resp = stats_handler(State(state)).await.into_response();
+        let resp = stats_handler(State(state.clone())).await.into_response();
         assert_eq!(resp.status(), StatusCode::OK);
+        let resp_act = stats_activity_handler(
+            State(state),
+            axum::extract::Query(ActivityQuery { account: None, source: None, limit: Some(12) }),
+        )
+        .await
+        .into_response();
+        assert_eq!(resp_act.status(), StatusCode::OK);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
