@@ -51,29 +51,10 @@ pub async fn run_serve_command(
             cfg.ingestion.disk_sync_interval_seconds.max(5)
         );
     }
-    let t_stats = std::time::Instant::now();
-    match get_vault_stats(db.conn(), &db_path) {
-        Ok(stats) => {
-            let stats_ms = t_stats.elapsed().as_millis();
-            info!(
-                "Vault DB: {} ({:.2} MB) — {} messages across {} chats (db_open={}ms, stats={}ms)",
-                stats.db_path,
-                stats.db_size_bytes as f64 / 1_048_576.0,
-                stats.total_messages,
-                stats.total_chats,
-                db_open_ms,
-                stats_ms
-            );
-            for s in &stats.sources {
-                info!("  Source '{}': {} messages, {} chats", s.source, s.message_count, s.chat_count);
-            }
-        }
-        Err(e) => warn!("Failed to read initial vault stats: {}", e),
-    }
     let static_opt = cfg.server.static_dir.clone().filter(|p| p.exists());
 
     let addr = format!("{}:{}", cfg.server.host, cfg.server.port);
-    info!("Starting mymessages server on http://{} (startup_ready={}ms)", addr, t_start.elapsed().as_millis());
+    info!("Starting mymessages server on http://{} (db_open={}ms, startup_ready={}ms)", addr, db_open_ms, t_start.elapsed().as_millis());
 
     let state = AppState::new(db, base_data_dir, cfg);
     let shutdown_state = state.clone();
@@ -84,7 +65,33 @@ pub async fn run_serve_command(
     if state.config.search.vector.enabled && state.config.search.vector.index_in_background {
         spawn_embedding_backfill_worker(state.clone());
     }
-    let app = create_router(state, static_opt);
+    let app = create_router(state.clone(), static_opt);
+
+    let t_stats_state = state.clone();
+    tokio::spawn(async move {
+        let _ = tokio::task::spawn_blocking(move || {
+            let t_stats = std::time::Instant::now();
+            if let Ok(guard) = t_stats_state.db.lock() {
+                match get_vault_stats(guard.conn(), &t_stats_state.db_path) {
+                    Ok(stats) => {
+                        info!(
+                            "Vault DB: {} ({:.2} MB) — {} messages across {} chats (stats={}ms)",
+                            stats.db_path,
+                            stats.db_size_bytes as f64 / 1_048_576.0,
+                            stats.total_messages,
+                            stats.total_chats,
+                            t_stats.elapsed().as_millis()
+                        );
+                        for s in &stats.sources {
+                            info!("  Source '{}': {} messages, {} chats", s.source, s.message_count, s.chat_count);
+                        }
+                    }
+                    Err(e) => warn!("Failed to read initial vault stats: {}", e),
+                }
+            }
+        })
+        .await;
+    });
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     axum::serve(listener, app)
