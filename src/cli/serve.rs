@@ -17,6 +17,7 @@ pub async fn run_serve_command(
     host: Option<String>,
     data_dir: Option<PathBuf>,
 ) -> Result<()> {
+    let t_start = std::time::Instant::now();
     let mut cfg = AppConfig::load_or_default(config.as_deref());
     if let Some(h) = host { cfg.server.host = h; }
     if let Some(p) = port { cfg.server.port = p; }
@@ -39,8 +40,10 @@ pub async fn run_serve_command(
     let db_path = cfg.get_storage_path("sqlite")
         .unwrap_or_else(|| base_data_dir.join("messages.sqlite3"));
     let memory_mode = cfg.ingestion.memory_mode;
+    let t_db = std::time::Instant::now();
     let db = open_or_recover_db(&db_path, memory_mode)?;
     db.apply_tuning(&cfg.ingestion)?;
+    let db_open_ms = t_db.elapsed().as_millis();
     if memory_mode {
         info!(
             "SQLite running in RAM memory_mode (syncing atomically to {:?} every {}s)",
@@ -48,14 +51,18 @@ pub async fn run_serve_command(
             cfg.ingestion.disk_sync_interval_seconds.max(5)
         );
     }
+    let t_stats = std::time::Instant::now();
     match get_vault_stats(db.conn(), &db_path) {
         Ok(stats) => {
+            let stats_ms = t_stats.elapsed().as_millis();
             info!(
-                "Vault DB: {} ({:.2} MB) — {} messages across {} chats",
+                "Vault DB: {} ({:.2} MB) — {} messages across {} chats (db_open={}ms, stats={}ms)",
                 stats.db_path,
                 stats.db_size_bytes as f64 / 1_048_576.0,
                 stats.total_messages,
-                stats.total_chats
+                stats.total_chats,
+                db_open_ms,
+                stats_ms
             );
             for s in &stats.sources {
                 info!("  Source '{}': {} messages, {} chats", s.source, s.message_count, s.chat_count);
@@ -66,7 +73,7 @@ pub async fn run_serve_command(
     let static_opt = cfg.server.static_dir.clone().filter(|p| p.exists());
 
     let addr = format!("{}:{}", cfg.server.host, cfg.server.port);
-    info!("Starting mymessages server on http://{}", addr);
+    info!("Starting mymessages server on http://{} (startup_ready={}ms)", addr, t_start.elapsed().as_millis());
 
     let state = AppState::new(db, base_data_dir, cfg);
     let shutdown_state = state.clone();
