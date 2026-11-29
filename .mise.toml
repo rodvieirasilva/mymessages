@@ -76,3 +76,10 @@ run = "cargo run -- serve"
 description = "Cross-compile Windows x86_64 .exe locally (requires cargo-xwin + x86_64-pc-windows-msvc target)"
 depends = ["web:build"]
 run = "cargo xwin build --release --target x86_64-pc-windows-msvc"
+
+[tasks.setup-windows]
+description = "Install cargo-xwin and the x86_64-pc-windows-msvc target for local Windows cross-compilation"
+run = """
+cargo install cargo-xwin --locked
+rustup target add x86_64-pc-windows-msvc
+"""
