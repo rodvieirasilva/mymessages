@@ -5,7 +5,9 @@ import { fetchPeople, fetchPersonChats } from '../api';
 import { formatDate } from '../lib/format';
 
 export function PeoplePage() {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const initialId =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('id') : null;
+  const [selectedId, setSelectedId] = useState<string | null>(initialId);
   const [filter, setFilter] = useState('');
 
   const peopleQuery = useQuery({

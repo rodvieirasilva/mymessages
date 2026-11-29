@@ -135,9 +135,10 @@ export function MessagesPage({ chatId, activeChat, filters, anchorTs, highlightM
           >
             <div className="flex flex-wrap gap-2">
               {participantsQuery.data.map((p) => (
-                <div
+                <a
                   key={p.id}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs"
+                  href={`/people?id=${encodeURIComponent(p.id)}`}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs hover:border-indigo-500 transition-colors"
                 >
                   <span className="font-medium text-slate-900 dark:text-slate-100">
                     {p.display_name || p.remote_id}
@@ -148,7 +149,7 @@ export function MessagesPage({ chatId, activeChat, filters, anchorTs, highlightM
                   <span className="font-semibold text-indigo-600 dark:text-indigo-400">
                     {p.message_count.toLocaleString()}
                   </span>
-                </div>
+                </a>
               ))}
             </div>
           </div>
