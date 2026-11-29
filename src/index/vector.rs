@@ -47,13 +47,12 @@ pub fn upsert_embedding(
     Ok(())
 }
 
-/// Incrementally backfill embeddings for messages that do not yet have a vector for `provider.model_name()`.
-pub fn backfill_embeddings_batch(
-    conn: &mut Connection,
-    provider: &dyn EmbeddingProvider,
+/// Fetch a batch of `(message_id, body)` pairs that do not yet have an embedding for `model`.
+pub fn fetch_unembedded_messages(
+    conn: &Connection,
+    model: &str,
     batch_size: usize,
-) -> Result<usize> {
-    let model = provider.model_name();
+) -> Result<Vec<(String, String)>> {
     let mut stmt = conn.prepare(
         "SELECT m.id, COALESCE(m.body, '')
          FROM messages m
@@ -68,14 +67,19 @@ pub fn backfill_embeddings_batch(
         })?
         .flatten()
         .collect();
-    drop(stmt);
+    Ok(rows)
+}
 
-    if rows.is_empty() {
+/// Insert precomputed embeddings in a single SQLite transaction.
+pub fn insert_embeddings_batch(
+    conn: &mut Connection,
+    model: &str,
+    rows: &[(String, String)],
+    vectors: &[Vec<f32>],
+) -> Result<usize> {
+    if rows.is_empty() || vectors.is_empty() {
         return Ok(0);
     }
-
-    let texts: Vec<&str> = rows.iter().map(|(_, b)| b.as_str()).collect();
-    let vectors = provider.embed_batch(&texts)?;
     let tx = conn.transaction()?;
     for ((msg_id, _), vec) in rows.iter().zip(vectors.iter()) {
         let blob = encode_f32_blob(vec);
@@ -92,6 +96,22 @@ pub fn backfill_embeddings_batch(
     }
     tx.commit()?;
     Ok(rows.len())
+}
+
+/// Incrementally backfill embeddings for messages that do not yet have a vector for `provider.model_name()`.
+pub fn backfill_embeddings_batch(
+    conn: &mut Connection,
+    provider: &dyn EmbeddingProvider,
+    batch_size: usize,
+) -> Result<usize> {
+    let model = provider.model_name();
+    let rows = fetch_unembedded_messages(conn, model, batch_size)?;
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let texts: Vec<&str> = rows.iter().map(|(_, b)| b.as_str()).collect();
+    let vectors = provider.embed_batch(&texts)?;
+    insert_embeddings_batch(conn, model, &rows, &vectors)
 }
 
 pub fn vector_search(
