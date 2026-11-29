@@ -232,3 +232,37 @@ fn query_chat_messages_raw(
     }
     Ok(results)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::Database;
+
+    #[test]
+    fn test_get_chat_messages_window_around_after_before() {
+        let db = Database::in_memory().unwrap();
+        db.conn()
+            .execute_batch(
+                "INSERT OR IGNORE INTO sources (id, name) VALUES ('wa', 'WhatsApp');
+                 INSERT INTO contacts (id, source_id, account_id, remote_id, display_name) VALUES ('ct1', 'wa', 'a1', '123', 'Alice');
+                 INSERT INTO conversations (id, source_id, account_id, remote_id, name, is_group) VALUES ('c1', 'wa', 'a1', '123', 'Alice', 0);
+                 INSERT INTO messages (id, source_id, account_id, conversation_id, sender_id, timestamp, body, eml_path, has_attachments, is_from_me, content_hash) VALUES
+                   ('m1', 'wa', 'a1', 'c1', 'ct1', 100, 'one', '1.eml', 0, 0, 'h1'),
+                   ('m2', 'wa', 'a1', 'c1', 'ct1', 200, 'two', '2.eml', 0, 0, 'h2'),
+                   ('m3', 'wa', 'a1', 'c1', 'ct1', 300, 'three', '3.eml', 0, 0, 'h3'),
+                   ('m4', 'wa', 'a1', 'c1', 'ct1', 400, 'four', '4.eml', 0, 0, 'h4');",
+            )
+            .unwrap();
+
+        let around = get_chat_messages_window(db.conn(), "c1", 4, None, None, Some(200)).unwrap();
+        assert_eq!(around.len(), 4);
+        assert_eq!(around[0].id, "m4");
+        assert_eq!(around[3].id, "m1");
+
+        let after = get_chat_messages_window(db.conn(), "c1", 10, None, Some(200), None).unwrap();
+        assert_eq!(after.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["m4", "m3"]);
+
+        let before = get_chat_messages_window(db.conn(), "c1", 10, Some(300), None, None).unwrap();
+        assert_eq!(before.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["m2", "m1"]);
+    }
+}
