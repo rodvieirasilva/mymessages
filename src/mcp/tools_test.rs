@@ -110,3 +110,44 @@ fn test_execute_mcp_tools() {
     assert!(execute_tool(&db, "get_attachment_info", &json!({ "attachment_id": "none" })).is_error);
     assert!(execute_tool(&db, "random_tool", &json!({})).is_error);
 }
+
+#[test]
+fn test_mcp_vector_projection_and_validation() {
+    let mut db = Database::in_memory().unwrap();
+    let msg = CanonicalMessage {
+        id: "mcp_vec_1".into(),
+        source: "whatsapp".into(),
+        account: "acct".into(),
+        conversation_id: "c1".into(),
+        conversation_name: Some("MCP Chat".into()),
+        is_group: false,
+        sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+        recipients: vec![],
+        timestamp: Utc::now(),
+        body: Some("MCP vector test message".into()),
+        attachments: vec![],
+        reply_to_id: None,
+        is_from_me: false,
+        raw_payload: serde_json::json!({}),
+    };
+    let h = msg.compute_content_hash();
+    crate::index::index_message(db.conn_mut(), &msg, &h, "").unwrap();
+    let prov = crate::index::embeddings::LocalRustEmbeddingProvider::new("local-minilm-384", 64);
+    crate::index::vector::backfill_embeddings_batch(db.conn_mut(), &prov, 10).unwrap();
+
+    // 1. get_embeddings_projection
+    let res_proj = execute_tool(
+        &db,
+        "get_embeddings_projection",
+        &serde_json::json!({ "source": "whatsapp", "limit": 10 }),
+    );
+    assert!(!res_proj.is_error);
+
+    // 2. search_messages with use_vector=true when disabled -> error
+    let res_err = execute_tool(
+        &db,
+        "search_messages",
+        &serde_json::json!({ "query": "test", "use_vector": true }),
+    );
+    assert!(res_err.is_error);
+}
