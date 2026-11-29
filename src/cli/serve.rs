@@ -137,9 +137,27 @@ fn spawn_embedding_backfill_worker(state: AppState) {
             let db_arc = state.db.clone();
             let prov = provider.clone();
             let batch_size = vec_cfg.batch_size.max(1);
-            let res = tokio::task::spawn_blocking(move || {
+            let res = tokio::task::spawn_blocking(move || -> anyhow::Result<usize> {
+                let rows = {
+                    let guard = db_arc.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+                    crate::index::vector::fetch_unembedded_messages(
+                        guard.conn(),
+                        prov.model_name(),
+                        batch_size,
+                    )?
+                };
+                if rows.is_empty() {
+                    return Ok(0);
+                }
+                let texts: Vec<&str> = rows.iter().map(|(_, b)| b.as_str()).collect();
+                let vectors = prov.embed_batch(&texts)?;
                 let mut guard = db_arc.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
-                crate::index::vector::backfill_embeddings_batch(guard.conn_mut(), prov.as_ref(), batch_size)
+                crate::index::vector::insert_embeddings_batch(
+                    guard.conn_mut(),
+                    prov.model_name(),
+                    &rows,
+                    &vectors,
+                )
             })
             .await;
             if let Ok(Err(e)) = res {
