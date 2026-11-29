@@ -172,7 +172,19 @@ function ChatRouteComponent() {
   const { chatId } = useParams({ from: '/chats/$chatId' });
   const { filters, chats } = useContext(AppContext);
   const activeChat = chats.find((c) => c.id === chatId);
-  return <MessagesPage chatId={chatId} activeChat={activeChat} filters={filters} />;
+  const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const tsRaw = search?.get('ts');
+  const anchorTs = tsRaw && !Number.isNaN(Number(tsRaw)) ? Number(tsRaw) : undefined;
+  const highlightMsgId = search?.get('msg') ?? undefined;
+  return (
+    <MessagesPage
+      chatId={chatId}
+      activeChat={activeChat}
+      filters={filters}
+      anchorTs={anchorTs}
+      highlightMsgId={highlightMsgId}
+    />
+  );
 }
 
 const rootRoute = createRootRoute({ component: RootLayout });

@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ArrowUp, Loader2, RefreshCw } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { fetchChatMessages, searchMessages } from '../api';
+import { fetchChatMessages, searchMessages, type ChatMessagesParams } from '../api';
 import { MessageCard } from '../components/MessageCard';
 import type { ChatSummary, SearchFilters } from '../types';
 
@@ -9,9 +9,11 @@ export interface MessagesPageProps {
   chatId?: string;
   activeChat?: ChatSummary;
   filters: SearchFilters;
+  anchorTs?: number;
+  highlightMsgId?: string;
 }
 
-export function MessagesPage({ chatId, activeChat, filters }: MessagesPageProps) {
+export function MessagesPage({ chatId, activeChat, filters, anchorTs, highlightMsgId }: MessagesPageProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const prevChatIdRef = useRef<string | undefined>(undefined);
 
@@ -24,13 +26,19 @@ export function MessagesPage({ chatId, activeChat, filters }: MessagesPageProps)
     filters.is_from_me !== undefined;
 
   const chatQuery = useInfiniteQuery({
-    queryKey: ['chat-messages', chatId],
+    queryKey: ['chat-messages', chatId, anchorTs ?? null],
     queryFn: ({ pageParam }) => fetchChatMessages(chatId!, 50, pageParam),
-    initialPageParam: undefined as number | undefined,
+    initialPageParam: (anchorTs !== undefined ? { around: anchorTs } : {}) as ChatMessagesParams,
     getNextPageParam: (lastPage) => {
-      if (lastPage.length < 50) return undefined;
+      if (lastPage.length === 0) return undefined;
+      if (anchorTs === undefined && lastPage.length < 50) return undefined;
       const oldest = lastPage[lastPage.length - 1];
-      return oldest ? oldest.timestamp : undefined;
+      return oldest ? { before: oldest.timestamp } : undefined;
+    },
+    getPreviousPageParam: (firstPage) => {
+      if (firstPage.length === 0) return undefined;
+      const newest = firstPage[0];
+      return newest ? { after: newest.timestamp } : undefined;
     },
     enabled: Boolean(chatId),
     retry: 2,
@@ -43,25 +51,38 @@ export function MessagesPage({ chatId, activeChat, filters }: MessagesPageProps)
     retry: 2,
   });
 
-  const chatMessages = chatQuery.data
+  const rawChatMessages = chatQuery.data
     ? [...chatQuery.data.pages].reverse().flatMap((page) => [...page].reverse())
     : [];
+  const seenIds = new Set<string>();
+  const chatMessages = rawChatMessages.filter((m) => {
+    if (seenIds.has(m.id)) return false;
+    seenIds.add(m.id);
+    return true;
+  });
 
   useEffect(() => {
-    if (chatId && chatId !== prevChatIdRef.current && chatMessages.length > 0) {
-      prevChatIdRef.current = chatId;
+    const key = `${chatId ?? ''}:${anchorTs ?? ''}`;
+    if (chatId && key !== prevChatIdRef.current && chatMessages.length > 0) {
+      prevChatIdRef.current = key;
       requestAnimationFrame(() => {
-        if (scrollRef.current) {
-          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        if (!scrollRef.current) return;
+        if (highlightMsgId) {
+          const target = scrollRef.current.querySelector(`[data-msg-id="${CSS.escape(highlightMsgId)}"]`);
+          if (target) {
+            target.scrollIntoView({ block: 'center' });
+            return;
+          }
         }
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
       });
     }
-  }, [chatId, chatMessages.length]);
+  }, [chatId, anchorTs, highlightMsgId, chatMessages.length]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
-    if (!el || !chatId || !chatQuery.hasNextPage || chatQuery.isFetchingNextPage) return;
-    if (el.scrollTop < 120) {
+    if (!el || !chatId) return;
+    if (el.scrollTop < 120 && chatQuery.hasNextPage && !chatQuery.isFetchingNextPage) {
       const prevHeight = el.scrollHeight;
       void chatQuery.fetchNextPage().then(() => {
         requestAnimationFrame(() => {
@@ -70,6 +91,10 @@ export function MessagesPage({ chatId, activeChat, filters }: MessagesPageProps)
           }
         });
       });
+    }
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distFromBottom < 120 && chatQuery.hasPreviousPage && !chatQuery.isFetchingPreviousPage) {
+      void chatQuery.fetchPreviousPage();
     }
   };
 
@@ -125,7 +150,32 @@ export function MessagesPage({ chatId, activeChat, filters }: MessagesPageProps)
               No messages in this conversation.
             </div>
           ) : (
-            chatMessages.map((msg) => <MessageCard key={msg.id} msg={msg} />)
+            <>
+              {chatMessages.map((msg) => (
+                <div
+                  key={msg.id}
+                  data-msg-id={msg.id}
+                  className={
+                    highlightMsgId === msg.id
+                      ? 'flex flex-col rounded-xl ring-2 ring-indigo-500/70 ring-offset-2 dark:ring-offset-slate-950'
+                      : 'contents'
+                  }
+                >
+                  <MessageCard msg={msg} />
+                </div>
+              ))}
+              {chatQuery.hasPreviousPage && (
+                <button
+                  type="button"
+                  onClick={() => void chatQuery.fetchPreviousPage()}
+                  disabled={chatQuery.isFetchingPreviousPage}
+                  className="self-center inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:border-blue-500"
+                >
+                  {chatQuery.isFetchingPreviousPage && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  Load newer messages
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
