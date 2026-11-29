@@ -21,7 +21,7 @@ pub fn index_messages_batch(
     if items.is_empty() {
         return Ok(0);
     }
-    let tx = conn.transaction()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let mut seen_sources: HashSet<&str> = HashSet::new();
     let mut seen_accounts: HashSet<(&str, &str)> = HashSet::new();
 

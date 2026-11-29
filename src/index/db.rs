@@ -162,8 +162,10 @@ impl Database {
             "
             PRAGMA journal_mode = {};
             PRAGMA synchronous = NORMAL;
-            PRAGMA cache_size = -32000;
+            PRAGMA busy_timeout = 5000;
+            PRAGMA cache_size = -64000;
             PRAGMA temp_store = MEMORY;
+            PRAGMA mmap_size = 268435456;
             PRAGMA foreign_keys = ON;
             ",
             journal_mode

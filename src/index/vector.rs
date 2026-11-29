@@ -80,7 +80,7 @@ pub fn insert_embeddings_batch(
     if rows.is_empty() || vectors.is_empty() {
         return Ok(0);
     }
-    let tx = conn.transaction()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     for ((msg_id, _), vec) in rows.iter().zip(vectors.iter()) {
         let blob = encode_f32_blob(vec);
         tx.prepare_cached(
