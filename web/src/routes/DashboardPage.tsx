@@ -116,6 +116,28 @@ export function DashboardPage() {
           </div>
         </div>
 
+        {stats.embeddings?.enabled && (
+          <div data-testid="embedding-stats-card" className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-indigo-800 dark:text-indigo-200">
+              <span>
+                Vector Embeddings ({stats.embeddings.provider} · {stats.embeddings.model} · {stats.embeddings.dimensions}d)
+              </span>
+              <span className="tabular-nums font-semibold">
+                {stats.embeddings.embedded_messages.toLocaleString()} / {stats.total_messages.toLocaleString()}
+                {stats.total_messages > 0 && ` (${Math.min(100, Math.round((stats.embeddings.embedded_messages / stats.total_messages) * 100))}%)`}
+              </span>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-indigo-200 dark:bg-indigo-900/50">
+              <div
+                className="h-full rounded-full bg-indigo-600 transition-all duration-300"
+                style={{
+                  width: `${stats.total_messages > 0 ? Math.min(100, Math.round((stats.embeddings.embedded_messages / stats.total_messages) * 100)) : 0}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
           <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 px-4 py-3">
             <Database className="h-4 w-4 text-blue-500" />
