@@ -48,6 +48,44 @@ jobs:
           files: mymessages-*.tar.gz
           generate_release_notes: true
 
+  build-windows:
+    name: Build Windows Binary (.exe)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Web Assets
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+
+      - name: Build Rust Binary (Windows Release)
+        run: cargo build --release
+
+      - name: Package Windows Artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path staging | Out-Null
+          Copy-Item target/release/mymessages.exe staging/
+          Copy-Item -Recurse web/dist staging/web-dist
+          Copy-Item mymessages.toml staging/
+          Compress-Archive -Path staging/* -DestinationPath "mymessages-${{ github.ref_name }}-windows-x86_64.zip"
+
+      - name: Upload Windows Asset to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: mymessages-*-windows-x86_64.zip
+
   docker-publish:
     name: Build & Push Docker Image
     runs-on: ubuntu-latest
