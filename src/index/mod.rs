@@ -7,6 +7,7 @@ pub mod hasher;
 pub mod lucene;
 pub mod metadata;
 pub mod migrations;
+pub mod pca;
 pub mod phonetic;
 pub mod query_dsl;
 pub mod reindex;

@@ -15,6 +15,7 @@ import { AppHeader } from './components/AppHeader';
 import { ChatSidebar } from './components/ChatSidebar';
 import { FacetBar } from './components/FacetBar';
 import { DashboardPage } from './routes/DashboardPage';
+import { EmbeddingsPage } from './routes/EmbeddingsPage';
 import { MessagesPage } from './routes/MessagesPage';
 import { initTheme, toggleTheme } from './theme';
 import type { ChatSummary, SearchFilters } from './types';
@@ -178,8 +179,9 @@ const rootRoute = createRootRoute({ component: RootLayout });
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: IndexRouteComponent });
 const chatRoute = createRoute({ getParentRoute: () => rootRoute, path: '/chats/$chatId', component: ChatRouteComponent });
 const dashboardRoute = createRoute({ getParentRoute: () => rootRoute, path: '/dashboard', component: DashboardPage });
+const embeddingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/embeddings', component: EmbeddingsPage });
 
-const routeTree = rootRoute.addChildren([indexRoute, chatRoute, dashboardRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, chatRoute, dashboardRoute, embeddingsRoute]);
 export const router = createRouter({ routeTree });
 
 export function App() {

@@ -121,6 +121,10 @@ export function DashboardPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-indigo-800 dark:text-indigo-200">
               <span>
                 Vector Embeddings ({stats.embeddings.provider} · {stats.embeddings.model} · {stats.embeddings.dimensions}d)
+                {' · '}
+                <a href="/embeddings" className="underline hover:text-indigo-600 dark:hover:text-indigo-100">
+                  2D PCA Explorer
+                </a>
               </span>
               <span className="tabular-nums font-semibold">
                 {stats.embeddings.embedded_messages.toLocaleString()} / {stats.total_messages.toLocaleString()}

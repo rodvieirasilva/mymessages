@@ -110,3 +110,29 @@ export async function fetchChatMessages(
   }
   return res.json();
 }
+
+export interface EmbeddingPoint {
+  id: string;
+  x: number;
+  y: number;
+  source: string;
+  conversation_id: string;
+  conversation_name: string | null;
+  sender_name: string | null;
+  body_preview: string;
+  timestamp: number;
+}
+
+export async function fetchEmbeddingsProjection(
+  source?: string,
+  limit = 500,
+): Promise<EmbeddingPoint[]> {
+  const params = new URLSearchParams();
+  if (source) params.set('source', source);
+  params.set('limit', String(limit));
+  const res = await fetch(`${BASE_URL}/embeddings/projection?${params.toString()}`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch embeddings projection (${res.status})`);
+  }
+  return res.json();
+}
