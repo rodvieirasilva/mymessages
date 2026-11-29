@@ -170,3 +170,35 @@ fn apply_field_term(k: &str, v: &serde_json::Value, out: &mut CompiledQuery) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn test_query_dsl_bool_range_and_query_string() {
+        let req: SearchRequest = serde_json::from_value(json!({
+            "query": {
+                "bool": {
+                    "must": [{ "match": { "body": "contract" } }],
+                    "filter": [
+                        { "term": { "source": "whatsapp" } },
+                        { "term": { "has_media": true } },
+                        { "range": { "timestamp": { "gte": 1700000000, "lte": 1800000000 } } }
+                    ]
+                }
+            },
+            "limit": 25,
+            "offset": 5
+        }))
+        .unwrap();
+        let compiled = req.compile();
+        assert_eq!(compiled.source.as_deref(), Some("whatsapp"));
+        assert_eq!(compiled.has_media, Some(true));
+        assert_eq!(compiled.from_timestamp, Some(1700000000));
+        assert_eq!(compiled.to_timestamp, Some(1800000000));
+        assert_eq!(compiled.limit, 25);
+        assert_eq!(compiled.offset, 5);
+    }
+}
