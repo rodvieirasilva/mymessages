@@ -260,3 +260,46 @@ fn cleanup_superseded_media(
     tx.commit()?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{AppConfig, StorageEntry};
+    use crate::index::Database;
+
+    #[test]
+    fn test_run_uback_pass_and_cleanup_superseded_media() {
+        let dir = std::env::temp_dir().join(format!("mymessages_poller_unit_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let acct_sms = dir.join("acct1").join("snapshots").join("sms");
+        std::fs::create_dir_all(&acct_sms).unwrap();
+        std::fs::write(
+            acct_sms.join("sms.json"),
+            r#"[{"address":"+5511999998888","body":"Oi poller","date":1730000000000,"type":1}]"#,
+        )
+        .unwrap();
+
+        let db_path = dir.join("messages.sqlite3");
+        let db = Database::open(&db_path).unwrap();
+        let mut cfg = AppConfig::default();
+        cfg.storages = vec![StorageEntry::new_sqlite("sqlite", &db_path)];
+        let state = AppState::new(db, dir.clone(), cfg);
+        let uback_cfg = crate::config::UbackAdapterConfig {
+            enabled: true,
+            backup_root: dir.clone(),
+            credentials_file: None,
+            accounts: vec![],
+            index_media_without_db: false,
+            poll_interval_seconds: 60,
+        };
+
+        let indexed = run_uback_pass(&state, dir.clone(), uback_cfg.clone(), None).unwrap();
+        assert_eq!(indexed, 1);
+
+        // Second pass should skip the already-indexed message
+        let indexed_again = run_uback_pass(&state, dir.clone(), uback_cfg, None).unwrap();
+        assert_eq!(indexed_again, 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
