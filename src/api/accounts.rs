@@ -18,7 +18,7 @@ use crate::index::{list_accounts, AccountSummary};
 pub async fn list_accounts_handler(
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let db = state.db.lock().map_err(|e| {
+    let db = state.reader_db().lock().map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
     })?;
 

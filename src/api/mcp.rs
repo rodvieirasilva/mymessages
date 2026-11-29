@@ -22,7 +22,7 @@ pub async fn mcp_http_handler(
     State(state): State<AppState>,
     Json(req): Json<JsonRpcRequest>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let db = state.db.lock().map_err(|e| {
+    let db = state.reader_db().lock().map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
     })?;
 
