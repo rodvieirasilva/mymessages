@@ -170,10 +170,25 @@ export function DashboardPage() {
           </div>
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
             <div className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              Total Attachments
+              Chats &amp; Media
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-100">
-              {(stats.total_attachments ?? 0).toLocaleString()}
+            <div className="mt-2 text-sm text-slate-700 dark:text-slate-300 space-y-1">
+              <div>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {(stats.direct_chats ?? 0).toLocaleString()}
+                </span>{' '}
+                direct ·{' '}
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {(stats.group_chats ?? 0).toLocaleString()}
+                </span>{' '}
+                groups
+              </div>
+              <div>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {(stats.total_attachments ?? 0).toLocaleString()}
+                </span>{' '}
+                attachments ({(stats.messages_with_media ?? 0).toLocaleString()} msgs)
+              </div>
             </div>
           </div>
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
@@ -224,6 +239,61 @@ export function DashboardPage() {
             </div>
           </div>
         )}
+
+        {/* Media Types & Recent Chats */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {stats.media_types && stats.media_types.length > 0 && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+              <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200 mb-3">
+                Attachments by Media Type
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {stats.media_types.map((mt) => (
+                  <span
+                    key={mt.media_type}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-300"
+                  >
+                    <span className="capitalize">{mt.media_type}</span>
+                    <span className="font-bold text-indigo-600 dark:text-indigo-400">
+                      {mt.count.toLocaleString()}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {stats.recent_chats && stats.recent_chats.length > 0 && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
+              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+                <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  Most Recent Chats
+                </h2>
+              </div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {stats.recent_chats.map((c) => (
+                  <a
+                    key={c.id}
+                    href={`/chats/${encodeURIComponent(c.id)}`}
+                    className="flex items-center justify-between px-5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                  >
+                    <div className="min-w-0 pr-4">
+                      <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                        {c.name || c.id}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {c.source} · {formatDate(c.last_message_at)}
+                      </div>
+                    </div>
+                    <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      {c.message_count.toLocaleString()} msgs
+                    </div>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Top 5 Largest Chats */}
         {stats.top_chats && stats.top_chats.length > 0 && (

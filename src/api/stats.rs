@@ -36,6 +36,21 @@ pub struct AccountStats {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct MediaTypeStat {
+    pub media_type: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecentChatStat {
+    pub id: String,
+    pub name: Option<String>,
+    pub source: String,
+    pub last_message_at: i64,
+    pub message_count: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct StatsResponse {
     pub version: &'static str,
     pub build_time: &'static str,
@@ -45,11 +60,16 @@ pub struct StatsResponse {
     pub total_messages: i64,
     pub sent_messages: i64,
     pub received_messages: i64,
+    pub messages_with_media: i64,
     pub total_chats: i64,
+    pub group_chats: i64,
+    pub direct_chats: i64,
     pub total_attachments: i64,
     pub oldest_timestamp: Option<i64>,
     pub newest_timestamp: Option<i64>,
     pub top_chats: Vec<TopChatStat>,
+    pub recent_chats: Vec<RecentChatStat>,
+    pub media_types: Vec<MediaTypeStat>,
     pub accounts: Vec<AccountStats>,
     pub sources: Vec<SourceStats>,
     pub ingestion: IngestionStatus,
@@ -118,6 +138,61 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                     }
                 }
             }
+            let messages_with_media: i64 = guard
+                .conn()
+                .query_row("SELECT COUNT(*) FROM messages WHERE has_attachments = 1", [], |r| r.get(0))
+                .unwrap_or(0);
+            let (group_chats, direct_chats): (i64, i64) = guard
+                .conn()
+                .query_row(
+                    "SELECT COALESCE(SUM(CASE WHEN is_group = 1 THEN 1 ELSE 0 END), 0),
+                            COALESCE(SUM(CASE WHEN is_group = 0 THEN 1 ELSE 0 END), 0)
+                     FROM conversations",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap_or((0, 0));
+            let mut media_types = Vec::new();
+            if let Ok(mut stmt) = guard.conn().prepare(
+                "SELECT COALESCE(NULLIF(media_type, ''), 'unknown') as mt, COUNT(*) as cnt
+                 FROM attachments
+                 GROUP BY mt
+                 ORDER BY cnt DESC",
+            ) {
+                if let Ok(rows) = stmt.query_map([], |r| {
+                    Ok(MediaTypeStat {
+                        media_type: r.get(0)?,
+                        count: r.get(1)?,
+                    })
+                }) {
+                    for row in rows.flatten() {
+                        media_types.push(row);
+                    }
+                }
+            }
+            let mut recent_chats = Vec::new();
+            if let Ok(mut stmt) = guard.conn().prepare(
+                "SELECT c.id, c.name, c.source_id, MAX(m.timestamp) as last_ts, COUNT(m.id) as cnt
+                 FROM messages m
+                 JOIN conversations c ON c.id = m.conversation_id
+                 GROUP BY m.conversation_id
+                 ORDER BY last_ts DESC
+                 LIMIT 5",
+            ) {
+                if let Ok(rows) = stmt.query_map([], |r| {
+                    Ok(RecentChatStat {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        source: r.get(2)?,
+                        last_message_at: r.get(3)?,
+                        message_count: r.get(4)?,
+                    })
+                }) {
+                    for row in rows.flatten() {
+                        recent_chats.push(row);
+                    }
+                }
+            }
             let total_attachments: i64 = guard
                 .conn()
                 .query_row("SELECT COUNT(*) FROM attachments", [], |r| r.get(0))
@@ -158,11 +233,16 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                 total_messages: stats.total_messages,
                 sent_messages,
                 received_messages,
+                messages_with_media,
                 total_chats: stats.total_chats,
+                group_chats,
+                direct_chats,
                 total_attachments,
                 oldest_timestamp,
                 newest_timestamp,
                 top_chats,
+                recent_chats,
+                media_types,
                 accounts,
                 sources: stats.sources,
                 ingestion,
