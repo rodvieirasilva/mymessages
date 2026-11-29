@@ -43,6 +43,7 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
     let api_routes = Router::new()
         .route("/health", get(health::health_handler))
         .route("/stats", get(stats::stats_handler))
+        .route("/stats/activity", get(stats::stats_activity_handler))
         .route("/embeddings/projection", get(embeddings::embeddings_projection_handler))
         .route("/fields", get(fields::fields_handler))
         .route("/accounts", get(accounts::list_accounts_handler))

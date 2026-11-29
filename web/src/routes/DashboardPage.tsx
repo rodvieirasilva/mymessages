@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Database, HardDrive, MessageSquare, RefreshCw, Users } from 'lucide-react';
-import { fetchStats } from '../api';
+import { fetchActivityStats, fetchStats } from '../api';
+import { MonthlyActivityChart, SourceDonutChart } from '../components/DashboardCharts';
 import { formatBytes, formatDate } from '../lib/format';
 
 export function DashboardPage() {
@@ -9,6 +10,12 @@ export function DashboardPage() {
     queryFn: () => fetchStats(),
     staleTime: 60_000,
     refetchInterval: (query) => (query.state.data?.ingestion?.active ? 5000 : false),
+  });
+
+  const activityQuery = useQuery({
+    queryKey: ['stats-activity'],
+    queryFn: () => fetchActivityStats({ limit: 12 }),
+    staleTime: 60_000,
   });
 
   if (isLoading) {
@@ -202,6 +209,12 @@ export function DashboardPage() {
                 : "No messages"}
             </div>
           </div>
+        </div>
+
+        {/* Interactive Charts */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <SourceDonutChart sources={stats.sources} />
+          {activityQuery.data && <MonthlyActivityChart data={activityQuery.data} />}
         </div>
 
         {/* By Account / Phone & Source */}

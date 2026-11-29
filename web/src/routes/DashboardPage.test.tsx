@@ -62,7 +62,7 @@ describe('DashboardPage', () => {
     expect(screen.getByTestId('stat-total-messages').textContent).toBe('150');
     expect(screen.getByTestId('stat-total-chats').textContent).toBe('12');
     expect(screen.getByTestId('ingestion-progress').textContent).toContain('50%');
-    expect(screen.getByText('telegram')).toBeTruthy();
+    expect(screen.getAllByText('telegram').length).toBeGreaterThan(0);
   });
 
   it('renders error state with retry button on fetch failure', async () => {
