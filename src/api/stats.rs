@@ -102,16 +102,25 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                 .conn()
                 .query_row("SELECT COUNT(*) FROM message_embeddings", [], |r| r.get(0))
                 .unwrap_or(0);
-            let (sent_messages, received_messages): (i64, i64) = guard
+            let (
+                sent_messages,
+                received_messages,
+                messages_with_media,
+                oldest_timestamp,
+                newest_timestamp,
+            ): (i64, i64, i64, Option<i64>, Option<i64>) = guard
                 .conn()
                 .query_row(
                     "SELECT COALESCE(SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), 0),
-                            COALESCE(SUM(CASE WHEN is_from_me = 0 THEN 1 ELSE 0 END), 0)
+                            COALESCE(SUM(CASE WHEN is_from_me = 0 THEN 1 ELSE 0 END), 0),
+                            COALESCE(SUM(CASE WHEN has_attachments = 1 THEN 1 ELSE 0 END), 0),
+                            MIN(timestamp),
+                            MAX(timestamp)
                      FROM messages",
                     [],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
                 )
-                .unwrap_or((0, 0));
+                .unwrap_or((0, 0, 0, None, None));
             let mut accounts = Vec::new();
             if let Ok(mut stmt) = guard.conn().prepare(
                 "SELECT m.account_id, m.source_id,
@@ -138,10 +147,6 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                     }
                 }
             }
-            let messages_with_media: i64 = guard
-                .conn()
-                .query_row("SELECT COUNT(*) FROM messages WHERE has_attachments = 1", [], |r| r.get(0))
-                .unwrap_or(0);
             let (group_chats, direct_chats): (i64, i64) = guard
                 .conn()
                 .query_row(
@@ -197,12 +202,6 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                 .conn()
                 .query_row("SELECT COUNT(*) FROM attachments", [], |r| r.get(0))
                 .unwrap_or(0);
-            let (oldest_timestamp, newest_timestamp): (Option<i64>, Option<i64>) = guard
-                .conn()
-                .query_row("SELECT MIN(timestamp), MAX(timestamp) FROM messages", [], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })
-                .unwrap_or((None, None));
             let mut top_chats = Vec::new();
             if let Ok(mut stmt) = guard.conn().prepare(
                 "SELECT c.id, c.name, c.source_id, COUNT(m.id) as cnt
@@ -223,13 +222,26 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                     top_chats = rows.flatten().collect();
                 }
             }
+            let db_size_bytes = if stats.db_size_bytes > 0 {
+                stats.db_size_bytes
+            } else {
+                let page_count: i64 = guard
+                    .conn()
+                    .query_row("PRAGMA page_count", [], |r| r.get(0))
+                    .unwrap_or(0);
+                let page_size: i64 = guard
+                    .conn()
+                    .query_row("PRAGMA page_size", [], |r| r.get(0))
+                    .unwrap_or(0);
+                (page_count.max(0) as u64) * (page_size.max(0) as u64)
+            };
             let vec_cfg = &state.config.search.vector;
             Json(StatsResponse {
                 version: env!("CARGO_PKG_VERSION"),
                 build_time: option_env!("MYMESSAGES_BUILD_TIME").unwrap_or("unknown"),
                 commit: option_env!("MYMESSAGES_GIT_SHA").unwrap_or("unknown"),
                 db_path: stats.db_path,
-                db_size_bytes: stats.db_size_bytes,
+                db_size_bytes,
                 total_messages: stats.total_messages,
                 sent_messages,
                 received_messages,
