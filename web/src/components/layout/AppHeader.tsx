@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router';
+import { BrandMark } from '../ui/BrandMark';
 import { BarChart3, Menu, Moon, Search, Sun, X } from 'lucide-react';
 import type { IngestionStatus } from '../../api';
 import { getVersionLabel } from '../../lib/format';
@@ -60,7 +61,7 @@ export function AppHeader({
             <Menu className="h-4 w-4" />
           </button>
           <Link to="/" className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
-            <img src="/logo.svg" alt="mymessages" className="h-7 w-7 rounded-md" />
+            <BrandMark className="h-7 w-7 shrink-0" />
             <span className="text-base tracking-tight hidden sm:inline">mymessages</span>
           </Link>
           <span

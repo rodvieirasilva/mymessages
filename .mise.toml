@@ -88,3 +88,14 @@ run = """
 cargo install cargo-xwin --locked
 rustup target add x86_64-pc-windows-msvc
 """
+
+[tasks.favicon]
+description = "Regenerate web/public/favicon.ico (16/32/48px) and apple-touch-icon.png (180px) from SVGs"
+run = """
+rsvg-convert -w 16 -h 16 web/public/favicon.svg -o /tmp/mm-fav-16.png
+rsvg-convert -w 32 -h 32 web/public/favicon.svg -o /tmp/mm-fav-32.png
+rsvg-convert -w 48 -h 48 web/public/favicon.svg -o /tmp/mm-fav-48.png
+magick /tmp/mm-fav-16.png /tmp/mm-fav-32.png /tmp/mm-fav-48.png web/public/favicon.ico
+rsvg-convert -w 180 -h 180 web/public/logo.svg -o web/public/apple-touch-icon.png
+rm -f /tmp/mm-fav-16.png /tmp/mm-fav-32.png /tmp/mm-fav-48.png
+"""
