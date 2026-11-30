@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router';
+import { BrandMark } from '../ui/BrandMark';
 import {
   BarChart3,
   ExternalLink,
@@ -52,7 +53,7 @@ export function NavDrawer({ open, onClose, account }: NavDrawerProps) {
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
-            <img src="/logo.svg" alt="mymessages" className="h-6 w-6 rounded" />
+            <BrandMark className="h-6 w-6 shrink-0" />
             <span>mymessages</span>
           </div>
           <button
