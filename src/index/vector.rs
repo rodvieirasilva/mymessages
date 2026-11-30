@@ -122,7 +122,7 @@ pub fn vector_search(
 ) -> Result<Vec<SearchResult>> {
     let mut stmt = conn.prepare(
         "SELECT m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
-                m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me, e.vector
+                m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me, e.vector, m.sender_id
          FROM message_embeddings e
          JOIN messages m ON m.id = e.message_id
          JOIN conversations c ON c.id = m.conversation_id
@@ -140,6 +140,7 @@ pub fn vector_search(
                 account: row.get(2)?,
                 conversation_id: row.get(3)?,
                 conversation_name: row.get(4)?,
+                sender_id: row.get(12)?,
                 sender_name: row.get(5)?,
                 timestamp: row.get(6)?,
                 body: row.get(7)?,

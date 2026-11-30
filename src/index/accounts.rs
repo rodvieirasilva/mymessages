@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use anyhow::Result;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -7,37 +8,94 @@ use utoipa::ToSchema;
 pub struct AccountSummary {
     pub id: String,
     pub name: String,
+    pub alias: Option<String>,
+    pub display_name: String,
     pub sources: Vec<String>,
     pub message_count: i64,
     pub chat_count: i64,
 }
 
+/// Persist configured account aliases into SQLite `account_aliases`.
+pub fn sync_account_aliases(conn: &Connection, aliases: &BTreeMap<String, String>) -> Result<()> {
+    let mut stmt = conn.prepare(
+        "INSERT INTO account_aliases (account_id, alias, created_at, updated_at)
+         VALUES (?1, ?2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+         ON CONFLICT(account_id) DO UPDATE SET alias = excluded.alias, updated_at = CURRENT_TIMESTAMP",
+    )?;
+    for (account_id, alias) in aliases {
+        let trimmed = alias.trim();
+        if !account_id.trim().is_empty() && !trimmed.is_empty() {
+            stmt.execute(rusqlite::params![account_id.trim(), trimmed])?;
+        }
+    }
+    Ok(())
+}
+
+/// Set or clear a single account alias in SQLite `account_aliases`.
+pub fn set_account_alias(conn: &Connection, account_id: &str, alias: &str) -> Result<Option<String>> {
+    let trimmed = alias.trim();
+    if trimmed.is_empty() {
+        conn.execute("DELETE FROM account_aliases WHERE account_id = ?1", [account_id])?;
+        Ok(None)
+    } else {
+        conn.execute(
+            "INSERT INTO account_aliases (account_id, alias, created_at, updated_at)
+             VALUES (?1, ?2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+             ON CONFLICT(account_id) DO UPDATE SET alias = excluded.alias, updated_at = CURRENT_TIMESTAMP",
+            rusqlite::params![account_id, trimmed],
+        )?;
+        Ok(Some(trimmed.to_string()))
+    }
+}
+
 pub fn list_accounts(conn: &Connection) -> Result<Vec<AccountSummary>> {
+    list_accounts_with_aliases(conn, &BTreeMap::new())
+}
+
+pub fn list_accounts_with_aliases(
+    conn: &Connection,
+    config_aliases: &BTreeMap<String, String>,
+) -> Result<Vec<AccountSummary>> {
     let sql = "
         SELECT
             a.id,
             a.name,
+            aa.alias,
             COALESCE((SELECT GROUP_CONCAT(DISTINCT m.source_id) FROM messages m WHERE m.account_id = a.id), '') AS sources_csv,
             (SELECT count(*) FROM messages m WHERE m.account_id = a.id) AS msg_count,
             (SELECT count(*) FROM conversations c WHERE c.account_id = a.id) AS chat_count
         FROM accounts a
+        LEFT JOIN account_aliases aa ON aa.account_id = a.id
         ORDER BY msg_count DESC, a.id ASC
     ";
 
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map([], |row| {
-        let sources_csv: String = row.get(2)?;
+        let id: String = row.get(0)?;
+        let name: String = row.get(1)?;
+        let db_alias: Option<String> = row.get(2)?;
+        let sources_csv: String = row.get(3)?;
         let sources: Vec<String> = sources_csv
             .split(',')
             .filter(|s| !s.is_empty())
             .map(|s| s.to_string())
             .collect();
+        let cfg_alias = config_aliases
+            .get(&id)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let effective_alias = cfg_alias.or_else(|| db_alias.filter(|s| !s.trim().is_empty()));
+        let display_name = effective_alias
+            .clone()
+            .unwrap_or_else(|| if name.trim().is_empty() { id.clone() } else { name.clone() });
         Ok(AccountSummary {
-            id: row.get(0)?,
-            name: row.get(1)?,
+            id,
+            name,
+            alias: effective_alias,
+            display_name,
             sources,
-            message_count: row.get(3)?,
-            chat_count: row.get(4)?,
+            message_count: row.get(4)?,
+            chat_count: row.get(5)?,
         })
     })?;
 

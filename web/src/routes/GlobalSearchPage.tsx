@@ -1,0 +1,182 @@
+import { useQuery } from '@tanstack/react-query';
+import { MessageSquare, Search, Users } from 'lucide-react';
+import { fetchGlobalSearch, fetchSearchFacets } from '../api';
+import { queryKeys } from '../api/queries';
+import { MessageCard } from '../components/MessageCard';
+import { ActiveFilters } from '../components/search/ActiveFilters';
+import { DynamicFacets } from '../components/search/DynamicFacets';
+import { SpaLink } from '../components/ui/SpaLink';
+import { EmptyState, ErrorState, LoadingSpinner } from '../components/ui/States';
+import type { SearchFilters } from '../types';
+
+export type SearchTab = 'all' | 'messages' | 'chats' | 'people';
+
+export interface GlobalSearchPageProps {
+  filters: SearchFilters;
+  tab: SearchTab;
+  onTabChange: (tab: SearchTab) => void;
+  onFiltersChange: (patch: Partial<SearchFilters>) => void;
+}
+
+export function GlobalSearchPage({
+  filters,
+  tab,
+  onTabChange,
+  onFiltersChange,
+}: GlobalSearchPageProps) {
+  const globalQuery = useQuery({
+    queryKey: queryKeys.searchGlobal(filters, tab === 'all' ? 8 : 40),
+    queryFn: ({ signal }) => fetchGlobalSearch(filters, tab === 'all' ? 8 : 40, signal),
+  });
+
+  const facetsQuery = useQuery({
+    queryKey: queryKeys.searchFacets(filters),
+    queryFn: ({ signal }) => fetchSearchFacets(filters, signal),
+  });
+
+  const data = globalQuery.data;
+  const activeChatLabel = facetsQuery.data?.chats.find((c) => c.id === filters.chat_id)?.name ?? undefined;
+  const activeSenderLabel =
+    facetsQuery.data?.senders.find((s) => s.id === filters.sender_id)?.name ?? undefined;
+
+  const tabs: Array<{ id: SearchTab; label: string; count?: number }> = [
+    { id: 'all', label: 'All' },
+    { id: 'messages', label: 'Messages', count: facetsQuery.data?.total_matches },
+    { id: 'chats', label: 'Chats', count: data?.chats.length },
+    { id: 'people', label: 'People', count: data?.people.length },
+  ];
+
+  return (
+    <div data-testid="global-search-page" className="flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-100 dark:bg-slate-950">
+      <div className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 pt-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            data-testid={`search-tab-${t.id}`}
+            onClick={() => onTabChange(t.id)}
+            className={`px-3 py-2 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+              tab === t.id
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            {t.label}
+            {t.count !== undefined ? ` (${t.count.toLocaleString()})` : ''}
+          </button>
+        ))}
+      </div>
+
+      <DynamicFacets facets={facetsQuery.data} filters={filters} onChange={onFiltersChange} />
+
+      <div className="px-3 sm:px-4 pt-2.5">
+        <ActiveFilters
+          filters={filters}
+          chatLabel={activeChatLabel}
+          senderLabel={activeSenderLabel}
+          onChange={onFiltersChange}
+        />
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scroll p-3 sm:p-5 space-y-6">
+        {globalQuery.isLoading ? (
+          <LoadingSpinner label="Searching across people, chats, and messages..." />
+        ) : globalQuery.isError ? (
+          <ErrorState message="Global search failed." onRetry={() => void globalQuery.refetch()} />
+        ) : !data || (data.people.length === 0 && data.chats.length === 0 && data.messages.length === 0) ? (
+          <EmptyState
+            testId="search-empty-state"
+            icon={<Search className="h-10 w-10" />}
+            title="No matching results"
+            subtitle="Try another keyword or clear active filters."
+          />
+        ) : (
+          <>
+            {(tab === 'all' || tab === 'people') && data.people.length > 0 && (
+              <section className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <Users className="h-3.5 w-3.5" /> People
+                  </h2>
+                  {tab === 'all' && (
+                    <button type="button" onClick={() => onTabChange('people')} className="text-xs text-blue-500 hover:underline">
+                      See all →
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {data.people.map((p) => (
+                    <SpaLink
+                      key={p.id}
+                      href={`/people/${encodeURIComponent(p.id)}${filters.account ? `?account=${encodeURIComponent(filters.account)}` : ''}`}
+                      data-testid={`search-person-${p.id}`}
+                      className="ui-card p-3 flex items-center justify-between hover:border-blue-500 transition-colors"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <div className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                          {p.display_name || p.remote_id}
+                        </div>
+                        <div className="text-xs text-slate-500 truncate">{p.chat_count} chats</div>
+                      </div>
+                      <span className="text-xs font-semibold text-indigo-500 shrink-0">
+                        {p.total_messages.toLocaleString()} msgs
+                      </span>
+                    </SpaLink>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {(tab === 'all' || tab === 'chats') && data.chats.length > 0 && (
+              <section className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <MessageSquare className="h-3.5 w-3.5" /> Chats
+                  </h2>
+                  {tab === 'all' && (
+                    <button type="button" onClick={() => onTabChange('chats')} className="text-xs text-blue-500 hover:underline">
+                      See all →
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {data.chats.map((c) => (
+                    <SpaLink
+                      key={c.id}
+                      href={`/chats/${encodeURIComponent(c.id)}`}
+                      data-testid={`search-chat-${c.id}`}
+                      className="ui-card p-3 flex items-center justify-between hover:border-blue-500 transition-colors"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <div className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                          {c.name || c.remote_id}
+                        </div>
+                        <div className="text-xs text-slate-500 truncate capitalize">{c.source_id}</div>
+                      </div>
+                      <span className="text-xs font-semibold text-blue-500 shrink-0">
+                        {c.message_count.toLocaleString()} msgs
+                      </span>
+                    </SpaLink>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {(tab === 'all' || tab === 'messages') && data.messages.length > 0 && (
+              <section className="space-y-2.5 flex flex-col">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Messages
+                </h2>
+                <div className="flex flex-col gap-2.5">
+                  {data.messages.map((m) => (
+                    <MessageCard key={m.id} msg={m} />
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

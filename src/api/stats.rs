@@ -1,12 +1,17 @@
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::api::state::{AppState, IngestionStatus};
-use crate::index::{get_vault_stats, SourceStats};
+use crate::index::SourceStats;
+
+#[derive(Debug, Deserialize, Default)]
+pub struct StatsQuery {
+    pub account: Option<String>,
+}
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct EmbeddingStats {
@@ -28,6 +33,7 @@ pub struct TopChatStat {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AccountStats {
     pub account: String,
+    pub account_alias: Option<String>,
     pub source: String,
     pub chat_count: i64,
     pub sent_count: i64,
@@ -78,17 +84,49 @@ pub struct StatsResponse {
 
 #[utoipa::path(
     get,
+    path = "/v1/ingestion/status",
+    tag = "stats",
+    responses(
+        (status = 200, description = "Lightweight O(1) ingestion status", body = IngestionStatus)
+    )
+)]
+pub async fn ingestion_status_handler(State(state): State<AppState>) -> impl IntoResponse {
+    let ingestion = state
+        .ingestion
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    Json(ingestion)
+}
+
+#[utoipa::path(
+    get,
     path = "/v1/stats",
     tag = "stats",
+    params(
+        ("account" = Option<String>, Query, description = "Scope statistics to a specific account ID")
+    ),
     responses(
         (status = 200, description = "Vault statistics and database size", body = StatsResponse)
     )
 )]
-pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
+pub async fn stats_handler(
+    State(state): State<AppState>,
+    Query(query): Query<StatsQuery>,
+) -> impl IntoResponse {
     let guard = match state.reader_db().lock() {
         Ok(g) => g,
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "DB lock failed").into_response(),
     };
+
+    let scope_ids = crate::index::resolve_account_scope(
+        guard.conn(),
+        &state.config.accounts.groups,
+        query.account.as_deref(),
+    )
+    .unwrap_or(None);
+    let acct_json = crate::index::account_ids_json(scope_ids.as_deref());
+    let acct = acct_json.as_deref();
 
     let ingestion = state
         .ingestion
@@ -96,11 +134,17 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
         .map(|g| g.clone())
         .unwrap_or_default();
 
-    match get_vault_stats(guard.conn(), &state.db_path) {
+    match crate::index::get_vault_stats_for_accounts(guard.conn(), &state.db_path, scope_ids.as_deref()) {
         Ok(stats) => {
             let embedded_messages: i64 = guard
                 .conn()
-                .query_row("SELECT COUNT(*) FROM message_embeddings", [], |r| r.get(0))
+                .query_row(
+                    "SELECT COUNT(*) FROM message_embeddings e
+                     JOIN messages m ON m.id = e.message_id
+                     WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))",
+                    rusqlite::params![acct],
+                    |r| r.get(0),
+                )
                 .unwrap_or(0);
             let (
                 sent_messages,
@@ -116,30 +160,43 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                             COALESCE(SUM(CASE WHEN has_attachments = 1 THEN 1 ELSE 0 END), 0),
                             MIN(timestamp),
                             MAX(timestamp)
-                     FROM messages",
-                    [],
+                     FROM messages
+                     WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))",
+                    rusqlite::params![acct],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
                 )
                 .unwrap_or((0, 0, 0, None, None));
             let mut accounts = Vec::new();
             if let Ok(mut stmt) = guard.conn().prepare(
-                "SELECT m.account_id, m.source_id,
+                "SELECT m.account_id, aa.alias, m.source_id,
                         COUNT(DISTINCT m.conversation_id) as chats,
                         COALESCE(SUM(CASE WHEN m.is_from_me = 1 THEN 1 ELSE 0 END), 0) as sent,
                         COALESCE(SUM(CASE WHEN m.is_from_me = 0 THEN 1 ELSE 0 END), 0) as received,
                         COUNT(*) as total
                  FROM messages m
+                 LEFT JOIN account_aliases aa ON aa.account_id = m.account_id
+                 WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
                  GROUP BY m.account_id, m.source_id
                  ORDER BY total DESC",
             ) {
-                if let Ok(rows) = stmt.query_map([], |r| {
+                if let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
+                    let account_id: String = r.get(0)?;
+                    let db_alias: Option<String> = r.get(1)?;
+                    let cfg_alias = state
+                        .config
+                        .accounts
+                        .aliases
+                        .get(&account_id)
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
                     Ok(AccountStats {
-                        account: r.get(0)?,
-                        source: r.get(1)?,
-                        chat_count: r.get(2)?,
-                        sent_count: r.get(3)?,
-                        received_count: r.get(4)?,
-                        total_count: r.get(5)?,
+                        account: account_id,
+                        account_alias: cfg_alias.or_else(|| db_alias.filter(|s| !s.trim().is_empty())),
+                        source: r.get(2)?,
+                        chat_count: r.get(3)?,
+                        sent_count: r.get(4)?,
+                        received_count: r.get(5)?,
+                        total_count: r.get(6)?,
                     })
                 }) {
                     for row in rows.flatten() {
@@ -152,19 +209,22 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                 .query_row(
                     "SELECT COALESCE(SUM(CASE WHEN is_group = 1 THEN 1 ELSE 0 END), 0),
                             COALESCE(SUM(CASE WHEN is_group = 0 THEN 1 ELSE 0 END), 0)
-                     FROM conversations",
-                    [],
+                     FROM conversations
+                     WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))",
+                    rusqlite::params![acct],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .unwrap_or((0, 0));
             let mut media_types = Vec::new();
             if let Ok(mut stmt) = guard.conn().prepare(
-                "SELECT COALESCE(NULLIF(media_type, ''), 'unknown') as mt, COUNT(*) as cnt
-                 FROM attachments
+                "SELECT COALESCE(NULLIF(a.media_type, ''), 'unknown') as mt, COUNT(*) as cnt
+                 FROM attachments a
+                 JOIN messages m ON m.id = a.message_id
+                 WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
                  GROUP BY mt
                  ORDER BY cnt DESC",
             ) {
-                if let Ok(rows) = stmt.query_map([], |r| {
+                if let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
                     Ok(MediaTypeStat {
                         media_type: r.get(0)?,
                         count: r.get(1)?,
@@ -180,11 +240,12 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
                 "SELECT c.id, c.name, c.source_id, MAX(m.timestamp) as last_ts, COUNT(m.id) as cnt
                  FROM messages m
                  JOIN conversations c ON c.id = m.conversation_id
+                 WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
                  GROUP BY m.conversation_id
                  ORDER BY last_ts DESC
                  LIMIT 5",
             ) {
-                if let Ok(rows) = stmt.query_map([], |r| {
+                if let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
                     Ok(RecentChatStat {
                         id: r.get(0)?,
                         name: r.get(1)?,
@@ -200,18 +261,25 @@ pub async fn stats_handler(State(state): State<AppState>) -> impl IntoResponse {
             }
             let total_attachments: i64 = guard
                 .conn()
-                .query_row("SELECT COUNT(*) FROM attachments", [], |r| r.get(0))
+                .query_row(
+                    "SELECT COUNT(*) FROM attachments a
+                     JOIN messages m ON m.id = a.message_id
+                     WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))",
+                    rusqlite::params![acct],
+                    |r| r.get(0),
+                )
                 .unwrap_or(0);
             let mut top_chats = Vec::new();
             if let Ok(mut stmt) = guard.conn().prepare(
                 "SELECT c.id, c.name, c.source_id, COUNT(m.id) as cnt
                  FROM messages m
                  JOIN conversations c ON c.id = m.conversation_id
+                 WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
                  GROUP BY m.conversation_id
                  ORDER BY cnt DESC
                  LIMIT 5",
             ) {
-                if let Ok(rows) = stmt.query_map([], |r| {
+                if let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
                     Ok(TopChatStat {
                         id: r.get(0)?,
                         name: r.get(1)?,
@@ -310,13 +378,20 @@ pub async fn stats_activity_handler(
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "DB lock failed").into_response(),
     };
     let limit = params.limit.unwrap_or(12).min(60) as i64;
+    let scope_ids = crate::index::resolve_account_scope(
+        guard.conn(),
+        &state.config.accounts.groups,
+        params.account.as_deref(),
+    )
+    .unwrap_or(None);
+    let acct_json = crate::index::account_ids_json(scope_ids.as_deref());
     let mut stmt = match guard.conn().prepare(
         "SELECT strftime('%Y-%m', timestamp, 'unixepoch') as month,
                 COALESCE(SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), 0) as sent,
                 COALESCE(SUM(CASE WHEN is_from_me = 0 THEN 1 ELSE 0 END), 0) as received,
                 COUNT(*) as total
          FROM messages
-         WHERE (?1 IS NULL OR account_id = ?1)
+         WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))
            AND (?2 IS NULL OR source_id = ?2)
          GROUP BY month
          ORDER BY month DESC
@@ -327,7 +402,7 @@ pub async fn stats_activity_handler(
     };
 
     let mut points: Vec<MonthlyActivityPoint> = stmt
-        .query_map(rusqlite::params![params.account, params.source, limit], |r| {
+        .query_map(rusqlite::params![acct_json.as_deref(), params.source, limit], |r| {
             Ok(MonthlyActivityPoint {
                 month: r.get(0)?,
                 sent: r.get(1)?,
@@ -356,8 +431,12 @@ mod tests {
         let db = Database::open(&db_path).unwrap();
         let state = AppState::new(db, dir.clone(), AppConfig::default());
 
-        let resp = stats_handler(State(state.clone())).await.into_response();
+        let resp = stats_handler(State(state.clone()), Query(StatsQuery::default()))
+            .await
+            .into_response();
         assert_eq!(resp.status(), StatusCode::OK);
+        let resp_ing = ingestion_status_handler(State(state.clone())).await.into_response();
+        assert_eq!(resp_ing.status(), StatusCode::OK);
         let resp_act = stats_activity_handler(
             State(state),
             axum::extract::Query(ActivityQuery { account: None, source: None, limit: Some(12) }),

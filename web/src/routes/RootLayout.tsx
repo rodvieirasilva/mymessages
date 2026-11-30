@@ -1,0 +1,222 @@
+import { useQuery } from '@tanstack/react-query';
+import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
+import { createContext, useCallback, useEffect, useState } from 'react';
+import { fetchAccounts, fetchAccountTree, fetchChats, fetchIngestionStatus } from '../api';
+import { queryKeys } from '../api/queries';
+import { ChatSidebar } from '../components/ChatSidebar';
+import { FacetBar } from '../components/FacetBar';
+import { AppHeader } from '../components/layout/AppHeader';
+import { BootGate } from '../components/layout/BootGate';
+import { NavDrawer } from '../components/layout/NavDrawer';
+import { registerSpaNavigate } from '../components/ui/SpaLink';
+import { useAccountScope } from '../hooks/useAccountScope';
+import { useDebounce } from '../hooks/useDebounce';
+import { useGlobalShortcuts } from '../hooks/useGlobalShortcuts';
+import { initTheme, toggleTheme } from '../theme';
+import type { ChatSummary, SearchFilters } from '../types';
+
+export interface AppContextValue {
+  filters: SearchFilters;
+  updateFilters: (patch: Partial<SearchFilters>) => void;
+  chats: ChatSummary[];
+  chatsLoading: boolean;
+  chatsError: boolean;
+  refetchChats: () => void;
+  chatFilter: string;
+  setChatFilter: (v: string) => void;
+  selectAccount: (acct: string | undefined) => void;
+}
+
+export const AppContext = createContext<AppContextValue>({
+  filters: { query: '' },
+  updateFilters: () => {},
+  chats: [],
+  chatsLoading: false,
+  chatsError: false,
+  refetchChats: () => {},
+  chatFilter: '',
+  setChatFilter: () => {},
+  selectAccount: () => {},
+});
+
+function readInitialFilters(storedAccount?: string): SearchFilters {
+  if (typeof window === 'undefined') return { query: '', account: storedAccount };
+  const params = new URLSearchParams(window.location.search);
+  const mediaType = params.get('media_type') || undefined;
+  const hasMediaParam = params.get('has_media');
+  const isFromMeParam = params.get('is_from_me');
+  const urlAcct = params.get('account');
+  return {
+    query: params.get('q') || params.get('query') || '',
+    source: params.get('source') || undefined,
+    account: urlAcct !== null ? urlAcct || undefined : storedAccount,
+    chat_id: params.get('chat_id') || undefined,
+    sender_id: params.get('sender_id') || undefined,
+    media_type: mediaType,
+    has_media: hasMediaParam !== null ? hasMediaParam === 'true' : mediaType ? true : undefined,
+    is_from_me: isFromMeParam !== null ? isFromMeParam === 'true' : undefined,
+  };
+}
+
+function RootShell() {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const isMessagesHome = pathname === '/' || pathname === '/messages';
+
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => initTheme());
+  const [navOpen, setNavOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const { account: storedAcct, setAccount: persistAccount } = useAccountScope();
+  const [filters, setFilters] = useState<SearchFilters>(() => readInitialFilters(storedAcct));
+  const [searchInput, setSearchInput] = useState(() => readInitialFilters(storedAcct).query);
+  const [chatFilter, setChatFilter] = useState('');
+  const debouncedChatFilter = useDebounce(chatFilter.trim(), 250);
+
+  useEffect(() => {
+    registerSpaNavigate((href) => {
+      void navigate({ to: href as never });
+    });
+    return () => registerSpaNavigate(null);
+  }, [navigate]);
+
+  const closeMenus = useCallback(() => {
+    setNavOpen(false);
+    setMobileSidebarOpen(false);
+  }, []);
+  useGlobalShortcuts(closeMenus);
+
+  const ingestionQuery = useQuery({
+    queryKey: queryKeys.ingestion,
+    queryFn: () => fetchIngestionStatus(),
+    refetchInterval: (q) => (q.state.data?.active ? 5000 : 15_000),
+  });
+  const isSyncing = Boolean(ingestionQuery.data?.active);
+
+  const accountsQuery = useQuery({
+    queryKey: queryKeys.accounts,
+    queryFn: () => fetchAccounts(),
+    staleTime: 60_000,
+    refetchInterval: isSyncing ? 5000 : false,
+  });
+
+  const accountTreeQuery = useQuery({
+    queryKey: queryKeys.accountTree,
+    queryFn: () => fetchAccountTree(),
+    staleTime: 60_000,
+    refetchInterval: isSyncing ? 5000 : false,
+  });
+
+  const effectiveChatQuery = debouncedChatFilter || (isMessagesHome ? filters.query.trim() : '') || undefined;
+  const chatsQuery = useQuery({
+    queryKey: queryKeys.chats(filters, effectiveChatQuery),
+    queryFn: ({ signal }) =>
+      fetchChats(
+        filters.source,
+        effectiveChatQuery,
+        filters.account,
+        {
+          has_media: filters.has_media,
+          media_type: filters.media_type,
+          is_from_me: filters.is_from_me,
+        },
+        signal,
+      ),
+    refetchInterval: isSyncing ? 5000 : false,
+  });
+
+  const updateFilters = (patch: Partial<SearchFilters>) => {
+    setFilters((prev) => ({ ...prev, ...patch }));
+  };
+
+  const selectAccount = (acct: string | undefined) => {
+    persistAccount(acct);
+    updateFilters({ account: acct, chat_id: undefined });
+  };
+
+  const handleSearchSubmit = () => {
+    const q = searchInput.trim();
+    updateFilters({ query: q, chat_id: undefined });
+    void navigate({
+      to: '/search',
+      search: {
+        q: q || undefined,
+        account: filters.account,
+      } as never,
+    });
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        filters,
+        updateFilters,
+        chats: chatsQuery.data ?? [],
+        chatsLoading: chatsQuery.isLoading,
+        chatsError: chatsQuery.isError,
+        refetchChats: () => void chatsQuery.refetch(),
+        chatFilter,
+        setChatFilter,
+        selectAccount,
+      }}
+    >
+      <div className="h-dvh flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        <AppHeader
+          theme={theme}
+          onToggleTheme={() => setTheme(toggleTheme())}
+          onOpenNav={() => setNavOpen(true)}
+          searchValue={searchInput}
+          onSearchChange={setSearchInput}
+          onSearchSubmit={handleSearchSubmit}
+          onSearchClear={() => {
+            setSearchInput('');
+            updateFilters({ query: '' });
+          }}
+          accounts={accountsQuery.data ?? []}
+          accountTree={accountTreeQuery.data ?? []}
+          selectedAccount={filters.account}
+          onSelectAccount={selectAccount}
+          ingestion={ingestionQuery.data}
+        />
+
+        <NavDrawer open={navOpen} onClose={() => setNavOpen(false)} account={filters.account} />
+
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          {isMessagesHome && (
+            <ChatSidebar
+              chats={chatsQuery.data ?? []}
+              isLoading={chatsQuery.isLoading}
+              isError={chatsQuery.isError}
+              onRetry={() => void chatsQuery.refetch()}
+              chatFilter={chatFilter}
+              onChatFilterChange={setChatFilter}
+              mobileOpen={mobileSidebarOpen}
+              onCloseMobile={() => setMobileSidebarOpen(false)}
+            />
+          )}
+          <main id="main-content" className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+            {isMessagesHome && (
+              <FacetBar
+                filters={filters}
+                accounts={accountsQuery.data ?? []}
+                onChange={(patch) => {
+                  updateFilters(patch);
+                  if (patch.account !== undefined) persistAccount(patch.account);
+                }}
+              />
+            )}
+            <Outlet />
+          </main>
+        </div>
+      </div>
+    </AppContext.Provider>
+  );
+}
+
+export function RootLayout() {
+  return (
+    <BootGate>
+      <RootShell />
+    </BootGate>
+  );
+}

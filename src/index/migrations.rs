@@ -50,7 +50,76 @@ const MIGRATIONS: &[Migration] = &[
             CREATE INDEX IF NOT EXISTS idx_embeddings_model ON message_embeddings(model);
         ",
     },
+    Migration {
+        version: 5,
+        name: "005_account_aliases",
+        sql: "
+            CREATE TABLE IF NOT EXISTS account_aliases (
+                account_id TEXT PRIMARY KEY,
+                alias TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        ",
+    },
 ];
+
+const TIMESTAMP_TABLES: &[&str] = &[
+    "sources",
+    "accounts",
+    "conversations",
+    "contacts",
+    "messages",
+    "attachments",
+    "indexed_hashes",
+    "message_metadata",
+    "message_embeddings",
+    "account_aliases",
+];
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let cols: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .flatten()
+        .collect();
+    Ok(cols.iter().any(|c| c.eq_ignore_ascii_case(column)))
+}
+
+fn apply_table_timestamps_migration(conn: &Connection) -> Result<()> {
+    for table in TIMESTAMP_TABLES {
+        if !has_column(conn, table, "created_at")? {
+            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN created_at TIMESTAMP;"))?;
+        }
+        if !has_column(conn, table, "updated_at")? {
+            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN updated_at TIMESTAMP;"))?;
+        }
+    }
+    Ok(())
+}
+
+const ACCOUNT_GROUPS_SQL: &str = "
+    CREATE TABLE IF NOT EXISTS account_groups (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        parent_id TEXT REFERENCES account_groups(id) ON DELETE CASCADE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_account_groups_parent
+        ON account_groups(parent_id, sort_order, name);
+    CREATE TABLE IF NOT EXISTS account_group_members (
+        group_id TEXT NOT NULL REFERENCES account_groups(id) ON DELETE CASCADE,
+        account_id TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (group_id, account_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_account_group_members_acct
+        ON account_group_members(account_id);
+";
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -75,6 +144,32 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             )?;
         }
     }
+
+    let v6_done: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 6)",
+        [],
+        |r| r.get(0),
+    )?;
+    if !v6_done {
+        apply_table_timestamps_migration(conn)?;
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name) VALUES (6, '006_table_timestamps')",
+            [],
+        )?;
+    }
+
+    let v7_done: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 7)",
+        [],
+        |r| r.get(0),
+    )?;
+    if !v7_done {
+        conn.execute_batch(ACCOUNT_GROUPS_SQL)?;
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name) VALUES (7, '007_account_groups')",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -91,6 +186,14 @@ mod tests {
             .conn()
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, MIGRATIONS.len() as i64);
+        assert_eq!(count, (MIGRATIONS.len() + 2) as i64);
+        for table in TIMESTAMP_TABLES {
+            assert!(has_column(db.conn(), table, "created_at").unwrap(), "{table} missing created_at");
+            assert!(has_column(db.conn(), table, "updated_at").unwrap(), "{table} missing updated_at");
+        }
+        for table in ["account_groups", "account_group_members"] {
+            assert!(has_column(db.conn(), table, "created_at").unwrap(), "{table} missing created_at");
+            assert!(has_column(db.conn(), table, "updated_at").unwrap(), "{table} missing updated_at");
+        }
     }
 }

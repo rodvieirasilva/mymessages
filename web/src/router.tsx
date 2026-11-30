@@ -1,37 +1,20 @@
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
-  Outlet,
   RouterProvider,
   createRootRoute,
   createRoute,
   createRouter,
   useNavigate,
   useParams,
-  useRouterState,
 } from '@tanstack/react-router';
-import { createContext, useContext, useEffect, useState } from 'react';
-import { fetchAccounts, fetchChats, fetchStats } from './api';
-import { AppHeader } from './components/AppHeader';
-import { ChatSidebar } from './components/ChatSidebar';
-import { PeoplePage } from './routes/PeoplePage';
-import { FacetBar } from './components/FacetBar';
+import { useContext, useState } from 'react';
+import { ChatsPage } from './routes/ChatsPage';
 import { DashboardPage } from './routes/DashboardPage';
 import { EmbeddingsPage } from './routes/EmbeddingsPage';
+import { GlobalSearchPage, type SearchTab } from './routes/GlobalSearchPage';
 import { MessagesPage } from './routes/MessagesPage';
-import { initTheme, toggleTheme } from './theme';
-import type { ChatSummary, SearchFilters } from './types';
-
-interface AppContextValue {
-  filters: SearchFilters;
-  updateFilters: (patch: Partial<SearchFilters>) => void;
-  chats: ChatSummary[];
-}
-
-const AppContext = createContext<AppContextValue>({
-  filters: { query: '' },
-  updateFilters: () => {},
-  chats: [],
-});
+import { PeoplePage } from './routes/PeoplePage';
+import { AppContext, RootLayout } from './routes/RootLayout';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -43,125 +26,13 @@ export const queryClient = new QueryClient({
   },
 });
 
-function readInitialFilters(): SearchFilters {
-  if (typeof window === 'undefined') return { query: '' };
-  const params = new URLSearchParams(window.location.search);
-  const mediaType = params.get('media_type') || undefined;
-  const hasMediaParam = params.get('has_media');
-  const isFromMeParam = params.get('is_from_me');
+function readChatQueryParams() {
+  const s = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const tsRaw = s?.get('ts');
   return {
-    query: params.get('q') || params.get('query') || '',
-    source: params.get('source') || undefined,
-    account: params.get('account') || undefined,
-    media_type: mediaType,
-    has_media: hasMediaParam !== null ? hasMediaParam === 'true' : mediaType ? true : undefined,
-    is_from_me: isFromMeParam !== null ? isFromMeParam === 'true' : undefined,
+    anchorTs: tsRaw && !Number.isNaN(Number(tsRaw)) ? Number(tsRaw) : undefined,
+    highlightMsgId: s?.get('msg') ?? undefined,
   };
-}
-
-function RootLayout() {
-  const navigate = useNavigate();
-  const isDashboard = useRouterState({ select: (s) => s.location.pathname === '/dashboard' });
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => initTheme());
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [filters, setFilters] = useState<SearchFilters>(() => readInitialFilters());
-  const [searchInput, setSearchInput] = useState(() => readInitialFilters().query);
-  const [chatFilterInput, setChatFilterInput] = useState('');
-  const [debouncedChatFilter, setDebouncedChatFilter] = useState('');
-
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedChatFilter(chatFilterInput.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [chatFilterInput]);
-
-  const statsQuery = useQuery({
-    queryKey: ['stats'],
-    queryFn: () => fetchStats(),
-    refetchInterval: 5000,
-  });
-
-  const isSyncing = Boolean(statsQuery.data?.ingestion?.active);
-
-  const accountsQuery = useQuery({
-    queryKey: ['accounts'],
-    queryFn: () => fetchAccounts(),
-    staleTime: 60_000,
-    refetchInterval: isSyncing ? 5000 : false,
-  });
-
-  const effectiveChatQuery = debouncedChatFilter || filters.query.trim() || undefined;
-  const chatsQuery = useQuery({
-    queryKey: ['chats', filters.source, filters.account, effectiveChatQuery, filters.has_media, filters.media_type, filters.is_from_me],
-    queryFn: ({ signal }) =>
-      fetchChats(
-        filters.source,
-        effectiveChatQuery,
-        filters.account,
-        {
-          has_media: filters.has_media,
-          media_type: filters.media_type,
-          is_from_me: filters.is_from_me,
-        },
-        signal,
-      ),
-    refetchInterval: isSyncing ? 5000 : false,
-  });
-
-  const updateFilters = (patch: Partial<SearchFilters>) => {
-    setFilters((prev) => ({ ...prev, ...patch }));
-  };
-
-  const handleSearchSubmit = () => {
-    updateFilters({ query: searchInput.trim(), chat_id: undefined });
-    void navigate({ to: '/' });
-  };
-
-  return (
-    <AppContext.Provider value={{ filters, updateFilters, chats: chatsQuery.data ?? [] }}>
-      <div className="h-dvh flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-        <AppHeader
-          theme={theme}
-          onToggleTheme={() => setTheme(toggleTheme())}
-          onToggleSidebar={() => setMobileSidebarOpen((o) => !o)}
-          searchValue={searchInput}
-          onSearchChange={setSearchInput}
-          onSearchSubmit={handleSearchSubmit}
-          onSearchClear={() => {
-            setSearchInput('');
-            updateFilters({ query: '' });
-          }}
-          ingestion={statsQuery.data?.ingestion}
-        />
-        <div className="flex-1 flex min-h-0 overflow-hidden">
-          {!isDashboard && (
-            <ChatSidebar
-              chats={chatsQuery.data ?? []}
-              isLoading={chatsQuery.isLoading}
-              isError={chatsQuery.isError}
-              onRetry={() => void chatsQuery.refetch()}
-              chatFilter={chatFilterInput}
-              onChatFilterChange={setChatFilterInput}
-              mobileOpen={mobileSidebarOpen}
-              onCloseMobile={() => setMobileSidebarOpen(false)}
-            />
-          )}
-          <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
-            {!isDashboard && (
-              <FacetBar
-                filters={filters}
-                accounts={accountsQuery.data ?? []}
-                onChange={(patch) => {
-                  updateFilters(patch);
-                  void navigate({ to: '/' });
-                }}
-              />
-            )}
-            <Outlet />
-          </main>
-        </div>
-      </div>
-    </AppContext.Provider>
-  );
 }
 
 function IndexRouteComponent() {
@@ -169,33 +40,109 @@ function IndexRouteComponent() {
   return <MessagesPage filters={filters} />;
 }
 
+function DashboardRouteComponent() {
+  const { filters, selectAccount } = useContext(AppContext);
+  return <DashboardPage account={filters.account} onSelectAccount={selectAccount} />;
+}
+
+function ChatsIndexComponent() {
+  const ctx = useContext(AppContext);
+  return (
+    <ChatsPage
+      chats={ctx.chats}
+      isLoading={ctx.chatsLoading}
+      isError={ctx.chatsError}
+      onRetry={ctx.refetchChats}
+      chatFilter={ctx.chatFilter}
+      onChatFilterChange={ctx.setChatFilter}
+      account={ctx.filters.account}
+    />
+  );
+}
+
 function ChatRouteComponent() {
   const { chatId } = useParams({ from: '/chats/$chatId' });
-  const { filters, chats } = useContext(AppContext);
-  const activeChat = chats.find((c) => c.id === chatId);
-  const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const tsRaw = search?.get('ts');
-  const anchorTs = tsRaw && !Number.isNaN(Number(tsRaw)) ? Number(tsRaw) : undefined;
-  const highlightMsgId = search?.get('msg') ?? undefined;
+  const ctx = useContext(AppContext);
+  const { anchorTs, highlightMsgId } = readChatQueryParams();
   return (
-    <MessagesPage
+    <ChatsPage
+      chats={ctx.chats}
+      isLoading={ctx.chatsLoading}
+      isError={ctx.chatsError}
+      onRetry={ctx.refetchChats}
       chatId={chatId}
-      activeChat={activeChat}
-      filters={filters}
       anchorTs={anchorTs}
       highlightMsgId={highlightMsgId}
+      chatFilter={ctx.chatFilter}
+      onChatFilterChange={ctx.setChatFilter}
+      account={ctx.filters.account}
+    />
+  );
+}
+
+function PeopleRouteComponent() {
+  const { filters } = useContext(AppContext);
+  return <PeoplePage account={filters.account} />;
+}
+
+function PersonDetailComponent() {
+  const { personId } = useParams({ from: '/people/$personId' });
+  const { filters } = useContext(AppContext);
+  return <PeoplePage initialPersonId={personId} account={filters.account} />;
+}
+
+function SearchRouteComponent() {
+  const navigate = useNavigate();
+  const { filters, updateFilters } = useContext(AppContext);
+  const s = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const initialTab = (s?.get('tab') as SearchTab) || 'all';
+  const [tab, setTab] = useState<SearchTab>(initialTab);
+  const mergedFilters = {
+    ...filters,
+    query: s?.get('q') ?? filters.query,
+    chat_id: s?.get('chat_id') ?? filters.chat_id,
+    sender_id: s?.get('sender_id') ?? filters.sender_id,
+    source: s?.get('source') ?? filters.source,
+    media_type: s?.get('media_type') ?? filters.media_type,
+  };
+  return (
+    <GlobalSearchPage
+      filters={mergedFilters}
+      tab={tab}
+      onTabChange={(next) => {
+        setTab(next);
+        void navigate({ search: ((prev: Record<string, unknown>) => ({ ...prev, tab: next })) as never });
+      }}
+      onFiltersChange={(patch) => {
+        updateFilters(patch);
+        void navigate({ search: ((prev: Record<string, unknown>) => ({ ...prev, ...patch })) as never });
+      }}
     />
   );
 }
 
 const rootRoute = createRootRoute({ component: RootLayout });
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: IndexRouteComponent });
+const messagesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/messages', component: IndexRouteComponent });
+const chatsIndexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/chats', component: ChatsIndexComponent });
 const chatRoute = createRoute({ getParentRoute: () => rootRoute, path: '/chats/$chatId', component: ChatRouteComponent });
-const dashboardRoute = createRoute({ getParentRoute: () => rootRoute, path: '/dashboard', component: DashboardPage });
-const peopleRoute = createRoute({ getParentRoute: () => rootRoute, path: '/people', component: PeoplePage });
+const dashboardRoute = createRoute({ getParentRoute: () => rootRoute, path: '/dashboard', component: DashboardRouteComponent });
+const peopleRoute = createRoute({ getParentRoute: () => rootRoute, path: '/people', component: PeopleRouteComponent });
+const personDetailRoute = createRoute({ getParentRoute: () => rootRoute, path: '/people/$personId', component: PersonDetailComponent });
+const searchRoute = createRoute({ getParentRoute: () => rootRoute, path: '/search', component: SearchRouteComponent });
 const embeddingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/embeddings', component: EmbeddingsPage });
 
-const routeTree = rootRoute.addChildren([indexRoute, chatRoute, dashboardRoute, peopleRoute, embeddingsRoute]);
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  messagesRoute,
+  chatsIndexRoute,
+  chatRoute,
+  dashboardRoute,
+  peopleRoute,
+  personDetailRoute,
+  searchRoute,
+  embeddingsRoute,
+]);
 export const router = createRouter({ routeTree });
 
 export function App() {

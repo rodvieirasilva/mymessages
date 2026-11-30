@@ -1,0 +1,188 @@
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::api::people::PersonSummary;
+use crate::api::state::AppState;
+use crate::index::vector::execute_hybrid_search;
+use crate::index::{ChatSummary, SearchQuery, SearchResult};
+
+#[derive(Debug, Deserialize, Default)]
+pub struct GlobalSearchQuery {
+    #[serde(default)]
+    pub query: String,
+    pub account: Option<String>,
+    pub source: Option<String>,
+    pub chat_id: Option<String>,
+    pub sender_id: Option<String>,
+    pub has_media: Option<bool>,
+    pub media_type: Option<String>,
+    pub is_from_me: Option<bool>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GlobalSearchResponse {
+    pub messages: Vec<SearchResult>,
+    pub chats: Vec<ChatSummary>,
+    pub people: Vec<PersonSummary>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/search/global",
+    tag = "search",
+    params(
+        ("query" = Option<String>, Query, description = "Global search string"),
+        ("account" = Option<String>, Query, description = "Filter by account ID"),
+        ("source" = Option<String>, Query, description = "Filter by source ID"),
+        ("limit" = Option<usize>, Query, description = "Items per entity group (default 8)"),
+    ),
+    responses(
+        (status = 200, description = "Unified results across messages, chats, and people", body = GlobalSearchResponse),
+        (status = 500, description = "Database error")
+    )
+)]
+pub async fn global_search_handler(
+    State(state): State<AppState>,
+    Query(q): Query<GlobalSearchQuery>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let db = state.reader_db().lock().map_err(|e| {
+        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+    })?;
+    let conn = db.conn();
+    let per_group = q.limit.unwrap_or(8).clamp(1, 50);
+
+    let msg_query = SearchQuery {
+        query: q.query.clone(),
+        source: q.source.clone(),
+        account: q.account.clone(),
+        chat_id: q.chat_id.clone(),
+        sender_id: q.sender_id.clone(),
+        has_media: q.has_media,
+        media_type: q.media_type.clone(),
+        is_from_me: q.is_from_me,
+        limit: Some(per_group),
+        ..Default::default()
+    };
+    let mut compiled = msg_query.to_compiled();
+    crate::index::apply_account_scope_to_query(
+        conn,
+        &state.config.accounts.groups,
+        &mut compiled,
+    )
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+    let acct_json = crate::index::account_ids_json(compiled.account_ids.as_deref());
+    let messages = execute_hybrid_search(
+        conn,
+        &state.config.search,
+        &compiled,
+        &q.query,
+        None,
+        Some(false),
+        None,
+    )
+    .unwrap_or_default();
+
+    let clean_q = q.query.trim();
+    let query_opt = if clean_q.is_empty() { None } else { Some(clean_q) };
+    let mut chats = crate::index::list_chats_for_accounts(
+        conn,
+        q.source.as_deref(),
+        None,
+        compiled.account_ids.as_deref(),
+        query_opt,
+        q.has_media,
+        q.media_type.as_deref(),
+        q.is_from_me,
+    )
+    .unwrap_or_default();
+    chats.truncate(per_group);
+
+    let like_pat = query_opt.map(|s| format!("%{}%", s));
+    let people = conn
+        .prepare(
+            "SELECT ct.id, ct.display_name, ct.remote_id,
+                    COUNT(m.id) as total_messages,
+                    COUNT(DISTINCT m.conversation_id) as chat_count
+             FROM contacts ct
+             JOIN messages m ON m.sender_id = ct.id
+             WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
+               AND (?2 IS NULL OR m.source_id = ?2)
+               AND (?3 IS NULL OR ct.display_name LIKE ?3 OR ct.remote_id LIKE ?3)
+             GROUP BY ct.id
+             ORDER BY total_messages DESC
+             LIMIT ?4",
+        )
+        .and_then(|mut stmt| {
+            let rows = stmt.query_map(
+                rusqlite::params![acct_json.as_deref(), q.source, like_pat, per_group as i64],
+                |r| {
+                    Ok(PersonSummary {
+                        id: r.get(0)?,
+                        display_name: r.get(1)?,
+                        remote_id: r.get(2)?,
+                        total_messages: r.get(3)?,
+                        chat_count: r.get(4)?,
+                    })
+                },
+            )?;
+            Ok(rows.flatten().collect())
+        })
+        .unwrap_or_default();
+
+    Ok(Json(GlobalSearchResponse {
+        messages,
+        chats,
+        people,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::AppConfig;
+    use crate::index::{index_message, Database};
+    use crate::models::{CanonicalMessage, CanonicalParticipant};
+    use axum::body::to_bytes;
+    use chrono::Utc;
+
+    #[tokio::test]
+    async fn test_global_search_handler() {
+        let mut db = Database::in_memory().unwrap();
+        let msg = CanonicalMessage {
+            id: "m1".into(),
+            source: "whatsapp".into(),
+            account: "alex".into(),
+            conversation_id: "c1".into(),
+            conversation_name: Some("Alice Chat".into()),
+            is_group: false,
+            sender: CanonicalParticipant { id: "alice".into(), name: Some("Alice".into()), phone_number: None },
+            recipients: vec![],
+            timestamp: Utc::now(),
+            body: Some("hello Alice test".into()),
+            attachments: vec![],
+            reply_to_id: None,
+            is_from_me: false,
+            raw_payload: serde_json::json!({}),
+        };
+        index_message(db.conn_mut(), &msg, "h1", "1.eml").unwrap();
+        let state = AppState::new(db, std::env::temp_dir(), AppConfig::default());
+        let resp = global_search_handler(
+            State(state),
+            Query(GlobalSearchQuery { query: "Alice".into(), ..Default::default() }),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(data["people"].as_array().unwrap().len(), 1);
+        assert_eq!(data["chats"].as_array().unwrap().len(), 1);
+        assert_eq!(data["messages"].as_array().unwrap().len(), 1);
+    }
+}

@@ -3,11 +3,13 @@ pub mod attachments;
 pub mod chats;
 pub mod embeddings;
 pub mod fields;
+pub mod global_search;
 pub mod health;
 pub mod mcp;
 pub mod openapi;
 pub mod people;
 pub mod search;
+pub mod search_facets;
 pub mod state;
 pub mod static_assets;
 pub mod stats;
@@ -44,14 +46,20 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .route("/health", get(health::health_handler))
         .route("/stats", get(stats::stats_handler))
         .route("/stats/activity", get(stats::stats_activity_handler))
+        .route("/ingestion/status", get(stats::ingestion_status_handler))
         .route("/embeddings/projection", get(embeddings::embeddings_projection_handler))
         .route("/fields", get(fields::fields_handler))
         .route("/accounts", get(accounts::list_accounts_handler))
+        .route("/accounts/tree", get(accounts::get_account_tree_handler))
+        .route("/accounts/{id}/alias", axum::routing::put(accounts::set_account_alias_handler))
         .route("/search", any(search::search_unified_handler))
+        .route("/search/facets", get(search_facets::search_facets_handler))
+        .route("/search/global", get(global_search::global_search_handler))
         .route("/chats", get(chats::list_chats_handler))
         .route("/chats/{id}/messages", get(chats::get_chat_messages_handler))
         .route("/chats/{id}/participants", get(chats::get_chat_participants_handler))
         .route("/people", get(people::list_people_handler))
+        .route("/people/{id}", get(people::get_person_profile_handler))
         .route("/people/{id}/chats", get(people::get_person_chats_handler))
         .route("/attachments/{id}", get(attachments::get_attachment_handler))
         .route("/mcp", post(mcp::mcp_http_handler))

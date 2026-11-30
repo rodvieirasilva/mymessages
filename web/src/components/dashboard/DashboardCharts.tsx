@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { MonthlyActivityPoint, SourceStats } from '../api';
+import type { MonthlyActivityPoint, SourceStats } from '../../api';
+import { SpaLink } from '../ui/SpaLink';
 
 const PALETTE = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6'];
 
@@ -13,12 +14,12 @@ export function SourceDonutChart({ sources }: { sources: SourceStats[] }) {
   let offset = 0;
 
   return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+    <div className="ui-card p-5" data-testid="source-donut-chart">
       <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200 mb-3">
         Messages by Source (Interactive)
       </h2>
       <div className="flex flex-col sm:flex-row items-center gap-6">
-        <svg viewBox="0 0 120 120" className="w-32 h-32 shrink-0 -rotate-90">
+        <svg viewBox="0 0 120 120" className="w-32 h-32 shrink-0 -rotate-90" aria-label="Source distribution">
           {sources.map((s, i) => {
             const frac = s.message_count / total;
             const dash = frac * c;
@@ -39,9 +40,7 @@ export function SourceDonutChart({ sources }: { sources: SourceStats[] }) {
                 className="cursor-pointer transition-all"
                 onMouseEnter={() => setActiveIdx(i)}
                 onMouseLeave={() => setActiveIdx(null)}
-                onClick={() => {
-                  window.location.href = `/?source=${encodeURIComponent(s.source)}`;
-                }}
+                onClick={() => setActiveIdx(isActive ? null : i)}
               />
             );
           })}
@@ -50,13 +49,15 @@ export function SourceDonutChart({ sources }: { sources: SourceStats[] }) {
           {sources.map((s, i) => {
             const pct = ((s.message_count / total) * 100).toFixed(1);
             return (
-              <a
+              <SpaLink
                 key={s.source}
-                href={`/?source=${encodeURIComponent(s.source)}`}
+                href={`/search?source=${encodeURIComponent(s.source)}`}
                 onMouseEnter={() => setActiveIdx(i)}
                 onMouseLeave={() => setActiveIdx(null)}
-                className={`flex items-center justify-between rounded-lg px-2.5 py-1 text-xs transition-colors ${
-                  activeIdx === i ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors ${
+                  activeIdx === i
+                    ? 'bg-slate-100 dark:bg-slate-800'
+                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                 }`}
               >
                 <span className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-200 capitalize">
@@ -69,7 +70,7 @@ export function SourceDonutChart({ sources }: { sources: SourceStats[] }) {
                 <span className="tabular-nums text-slate-600 dark:text-slate-400">
                   {s.message_count.toLocaleString()} ({pct}%)
                 </span>
-              </a>
+              </SpaLink>
             );
           })}
         </div>
@@ -79,26 +80,26 @@ export function SourceDonutChart({ sources }: { sources: SourceStats[] }) {
 }
 
 export function MonthlyActivityChart({ data }: { data: MonthlyActivityPoint[] }) {
-  const [hovered, setHovered] = useState<MonthlyActivityPoint | null>(null);
+  const [selected, setSelected] = useState<MonthlyActivityPoint | null>(null);
   if (data.length === 0) return null;
 
   const maxTotal = Math.max(...data.map((d) => d.total), 1);
 
   return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
-      <div className="flex items-center justify-between mb-3">
+    <div className="ui-card p-5" data-testid="monthly-activity-chart">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
           Monthly Activity (Sent vs Received)
         </h2>
-        <div className="text-xs text-slate-500 dark:text-slate-400 h-4">
-          {hovered ? (
+        <div className="text-xs text-slate-500 dark:text-slate-400 min-h-[16px]">
+          {selected ? (
             <span>
-              <strong className="text-slate-800 dark:text-slate-200">{hovered.month}</strong>:{' '}
-              <span className="text-indigo-500">{hovered.sent.toLocaleString()} sent</span> ·{' '}
-              <span className="text-emerald-500">{hovered.received.toLocaleString()} received</span>
+              <strong className="text-slate-800 dark:text-slate-200">{selected.month}</strong>:{' '}
+              <span className="text-indigo-500">{selected.sent.toLocaleString()} sent</span> ·{' '}
+              <span className="text-emerald-500">{selected.received.toLocaleString()} received</span>
             </span>
           ) : (
-            <span>Hover a bar for details</span>
+            <span>Hover or tap a bar</span>
           )}
         </div>
       </div>
@@ -107,11 +108,13 @@ export function MonthlyActivityChart({ data }: { data: MonthlyActivityPoint[] })
           const sentH = Math.round((d.sent / maxTotal) * 100);
           const recvH = Math.round((d.received / maxTotal) * 100);
           return (
-            <div
+            <button
               key={d.month}
-              className="flex-1 flex flex-col items-center h-full justify-end group cursor-pointer"
-              onMouseEnter={() => setHovered(d)}
-              onMouseLeave={() => setHovered(null)}
+              type="button"
+              onMouseEnter={() => setSelected(d)}
+              onMouseLeave={() => setSelected(null)}
+              onClick={() => setSelected(d)}
+              className="flex-1 flex flex-col items-center h-full justify-end group cursor-pointer focus-visible:outline-none"
             >
               <div className="w-full max-w-[28px] flex flex-col justify-end h-full">
                 <div
@@ -126,7 +129,7 @@ export function MonthlyActivityChart({ data }: { data: MonthlyActivityPoint[] })
               <span className="mt-1 text-[10px] text-slate-400 truncate max-w-full">
                 {d.month.slice(2)}
               </span>
-            </div>
+            </button>
           );
         })}
       </div>

@@ -7,12 +7,13 @@ use utoipa::ToSchema;
 
 use crate::api::state::AppState;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Default)]
 pub struct PeopleQuery {
     pub limit: Option<usize>,
     pub offset: Option<usize>,
     pub account: Option<String>,
     pub source: Option<String>,
+    pub query: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -22,6 +23,18 @@ pub struct PersonSummary {
     pub remote_id: String,
     pub total_messages: i64,
     pub chat_count: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PersonProfile {
+    pub id: String,
+    pub display_name: Option<String>,
+    pub remote_id: String,
+    pub total_messages: i64,
+    pub chat_count: i64,
+    pub first_seen: Option<i64>,
+    pub last_seen: Option<i64>,
+    pub sources: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -58,6 +71,20 @@ pub async fn list_people_handler(
 
     let limit = params.limit.unwrap_or(50).min(200) as i64;
     let offset = params.offset.unwrap_or(0) as i64;
+    let q_pat = params
+        .query
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("%{}%", s));
+
+    let scope_ids = crate::index::resolve_account_scope(
+        db.conn(),
+        &state.config.accounts.groups,
+        params.account.as_deref(),
+    )
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+    let acct_json = crate::index::account_ids_json(scope_ids.as_deref());
 
     let mut stmt = db
         .conn()
@@ -67,17 +94,18 @@ pub async fn list_people_handler(
                     COUNT(DISTINCT m.conversation_id) as chat_count
              FROM contacts ct
              JOIN messages m ON m.sender_id = ct.id
-             WHERE (?1 IS NULL OR m.account_id = ?1)
+             WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
                AND (?2 IS NULL OR m.source_id = ?2)
+               AND (?3 IS NULL OR ct.display_name LIKE ?3 OR ct.remote_id LIKE ?3)
              GROUP BY ct.id
              ORDER BY total_messages DESC
-             LIMIT ?3 OFFSET ?4",
+             LIMIT ?4 OFFSET ?5",
         )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query prepare error: {}", e)))?;
 
     let rows = stmt
         .query_map(
-            rusqlite::params![params.account, params.source, limit, offset],
+            rusqlite::params![acct_json.as_deref(), params.source, q_pat, limit, offset],
             |r| {
                 Ok(PersonSummary {
                     id: r.get(0)?,
@@ -124,6 +152,13 @@ pub async fn get_person_chats_handler(
 
     let limit = params.limit.unwrap_or(50).min(200) as i64;
     let offset = params.offset.unwrap_or(0) as i64;
+    let scope_ids = crate::index::resolve_account_scope(
+        db.conn(),
+        &state.config.accounts.groups,
+        params.account.as_deref(),
+    )
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+    let acct_json = crate::index::account_ids_json(scope_ids.as_deref());
 
     let mut stmt = db
         .conn()
@@ -132,7 +167,7 @@ pub async fn get_person_chats_handler(
              FROM messages m
              JOIN conversations c ON c.id = m.conversation_id
              WHERE m.sender_id = ?1
-               AND (?2 IS NULL OR m.account_id = ?2)
+               AND (?2 IS NULL OR m.account_id IN (SELECT value FROM json_each(?2)))
                AND (?3 IS NULL OR m.source_id = ?3)
              GROUP BY c.id
              ORDER BY cnt DESC
@@ -142,7 +177,7 @@ pub async fn get_person_chats_handler(
 
     let rows = stmt
         .query_map(
-            rusqlite::params![person_id, params.account, params.source, limit, offset],
+            rusqlite::params![person_id, acct_json.as_deref(), params.source, limit, offset],
             |r| {
                 Ok(PersonChatStat {
                     chat_id: r.get(0)?,
@@ -160,6 +195,88 @@ pub async fn get_person_chats_handler(
         chats.push(row);
     }
     Ok(Json(chats))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/{id}",
+    tag = "people",
+    params(
+        ("id" = String, Path, description = "Contact unique ID"),
+        ("account" = Option<String>, Query, description = "Filter by account ID"),
+        ("source" = Option<String>, Query, description = "Filter by source ID"),
+    ),
+    responses(
+        (status = 200, description = "Summary profile for a contact", body = PersonProfile),
+        (status = 404, description = "Contact not found"),
+        (status = 500, description = "Database error")
+    )
+)]
+pub async fn get_person_profile_handler(
+    State(state): State<AppState>,
+    Path(person_id): Path<String>,
+    Query(params): Query<PeopleQuery>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let db = state.reader_db().lock().map_err(|e| {
+        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+    })?;
+    let conn = db.conn();
+
+    let (id, display_name, remote_id): (String, Option<String>, String) = conn
+        .query_row(
+            "SELECT id, display_name, remote_id FROM contacts WHERE id = ?1",
+            [&person_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(|_| (StatusCode::NOT_FOUND, "Person not found".into()))?;
+
+    let scope_ids = crate::index::resolve_account_scope(
+        conn,
+        &state.config.accounts.groups,
+        params.account.as_deref(),
+    )
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+    let acct_json = crate::index::account_ids_json(scope_ids.as_deref());
+
+    let (total_messages, chat_count, first_seen, last_seen): (i64, i64, Option<i64>, Option<i64>) =
+        conn.query_row(
+            "SELECT COUNT(m.id), COUNT(DISTINCT m.conversation_id), MIN(m.timestamp), MAX(m.timestamp)
+             FROM messages m
+             WHERE m.sender_id = ?1
+               AND (?2 IS NULL OR m.account_id IN (SELECT value FROM json_each(?2)))
+               AND (?3 IS NULL OR m.source_id = ?3)",
+            rusqlite::params![&person_id, acct_json.as_deref(), params.source],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap_or((0, 0, None, None));
+
+    let sources: Vec<String> = conn
+        .prepare(
+            "SELECT DISTINCT source_id FROM messages
+             WHERE sender_id = ?1
+               AND (?2 IS NULL OR account_id IN (SELECT value FROM json_each(?2)))
+               AND (?3 IS NULL OR source_id = ?3)
+             ORDER BY source_id ASC",
+        )
+        .and_then(|mut s| {
+            let rows = s.query_map(
+                rusqlite::params![&person_id, acct_json.as_deref(), params.source],
+                |r| r.get(0),
+            )?;
+            Ok(rows.flatten().collect())
+        })
+        .unwrap_or_default();
+
+    Ok(Json(PersonProfile {
+        id,
+        display_name,
+        remote_id,
+        total_messages,
+        chat_count,
+        first_seen,
+        last_seen,
+        sources,
+    }))
 }
 
 #[cfg(test)]
@@ -181,14 +298,19 @@ mod tests {
             )
             .unwrap();
         let state = AppState::new(db, ":memory:".into(), AppConfig::default());
-        let q = PeopleQuery { limit: Some(10), offset: Some(0), account: Some("acc1".into()), source: Some("whatsapp".into()) };
+        let q = PeopleQuery { limit: Some(10), offset: Some(0), account: Some("acc1".into()), source: Some("whatsapp".into()), query: Some("Alice".into()) };
         let resp = list_people_handler(State(state.clone()), Query(q)).await.unwrap().into_response();
         assert_eq!(resp.status(), StatusCode::OK);
-        let q2 = PeopleQuery { limit: Some(10), offset: Some(0), account: None, source: None };
-        let resp2 = get_person_chats_handler(State(state), Path("ct1".to_string()), Query(q2))
+        let q2 = PeopleQuery { limit: Some(10), offset: Some(0), account: None, source: None, query: None };
+        let resp2 = get_person_chats_handler(State(state.clone()), Path("ct1".to_string()), Query(q2))
             .await
             .unwrap()
             .into_response();
         assert_eq!(resp2.status(), StatusCode::OK);
+        let resp3 = get_person_profile_handler(State(state), Path("ct1".to_string()), Query(PeopleQuery::default()))
+            .await
+            .unwrap()
+            .into_response();
+        assert_eq!(resp3.status(), StatusCode::OK);
     }
 }

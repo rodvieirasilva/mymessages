@@ -12,6 +12,7 @@ export interface ChatSidebarProps {
   onChatFilterChange: (val: string) => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  forceVisible?: boolean;
 }
 
 export function ChatSidebar({
@@ -24,10 +25,11 @@ export function ChatSidebar({
   onChatFilterChange,
   mobileOpen,
   onCloseMobile,
+  forceVisible = false,
 }: ChatSidebarProps) {
   return (
     <>
-      {mobileOpen && (
+      {mobileOpen && !forceVisible && (
         <div
           onClick={onCloseMobile}
           className="fixed inset-0 z-30 bg-black/50 lg:hidden"
@@ -36,9 +38,13 @@ export function ChatSidebar({
       )}
       <aside
         data-testid="chat-sidebar"
-        className={`fixed inset-y-0 left-0 z-40 w-[85vw] max-w-xs lg:static lg:z-auto lg:w-80 shrink-0 flex flex-col min-h-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-transform duration-200 ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
+        className={
+          forceVisible
+            ? 'w-full md:w-80 shrink-0 flex flex-col min-h-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+            : `fixed inset-y-0 left-0 z-40 w-[85vw] max-w-xs lg:static lg:z-auto lg:w-80 shrink-0 flex flex-col min-h-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-transform duration-200 ${
+                mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+              }`
+        }
       >
         <div className="shrink-0 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-4 py-3">
           <h2 data-testid="sidebar-header" className="text-sm font-semibold text-slate-900 dark:text-slate-100">

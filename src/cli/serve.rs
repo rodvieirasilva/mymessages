@@ -56,6 +56,7 @@ pub async fn run_serve_command(
         std::sync::Arc::new(std::sync::Mutex::new(None));
     let shutdown_state_bg = shutdown_state_slot.clone();
 
+    let static_boot = static_opt.clone();
     tokio::spawn(async move {
         let t_db = std::time::Instant::now();
         let db_path_c = db_path.clone();
@@ -94,6 +95,26 @@ pub async fn run_serve_command(
                         spawn_embedding_backfill_worker(state.clone());
                     }
                 }
+                if !state.config.server.readonly {
+                    if let Ok(guard) = state.db.lock() {
+                        if !state.config.accounts.aliases.is_empty() {
+                            if let Err(e) = crate::index::sync_account_aliases(
+                                guard.conn(),
+                                &state.config.accounts.aliases,
+                            ) {
+                                warn!("Failed to sync account aliases: {}", e);
+                            }
+                        }
+                        if !state.config.accounts.groups.is_empty() {
+                            if let Err(e) = crate::index::sync_account_groups(
+                                guard.conn(),
+                                &state.config.accounts.groups,
+                            ) {
+                                warn!("Failed to sync account groups: {}", e);
+                            }
+                        }
+                    }
+                }
                 let full_router = create_router(state.clone(), static_opt);
                 *ready_app_bg.write().await = Some(full_router);
 
@@ -128,17 +149,21 @@ pub async fn run_serve_command(
 
     let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
         let ready_app = ready_app.clone();
+        let static_boot = static_boot.clone();
         async move {
             if let Some(router) = ready_app.read().await.as_ref() {
                 use tower::ServiceExt;
                 return router.clone().oneshot(req).await.into_response();
             }
             let path = req.uri().path();
-            if path == "/v1/health" || path == "/api/v1/health" {
+            let elapsed_ms = t_start.elapsed().as_millis() as u64;
+            if path == "/health" || path == "/v1/health" || path == "/api/v1/health" {
                 return (
                     axum::http::StatusCode::OK,
                     axum::Json(serde_json::json!({
                         "status": "loading",
+                        "phase": "opening_database",
+                        "elapsed_ms": elapsed_ms,
                         "message": "Database is loading..."
                     })),
                 )
@@ -149,15 +174,24 @@ pub async fn run_serve_command(
                     axum::http::StatusCode::SERVICE_UNAVAILABLE,
                     axum::Json(serde_json::json!({
                         "status": "loading",
+                        "phase": "opening_database",
+                        "elapsed_ms": elapsed_ms,
                         "message": "Database is loading, please wait..."
                     })),
                 )
                     .into_response();
             }
-            axum::response::Html(
-                "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"3\"><title>mymessages — Loading</title></head><body style=\"font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;background:#0f172a;color:#e2e8f0\"><div><h2>mymessages</h2><p>Database is loading, please wait...</p></div></body></html>",
-            )
-            .into_response()
+            if let Some(dir) = static_boot.filter(|d| d.exists()) {
+                use tower::ServiceExt;
+                let index_file = dir.join("index.html");
+                let svc = tower_http::services::ServeDir::new(&dir)
+                    .fallback(tower_http::services::ServeFile::new(index_file));
+                svc.oneshot(req).await.into_response()
+            } else {
+                crate::api::static_assets::embedded_static_handler(req)
+                    .await
+                    .into_response()
+            }
         }
     });
 

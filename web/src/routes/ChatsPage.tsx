@@ -1,0 +1,75 @@
+import { MessageSquare } from 'lucide-react';
+import { useState } from 'react';
+import { ChatSidebar } from '../components/ChatSidebar';
+import { ChatThread } from '../components/chat/ChatThread';
+import { EmptyState } from '../components/ui/States';
+import { navigateSpa } from '../components/ui/SpaLink';
+import type { ChatSummary } from '../types';
+
+export interface ChatsPageProps {
+  chats: ChatSummary[];
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+  chatId?: string;
+  anchorTs?: number;
+  highlightMsgId?: string;
+  chatFilter: string;
+  onChatFilterChange: (v: string) => void;
+  account?: string;
+}
+
+export function ChatsPage({
+  chats,
+  isLoading,
+  isError,
+  onRetry,
+  chatId,
+  anchorTs,
+  highlightMsgId,
+  chatFilter,
+  onChatFilterChange,
+  account,
+}: ChatsPageProps) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const activeChat = chats.find((c) => c.id === chatId);
+  const backHref = account ? `/chats?account=${encodeURIComponent(account)}` : '/chats';
+
+  return (
+    <div data-testid="chats-page" className="flex-1 flex min-h-0 overflow-hidden">
+      <div className={`${chatId ? 'hidden md:flex' : 'flex w-full md:w-80'} min-h-0 shrink-0`}>
+        <ChatSidebar
+          chats={chats}
+          isLoading={isLoading}
+          isError={isError}
+          onRetry={onRetry}
+          activeChatId={chatId}
+          chatFilter={chatFilter}
+          onChatFilterChange={onChatFilterChange}
+          mobileOpen={mobileOpen}
+          onCloseMobile={() => setMobileOpen(false)}
+          forceVisible
+        />
+      </div>
+
+      <div className={`${chatId ? 'flex' : 'hidden md:flex'} flex-1 flex-col min-w-0 min-h-0 overflow-hidden`}>
+        {chatId ? (
+          <ChatThread
+            chatId={chatId}
+            activeChat={activeChat}
+            anchorTs={anchorTs}
+            highlightMsgId={highlightMsgId}
+            onBack={() => navigateSpa(backHref)}
+          />
+        ) : (
+          <EmptyState
+            testId="chats-empty-detail"
+            icon={<MessageSquare className="h-12 w-12" />}
+            title="Select a chat"
+            subtitle="Choose any conversation on the left to browse messages."
+          />
+        )}
+      </div>
+    </div>
+  );
+}

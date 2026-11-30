@@ -21,6 +21,24 @@ pub struct VaultStats {
 }
 
 pub fn get_vault_stats(conn: &Connection, db_path: &Path) -> Result<VaultStats> {
+    get_vault_stats_for_accounts(conn, db_path, None)
+}
+
+pub fn get_vault_stats_for_account(
+    conn: &Connection,
+    db_path: &Path,
+    account: Option<&str>,
+) -> Result<VaultStats> {
+    let single = account.map(|a| vec![a.to_string()]);
+    get_vault_stats_for_accounts(conn, db_path, single.as_deref())
+}
+
+pub fn get_vault_stats_for_accounts(
+    conn: &Connection,
+    db_path: &Path,
+    accounts: Option<&[String]>,
+) -> Result<VaultStats> {
+    let acct_json = crate::index::account_groups::account_ids_json(accounts);
     let raw_path = db_path.to_string_lossy();
     let fs_path_str = raw_path
         .strip_prefix("file://")
@@ -28,19 +46,26 @@ pub fn get_vault_stats(conn: &Connection, db_path: &Path) -> Result<VaultStats> 
         .unwrap_or(&raw_path);
     let fs_path_str = fs_path_str.split('?').next().unwrap_or(fs_path_str);
     let db_size_bytes = std::fs::metadata(fs_path_str).map(|m| m.len()).unwrap_or(0);
-    let total_messages: i64 =
-        conn.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0))?;
-    let total_chats: i64 =
-        conn.query_row("SELECT COUNT(DISTINCT conversation_id) FROM messages", [], |r| r.get(0))?;
+    let total_messages: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM messages WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))",
+        rusqlite::params![acct_json.as_deref()],
+        |r| r.get(0),
+    )?;
+    let total_chats: i64 = conn.query_row(
+        "SELECT COUNT(DISTINCT conversation_id) FROM messages WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))",
+        rusqlite::params![acct_json.as_deref()],
+        |r| r.get(0),
+    )?;
 
     let mut stmt = conn.prepare(
         "SELECT source_id, COUNT(*) as msg_cnt, COUNT(DISTINCT conversation_id) as chat_cnt
          FROM messages
+         WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))
          GROUP BY source_id
          ORDER BY msg_cnt DESC",
     )?;
     let sources = stmt
-        .query_map([], |row| {
+        .query_map(rusqlite::params![acct_json.as_deref()], |row| {
             Ok(SourceStats {
                 source: row.get(0)?,
                 message_count: row.get(1)?,

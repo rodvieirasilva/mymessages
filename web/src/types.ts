@@ -1,9 +1,21 @@
 export interface AccountSummary {
   id: string;
   name: string;
+  alias?: string | null;
+  display_name?: string;
   sources: string[];
   message_count: number;
   chat_count: number;
+}
+
+export interface AccountTreeNode {
+  id: string;
+  node_type: 'group' | 'account' | string;
+  label: string;
+  account_id?: string | null;
+  message_count: number;
+  chat_count: number;
+  children: AccountTreeNode[];
 }
 
 export interface AttachmentInfo {
@@ -20,6 +32,7 @@ export interface SearchResult {
   account: string;
   conversation_id: string;
   conversation_name: string | null;
+  sender_id?: string | null;
   sender_name: string | null;
   timestamp: number;
   body: string | null;
@@ -47,7 +60,73 @@ export interface SearchFilters {
   source?: string;
   account?: string;
   chat_id?: string;
+  sender_id?: string;
   has_media?: boolean;
   media_type?: string;
   is_from_me?: boolean;
+}
+
+export interface HealthStatus {
+  status: 'ok' | 'loading' | string;
+  phase?: string;
+  elapsed_ms?: number;
+  message?: string;
+  version?: string;
+  build_time?: string;
+  commit?: string;
+}
+
+export interface ChatFacetBucket {
+  id: string;
+  name: string | null;
+  count: number;
+}
+
+export interface SenderFacetBucket {
+  id: string;
+  name: string | null;
+  remote_id: string;
+  count: number;
+}
+
+export interface ValueFacetBucket {
+  value: string;
+  count: number;
+}
+
+export interface SearchFacets {
+  total_matches: number;
+  chats: ChatFacetBucket[];
+  senders: SenderFacetBucket[];
+  sources: ValueFacetBucket[];
+  media_types: ValueFacetBucket[];
+  directions: { sent: number; received: number };
+}
+
+export interface PersonSummary {
+  id: string;
+  display_name: string | null;
+  remote_id: string;
+  total_messages: number;
+  chat_count: number;
+}
+
+export interface PersonProfile extends PersonSummary {
+  first_seen: number | null;
+  last_seen: number | null;
+  sources: string[];
+}
+
+export interface PersonChatStat {
+  chat_id: string;
+  chat_name: string | null;
+  source: string;
+  message_count: number;
+  last_message_at: number;
+}
+
+export interface GlobalSearchResponse {
+  messages: SearchResult[];
+  chats: ChatSummary[];
+  people: PersonSummary[];
 }
