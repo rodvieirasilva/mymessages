@@ -45,6 +45,11 @@ description = "Run end-to-end integration tests"
 depends = ["web:build"]
 run = "cargo test --test e2e_*"
 
+[tasks."e2e:web"]
+description = "Run multi-viewport headless browser E2E verification"
+depends = ["web:build"]
+run = "node scripts/e2e_browser.mjs"
+
 [tasks."web:dev"]
 description = "Start Vite development server"
 run = "npm --prefix web run dev"

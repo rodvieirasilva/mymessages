@@ -9,7 +9,10 @@ pub fn search_messages(conn: &Connection, q: &SearchQuery) -> Result<Vec<SearchR
     search_compiled(conn, &compiled)
 }
 
-pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<SearchResult>> {
+/// Build shared `(from_joins, where_sql, params, has_text)` for search and facet queries.
+pub fn build_search_from_and_where(
+    q: &CompiledQuery,
+) -> (&'static str, String, Vec<Box<dyn rusqlite::ToSql>>, bool) {
     let match_expr = if q.text_terms.is_empty() {
         String::new()
     } else {
@@ -28,25 +31,15 @@ pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<Searc
     };
     let has_text = !match_expr.is_empty();
 
-    let order_clause = if q.sort_asc { "ORDER BY m.timestamp ASC" } else { "ORDER BY m.timestamp DESC" };
-
-    let mut sql = if has_text {
-        "SELECT 
-            m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
-            m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me,
-            snippet(messages_fts, 3, '<b>', '</b>', '...', 15) as snippet
-        FROM messages_fts f
+    let from_joins = if has_text {
+        "FROM messages_fts f
         JOIN messages m ON m.id = f.message_id
         JOIN conversations c ON c.id = m.conversation_id
-        JOIN contacts ct ON ct.id = m.sender_id".to_string()
+        JOIN contacts ct ON ct.id = m.sender_id"
     } else {
-        "SELECT 
-            m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
-            m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me,
-            NULL as snippet
-        FROM messages m
+        "FROM messages m
         JOIN conversations c ON c.id = m.conversation_id
-        JOIN contacts ct ON ct.id = m.sender_id".to_string()
+        JOIN contacts ct ON ct.id = m.sender_id"
     };
 
     let mut conditions: Vec<String> = Vec::new();
@@ -71,6 +64,10 @@ pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<Searc
     if let Some(ref chat) = q.chat_id {
         let p = push_param(Box::new(chat.clone()));
         conditions.push(format!("(m.conversation_id = ?{} OR c.remote_id = ?{})", p, p));
+    }
+    if let Some(ref sid) = q.sender_id {
+        let p = push_param(Box::new(sid.clone()));
+        conditions.push(format!("m.sender_id = ?{}", p));
     }
     if let Some(has_media) = q.has_media {
         let p = push_param(Box::new(has_media));
@@ -99,7 +96,11 @@ pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<Searc
         let p = push_param(Box::new(to_ts));
         conditions.push(format!("m.timestamp <= ?{}", p));
     }
-    if let Some(ref acct) = q.account {
+    if let Some(ref acct_ids) = q.account_ids {
+        let json = serde_json::to_string(acct_ids).unwrap_or_else(|_| "[]".into());
+        let p = push_param(Box::new(json));
+        conditions.push(format!("m.account_id IN (SELECT value FROM json_each(?{}))", p));
+    } else if let Some(ref acct) = q.account {
         let p = push_param(Box::new(acct.clone()));
         if acct.contains('%') || acct.contains('_') {
             conditions.push(format!("m.account_id LIKE ?{}", p));
@@ -116,14 +117,35 @@ pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<Searc
         ));
     }
 
-    if !conditions.is_empty() {
-        sql.push_str(" WHERE ");
-        sql.push_str(&conditions.join(" AND "));
-    }
+    let where_sql = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", conditions.join(" AND "))
+    };
+    (from_joins, where_sql, params, has_text)
+}
 
-    let p_limit = push_param(Box::new(q.limit as i64));
-    let p_offset = push_param(Box::new(q.offset as i64));
-    sql.push_str(&format!(" {} LIMIT ?{} OFFSET ?{}", order_clause, p_limit, p_offset));
+pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<SearchResult>> {
+    let (from_joins, where_sql, mut params, has_text) = build_search_from_and_where(q);
+    let order_clause = if q.sort_asc { "ORDER BY m.timestamp ASC" } else { "ORDER BY m.timestamp DESC" };
+    let snippet_col = if has_text {
+        "snippet(messages_fts, 3, '<b>', '</b>', '...', 15) as snippet"
+    } else {
+        "NULL as snippet"
+    };
+
+    let p_limit = params.len() + 1;
+    params.push(Box::new(q.limit as i64));
+    let p_offset = params.len() + 1;
+    params.push(Box::new(q.offset as i64));
+
+    let sql = format!(
+        "SELECT
+            m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
+            m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me,
+            {snippet_col}, m.sender_id
+        {from_joins}{where_sql} {order_clause} LIMIT ?{p_limit} OFFSET ?{p_offset}"
+    );
 
     let param_refs: Vec<&dyn rusqlite::ToSql> = params.iter().map(|b| &**b).collect();
 
@@ -135,6 +157,7 @@ pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<Searc
             account: row.get(2)?,
             conversation_id: row.get(3)?,
             conversation_name: row.get(4)?,
+            sender_id: row.get(12)?,
             sender_name: row.get(5)?,
             timestamp: row.get(6)?,
             body: row.get(7)?,

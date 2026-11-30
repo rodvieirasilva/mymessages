@@ -11,6 +11,12 @@ readonly = false                 # true = disable all pollers, webhooks & backgr
 # [external_media_path_mappings]
 # "/home/user/NAS/phone" = "/data/phone"
 
+# Human-friendly account aliases (optional)
+# Displayed in the UI top-right account switcher & Dashboard instead of raw account IDs/numbers:
+# [accounts.aliases]
+# "5511999999999" = "Alex"
+# "5511888888888" = "Carolina"
+
 # Search & Optional Vector Embeddings
 [search]
 fts5_enabled = true
@@ -74,3 +80,19 @@ backup_root = ""
 # credentials_file = "~/.credentials"
 accounts = []                    # empty = scan all accounts under backup_root
 index_media_without_db = false   # true = also index unlinked files in received/ & sent/
+
+# Optional account aliases & hierarchical groups for the Web UI TreeView switcher
+# [accounts.aliases]
+# alex_phone = "Alex (Primary)"
+# carolina_phone = "Carolina (Primary)"
+#
+# [[accounts.groups]]
+# id = "alex"
+# name = "Alex"
+# members = ["alex_phone", "shared_tablet", "alex_backup"]
+#
+# [[accounts.groups]]
+# id = "carolina"
+# name = "Carolina"
+# members = ["carolina_phone", "carolina_backup", "shared_tablet"]
+

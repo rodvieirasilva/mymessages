@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Sparkles, ArrowLeft } from 'lucide-react';
 import { fetchEmbeddingsProjection, type EmbeddingPoint } from '../api';
+import { SpaLink } from '../components/ui/SpaLink';
 import { formatDate } from '../lib/format';
 
 const SOURCE_COLORS: Record<string, string> = {
@@ -43,9 +44,9 @@ export function EmbeddingsPage() {
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <header className="border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
         <div className="mx-auto flex max-w-6xl items-center justify-between">
-          <a href="/dashboard" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white">
+          <SpaLink href="/dashboard" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white">
             <ArrowLeft className="h-4 w-4" /> Dashboard
-          </a>
+          </SpaLink>
           <span className="text-xs text-slate-400">2D PCA Embedding Explorer</span>
         </div>
       </header>

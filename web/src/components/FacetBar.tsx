@@ -59,7 +59,7 @@ function FacetRow({
 export function FacetBar({ filters, accounts, onChange }: FacetBarProps) {
   const accountOptions: PillOption[] = [
     { label: 'All', value: undefined },
-    ...accounts.map((a) => ({ label: a.name, value: a.id })),
+    ...accounts.map((a) => ({ label: a.display_name || a.alias || a.name, value: a.id })),
   ];
 
   const sourceOptions: PillOption[] = [

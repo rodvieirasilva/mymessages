@@ -39,7 +39,7 @@ pub async fn search_unified_handler(
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
     })?;
 
-    let compiled = if method.as_str() == "QUERY" || method == Method::POST {
+    let mut compiled = if method.as_str() == "QUERY" || method == Method::POST {
         if !body_bytes.is_empty() {
             let req: SearchRequest = serde_json::from_slice(&body_bytes).map_err(|e| {
                 (StatusCode::BAD_REQUEST, format!("Invalid JSON query body: {}", e))
@@ -53,6 +53,13 @@ pub async fn search_unified_handler(
     } else {
         return Err((StatusCode::METHOD_NOT_ALLOWED, "Method not allowed. Use GET, POST, or QUERY.".into()));
     };
+
+    crate::index::apply_account_scope_to_query(
+        db.conn(),
+        &state.config.accounts.groups,
+        &mut compiled,
+    )
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
 
     let results = execute_hybrid_search(
         db.conn(),

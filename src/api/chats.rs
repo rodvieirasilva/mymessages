@@ -5,7 +5,7 @@ use axum::Json;
 use serde::Deserialize;
 
 use crate::api::state::AppState;
-use crate::index::{get_chat_messages_window, list_chats, ChatSummary, SearchResult};
+use crate::index::{get_chat_messages_window, ChatSummary, SearchResult};
 
 #[derive(Debug, Deserialize)]
 pub struct ChatMessagesQuery {
@@ -47,10 +47,18 @@ pub async fn list_chats_handler(
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
     })?;
 
-    let chats = list_chats(
+    let scope_ids = crate::index::resolve_account_scope(
+        db.conn(),
+        &state.config.accounts.groups,
+        params.account.as_deref(),
+    )
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to resolve account scope: {}", e)))?;
+
+    let chats = crate::index::list_chats_for_accounts(
         db.conn(),
         params.source.as_deref(),
-        params.account.as_deref(),
+        None,
+        scope_ids.as_deref(),
         params.query.as_deref(),
         params.has_media,
         params.media_type.as_deref(),

@@ -47,9 +47,36 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const pathname = url.pathname;
 
+  if (pathname === '/v1/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ status: 'ok', version: '0.4.3', build_time: '2026-11-29', commit: 'abc1234' }));
+  }
+
+  if (pathname === '/v1/ingestion/status') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ active: false, phase: 'idle', scanned_total: 0, processed: 0, newly_indexed: 0, last_completed_at: null }));
+  }
+
   if (pathname === '/v1/accounts') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(SAMPLE_ACCOUNTS));
+  }
+
+  if (pathname === '/v1/accounts/tree') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(
+      JSON.stringify(
+        SAMPLE_ACCOUNTS.map((a) => ({
+          id: a.id,
+          node_type: 'account',
+          label: a.name,
+          account_id: a.id,
+          message_count: a.message_count,
+          chat_count: a.chat_count,
+          children: [],
+        })),
+      ),
+    );
   }
 
   if (pathname === '/v1/chats') {

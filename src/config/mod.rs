@@ -225,11 +225,31 @@ impl Default for SearchConfig {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccountGroupConfig {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    #[serde(default)]
+    pub members: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccountsConfig {
+    #[serde(default)]
+    pub aliases: BTreeMap<String, String>,
+    #[serde(default)]
+    pub groups: Vec<AccountGroupConfig>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppConfig {
     pub server: ServerConfig,
     pub storages: Vec<StorageEntry>,
     pub adapters: AdaptersConfig,
+    #[serde(default)]
+    pub accounts: AccountsConfig,
     #[serde(default)]
     pub ingestion: IngestionConfig,
     #[serde(default)]
@@ -251,6 +271,7 @@ impl Default for AppConfig {
                 StorageEntry::new_sqlite("sqlite", "./data/messages.sqlite3"),
             ],
             adapters: AdaptersConfig::default(),
+            accounts: AccountsConfig::default(),
             ingestion: IngestionConfig::default(),
             search: SearchConfig::default(),
             external_media_roots: Vec::new(),

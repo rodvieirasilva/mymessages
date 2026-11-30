@@ -37,6 +37,28 @@ pub fn list_chats(
     media_type: Option<&str>,
     is_from_me: Option<bool>,
 ) -> Result<Vec<ChatSummary>> {
+    list_chats_for_accounts(
+        conn,
+        source_filter,
+        account_filter,
+        None,
+        query_filter,
+        has_media,
+        media_type,
+        is_from_me,
+    )
+}
+
+pub fn list_chats_for_accounts(
+    conn: &Connection,
+    source_filter: Option<&str>,
+    account_filter: Option<&str>,
+    account_ids: Option<&[String]>,
+    query_filter: Option<&str>,
+    has_media: Option<bool>,
+    media_type: Option<&str>,
+    is_from_me: Option<bool>,
+) -> Result<Vec<ChatSummary>> {
     let clean_query = query_filter.unwrap_or("").trim();
     let (effective_source, effective_account, query_term) = if clean_query.is_empty() {
         (
@@ -71,6 +93,7 @@ pub fn list_chats(
         LEFT JOIN messages m ON m.conversation_id = c.id
         WHERE (?1 IS NULL OR c.source_id LIKE ?1)
           AND (?2 IS NULL OR c.account_id LIKE ?2)
+          AND (?7 IS NULL OR c.account_id IN (SELECT value FROM json_each(?7)))
           AND (?3 IS NULL OR (
               c.name LIKE ?3
               OR c.remote_id LIKE ?3
@@ -88,6 +111,7 @@ pub fn list_chats(
 
     let src_pat = effective_source.as_deref().map(to_like_pattern);
     let acct_pat = effective_account.as_deref().map(to_like_pattern);
+    let acct_ids_json = crate::index::account_groups::account_ids_json(account_ids);
     let term_pat = query_term.as_deref().map(to_like_pattern);
     let media_pat = media_type.map(to_like_pattern);
 
@@ -100,6 +124,7 @@ pub fn list_chats(
             has_media,
             media_pat.as_deref(),
             is_from_me,
+            acct_ids_json.as_deref(),
         ],
         |row| {
             Ok(ChatSummary {
@@ -195,7 +220,7 @@ fn query_chat_messages_raw(
     let sql = format!(
         "SELECT 
             m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
-            m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me
+            m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me, m.sender_id
         FROM messages m
         JOIN conversations c ON c.id = m.conversation_id
         JOIN contacts ct ON ct.id = m.sender_id
@@ -212,6 +237,7 @@ fn query_chat_messages_raw(
             conversation_id: row.get(3)?,
             conversation_name: row.get(4)?,
             sender_name: row.get(5)?,
+            sender_id: row.get(11)?,
             timestamp: row.get(6)?,
             body: row.get(7)?,
             eml_path: row.get(8)?,

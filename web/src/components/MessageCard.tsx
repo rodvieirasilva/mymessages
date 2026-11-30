@@ -2,12 +2,14 @@ import { Paperclip } from 'lucide-react';
 import { getAttachmentUrl } from '../api';
 import { formatDate } from '../lib/format';
 import type { SearchResult } from '../types';
+import { SpaLink } from './ui/SpaLink';
 
 export interface MessageCardProps {
   msg: SearchResult;
+  hideViewInChat?: boolean;
 }
 
-export function MessageCard({ msg }: MessageCardProps) {
+export function MessageCard({ msg, hideViewInChat = false }: MessageCardProps) {
   const senderLabel = msg.is_from_me
     ? 'Me'
     : msg.sender_name || msg.conversation_name || 'Unknown';
@@ -25,7 +27,17 @@ export function MessageCard({ msg }: MessageCardProps) {
     >
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1 text-[11px] text-slate-500 dark:text-slate-400">
         <div className="flex items-center gap-1.5 font-semibold text-blue-600 dark:text-blue-400">
-          <span>{senderLabel}</span>
+          {!msg.is_from_me && msg.sender_id ? (
+            <SpaLink
+              href={`/people/${encodeURIComponent(msg.sender_id)}`}
+              data-testid="message-sender-link"
+              className="hover:underline"
+            >
+              {senderLabel}
+            </SpaLink>
+          ) : (
+            <span>{senderLabel}</span>
+          )}
           {badge && (
             <span
               data-testid="source-badge"
@@ -63,19 +75,10 @@ export function MessageCard({ msg }: MessageCardProps) {
               );
             }
             if (att.media_type === 'audio') {
-              return (
-                <audio key={att.id} controls src={url} className="max-w-full h-9" />
-              );
+              return <audio key={att.id} controls src={url} className="max-w-full h-9" />;
             }
             if (att.media_type === 'video') {
-              return (
-                <video
-                  key={att.id}
-                  controls
-                  src={url}
-                  className="max-h-72 max-w-full rounded-lg"
-                />
-              );
+              return <video key={att.id} controls src={url} className="max-h-72 max-w-full rounded-lg" />;
             }
             return (
               <a
@@ -92,14 +95,24 @@ export function MessageCard({ msg }: MessageCardProps) {
           })}
         </div>
       )}
-      {msg.conversation_id && (
-        <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex justify-end">
-          <a
+
+      {!hideViewInChat && msg.conversation_id && (
+        <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+          {msg.conversation_name && (
+            <SpaLink
+              href={`/chats/${encodeURIComponent(msg.conversation_id)}`}
+              className="text-[11px] text-slate-500 dark:text-slate-400 hover:underline truncate"
+            >
+              {msg.conversation_name}
+            </SpaLink>
+          )}
+          <SpaLink
             href={`/chats/${encodeURIComponent(msg.conversation_id)}?ts=${msg.timestamp}&msg=${encodeURIComponent(msg.id)}`}
-            className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300"
+            data-testid="view-in-chat-link"
+            className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 whitespace-nowrap"
           >
             View in chat →
-          </a>
+          </SpaLink>
         </div>
       )}
     </div>
