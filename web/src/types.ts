@@ -55,6 +55,8 @@ export interface ChatSummary {
   last_timestamp: number | null;
 }
 
+export type SearchMode = 'keyword' | 'hybrid' | 'semantic';
+
 export interface SearchFilters {
   query: string;
   source?: string;
@@ -64,6 +66,7 @@ export interface SearchFilters {
   has_media?: boolean;
   media_type?: string;
   is_from_me?: boolean;
+  mode?: SearchMode;
 }
 
 export interface HealthStatus {

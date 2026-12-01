@@ -16,6 +16,7 @@ function buildSearchParams(filters: SearchFilters, limit = 100): URLSearchParams
   if (filters.media_type) params.set('media_type', filters.media_type);
   if (filters.has_media !== undefined) params.set('has_media', String(filters.has_media));
   if (filters.is_from_me !== undefined) params.set('is_from_me', String(filters.is_from_me));
+  if (filters.mode && filters.mode !== 'keyword') params.set('mode', filters.mode);
   return params;
 }
 
