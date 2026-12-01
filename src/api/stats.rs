@@ -127,16 +127,25 @@ pub async fn stats_handler(
         activity_limit
     );
     if let Some((body, _)) = state.cache_get(&cache_key) {
-        return ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response();
+        return (
+            [
+                (axum::http::header::CONTENT_TYPE, "application/json"),
+                (axum::http::header::HeaderName::from_static("server-timing"), "cache;dur=0"),
+            ],
+            body,
+        )
+            .into_response();
     }
 
+    let t_total = std::time::Instant::now();
     let guard = match state.reader_db().lock() {
         Ok(g) => g,
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "DB lock failed").into_response(),
     };
+    let conn = guard.conn();
 
     let scope_ids = crate::index::resolve_account_scope(
-        guard.conn(),
+        conn,
         &state.config.accounts.groups,
         query.account.as_deref(),
     )
@@ -150,246 +159,300 @@ pub async fn stats_handler(
         .map(|g| g.clone())
         .unwrap_or_default();
 
-    match crate::index::get_vault_stats_for_accounts(guard.conn(), &state.db_path, scope_ids.as_deref()) {
-        Ok(stats) => {
-            let embedded_messages: i64 = guard
-                .conn()
-                .query_row(
-                    "SELECT COUNT(*) FROM message_embeddings e
-                     JOIN messages m ON m.id = e.message_id
-                     WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))",
-                    rusqlite::params![acct],
-                    |r| r.get(0),
-                )
-                .unwrap_or(0);
-            let (
-                sent_messages,
-                received_messages,
-                messages_with_media,
-                oldest_timestamp,
-                newest_timestamp,
-            ): (i64, i64, i64, Option<i64>, Option<i64>) = guard
-                .conn()
-                .query_row(
-                    "SELECT COALESCE(SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), 0),
-                            COALESCE(SUM(CASE WHEN is_from_me = 0 THEN 1 ELSE 0 END), 0),
-                            COALESCE(SUM(CASE WHEN has_attachments = 1 THEN 1 ELSE 0 END), 0),
-                            MIN(timestamp),
-                            MAX(timestamp)
-                     FROM messages
-                     WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))",
-                    rusqlite::params![acct],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-                )
-                .unwrap_or((0, 0, 0, None, None));
-            let mut accounts = Vec::new();
-            if let Ok(mut stmt) = guard.conn().prepare(
-                "SELECT m.account_id, aa.alias, m.source_id,
-                        COUNT(DISTINCT m.conversation_id) as chats,
-                        COALESCE(SUM(CASE WHEN m.is_from_me = 1 THEN 1 ELSE 0 END), 0) as sent,
-                        COALESCE(SUM(CASE WHEN m.is_from_me = 0 THEN 1 ELSE 0 END), 0) as received,
-                        COUNT(*) as total
-                 FROM messages m
-                 LEFT JOIN account_aliases aa ON aa.account_id = m.account_id
-                 WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
-                 GROUP BY m.account_id, m.source_id
-                 ORDER BY total DESC",
-            ) {
-                if let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
-                    let account_id: String = r.get(0)?;
-                    let db_alias: Option<String> = r.get(1)?;
-                    let cfg_alias = state
-                        .config
-                        .accounts
-                        .aliases
-                        .get(&account_id)
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty());
-                    Ok(AccountStats {
-                        account: account_id,
-                        account_alias: cfg_alias.or_else(|| db_alias.filter(|s| !s.trim().is_empty())),
-                        source: r.get(2)?,
-                        chat_count: r.get(3)?,
-                        sent_count: r.get(4)?,
-                        received_count: r.get(5)?,
-                        total_count: r.get(6)?,
-                    })
-                }) {
-                    for row in rows.flatten() {
-                        accounts.push(row);
-                    }
+    // 1. Single-pass per-(account, source) scan -> derives accounts, sources, totals, sent/received, media msgs, min/max ts
+    let t_acct = std::time::Instant::now();
+    let mut accounts = Vec::new();
+    let mut src_map: std::collections::BTreeMap<String, (i64, i64)> = std::collections::BTreeMap::new();
+    let mut total_messages: i64 = 0;
+    let mut total_chats: i64 = 0;
+    let mut sent_messages: i64 = 0;
+    let mut received_messages: i64 = 0;
+    let mut messages_with_media: i64 = 0;
+    let mut oldest_timestamp: Option<i64> = None;
+    let mut newest_timestamp: Option<i64> = None;
+
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT m.account_id, aa.alias, m.source_id,
+                COUNT(DISTINCT m.conversation_id) as chats,
+                COALESCE(SUM(CASE WHEN m.is_from_me = 1 THEN 1 ELSE 0 END), 0) as sent,
+                COALESCE(SUM(CASE WHEN m.is_from_me = 0 THEN 1 ELSE 0 END), 0) as received,
+                COALESCE(SUM(CASE WHEN m.has_attachments = 1 THEN 1 ELSE 0 END), 0) as with_media,
+                MIN(m.timestamp),
+                MAX(m.timestamp),
+                COUNT(*) as total
+         FROM messages m
+         LEFT JOIN account_aliases aa ON aa.account_id = m.account_id
+         WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
+         GROUP BY m.account_id, m.source_id
+         ORDER BY total DESC",
+    ) {
+        if let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, i64>(6)?,
+                r.get::<_, Option<i64>>(7)?,
+                r.get::<_, Option<i64>>(8)?,
+                r.get::<_, i64>(9)?,
+            ))
+        }) {
+            for (account_id, db_alias, source, chat_count, sent, received, with_media, min_ts, max_ts, total) in
+                rows.flatten()
+            {
+                total_messages += total;
+                total_chats += chat_count;
+                sent_messages += sent;
+                received_messages += received;
+                messages_with_media += with_media;
+                if let Some(ts) = min_ts {
+                    oldest_timestamp = Some(oldest_timestamp.map_or(ts, |cur| cur.min(ts)));
                 }
-            }
-            let (group_chats, direct_chats): (i64, i64) = guard
-                .conn()
-                .query_row(
-                    "SELECT COALESCE(SUM(CASE WHEN is_group = 1 THEN 1 ELSE 0 END), 0),
-                            COALESCE(SUM(CASE WHEN is_group = 0 THEN 1 ELSE 0 END), 0)
-                     FROM conversations
-                     WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))",
-                    rusqlite::params![acct],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .unwrap_or((0, 0));
-            let mut media_types = Vec::new();
-            if let Ok(mut stmt) = guard.conn().prepare(
-                "SELECT COALESCE(NULLIF(a.media_type, ''), 'unknown') as mt, COUNT(*) as cnt
-                 FROM attachments a
-                 JOIN messages m ON m.id = a.message_id
-                 WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
-                 GROUP BY mt
-                 ORDER BY cnt DESC",
-            ) {
-                if let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
-                    Ok(MediaTypeStat {
-                        media_type: r.get(0)?,
-                        count: r.get(1)?,
-                    })
-                }) {
-                    for row in rows.flatten() {
-                        media_types.push(row);
-                    }
+                if let Some(ts) = max_ts {
+                    newest_timestamp = Some(newest_timestamp.map_or(ts, |cur| cur.max(ts)));
                 }
+                let entry = src_map.entry(source.clone()).or_insert((0, 0));
+                entry.0 += total;
+                entry.1 += chat_count;
+                let cfg_alias = state
+                    .config
+                    .accounts
+                    .aliases
+                    .get(&account_id)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                accounts.push(AccountStats {
+                    account: account_id,
+                    account_alias: cfg_alias.or_else(|| db_alias.filter(|s| !s.trim().is_empty())),
+                    source,
+                    chat_count,
+                    sent_count: sent,
+                    received_count: received,
+                    total_count: total,
+                });
             }
-            let mut recent_chats = Vec::new();
-            if let Ok(mut stmt) = guard.conn().prepare(
-                "SELECT c.id, c.name, c.source_id, MAX(m.timestamp) as last_ts, COUNT(m.id) as cnt
-                 FROM messages m
-                 JOIN conversations c ON c.id = m.conversation_id
-                 WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
-                 GROUP BY m.conversation_id
-                 ORDER BY last_ts DESC
-                 LIMIT 5",
-            ) {
-                if let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
-                    Ok(RecentChatStat {
-                        id: r.get(0)?,
-                        name: r.get(1)?,
-                        source: r.get(2)?,
-                        last_message_at: r.get(3)?,
-                        message_count: r.get(4)?,
-                    })
-                }) {
-                    for row in rows.flatten() {
-                        recent_chats.push(row);
-                    }
-                }
-            }
-            let total_attachments: i64 = guard
-                .conn()
-                .query_row(
-                    "SELECT COUNT(*) FROM attachments a
-                     JOIN messages m ON m.id = a.message_id
-                     WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))",
-                    rusqlite::params![acct],
-                    |r| r.get(0),
-                )
-                .unwrap_or(0);
-            let mut top_chats = Vec::new();
-            if let Ok(mut stmt) = guard.conn().prepare(
-                "SELECT c.id, c.name, c.source_id, COUNT(m.id) as cnt
-                 FROM messages m
-                 JOIN conversations c ON c.id = m.conversation_id
-                 WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
-                 GROUP BY m.conversation_id
-                 ORDER BY cnt DESC
-                 LIMIT 5",
-            ) {
-                if let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
-                    Ok(TopChatStat {
-                        id: r.get(0)?,
-                        name: r.get(1)?,
-                        source: r.get(2)?,
-                        message_count: r.get(3)?,
-                    })
-                }) {
-                    top_chats = rows.flatten().collect();
-                }
-            }
-            let db_size_bytes = if stats.db_size_bytes > 0 {
-                stats.db_size_bytes
-            } else {
-                let page_count: i64 = guard
-                    .conn()
-                    .query_row("PRAGMA page_count", [], |r| r.get(0))
-                    .unwrap_or(0);
-                let page_size: i64 = guard
-                    .conn()
-                    .query_row("PRAGMA page_size", [], |r| r.get(0))
-                    .unwrap_or(0);
-                (page_count.max(0) as u64) * (page_size.max(0) as u64)
-            };
-            let monthly_activity = if include_activity {
-                let mut pts: Vec<MonthlyActivityPoint> = guard
-                    .conn()
-                    .prepare(
-                        "SELECT strftime('%Y-%m', timestamp, 'unixepoch') as month,
-                                COALESCE(SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), 0) as sent,
-                                COALESCE(SUM(CASE WHEN is_from_me = 0 THEN 1 ELSE 0 END), 0) as received,
-                                COUNT(*) as total
-                         FROM messages
-                         WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))
-                         GROUP BY month
-                         ORDER BY month DESC
-                         LIMIT ?2",
-                    )
-                    .and_then(|mut s| {
-                        let rows = s.query_map(rusqlite::params![acct, activity_limit], |r| {
-                            Ok(MonthlyActivityPoint {
-                                month: r.get(0)?,
-                                sent: r.get(1)?,
-                                received: r.get(2)?,
-                                total: r.get(3)?,
-                            })
-                        })?;
-                        Ok(rows.flatten().collect())
-                    })
-                    .unwrap_or_default();
-                pts.reverse();
-                Some(pts)
-            } else {
-                None
-            };
-            let vec_cfg = &state.config.search.vector;
-            let resp_payload = StatsResponse {
-                version: env!("CARGO_PKG_VERSION"),
-                build_time: option_env!("MYMESSAGES_BUILD_TIME").unwrap_or("unknown"),
-                commit: option_env!("MYMESSAGES_GIT_SHA").unwrap_or("unknown"),
-                db_path: stats.db_path,
-                db_size_bytes,
-                total_messages: stats.total_messages,
-                sent_messages,
-                received_messages,
-                messages_with_media,
-                total_chats: stats.total_chats,
-                group_chats,
-                direct_chats,
-                total_attachments,
-                oldest_timestamp,
-                newest_timestamp,
-                top_chats,
-                recent_chats,
-                media_types,
-                accounts,
-                sources: stats.sources,
-                ingestion,
-                embeddings: EmbeddingStats {
-                    enabled: vec_cfg.enabled,
-                    provider: vec_cfg.provider.clone(),
-                    model: vec_cfg.model.clone(),
-                    dimensions: vec_cfg.dimensions,
-                    embedded_messages,
-                },
-                monthly_activity,
-            };
-            if let Ok(body) = serde_json::to_string(&resp_payload) {
-                state.cache_put(cache_key, body.clone(), None);
-                return ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response();
-            }
-            Json(resp_payload).into_response()
         }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
+    let mut sources: Vec<SourceStats> = src_map
+        .into_iter()
+        .map(|(source, (message_count, chat_count))| SourceStats {
+            source,
+            message_count,
+            chat_count,
+        })
+        .collect();
+    sources.sort_by(|a, b| b.message_count.cmp(&a.message_count));
+    let acct_ms = t_acct.elapsed().as_millis();
+
+    // 2. Group vs Direct chat counts (conversations table is tiny)
+    let t_conv = std::time::Instant::now();
+    let (group_chats, direct_chats): (i64, i64) = conn
+        .query_row(
+            "SELECT COALESCE(SUM(CASE WHEN is_group = 1 THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN is_group = 0 THEN 1 ELSE 0 END), 0)
+             FROM conversations
+             WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))",
+            rusqlite::params![acct],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap_or((0, 0));
+    let conv_ms = t_conv.elapsed().as_millis();
+
+    // 3. Single-pass chat rankings -> derives BOTH recent_chats (top 5 by last_ts) and top_chats (top 5 by cnt)
+    let t_chats = std::time::Instant::now();
+    let mut chat_rows: Vec<(String, Option<String>, String, i64, i64)> = conn
+        .prepare(
+            "SELECT c.id, c.name, c.source_id, MAX(m.timestamp) as last_ts, COUNT(m.id) as cnt
+             FROM messages m
+             JOIN conversations c ON c.id = m.conversation_id
+             WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
+             GROUP BY m.conversation_id",
+        )
+        .and_then(|mut stmt| {
+            let rows = stmt.query_map(rusqlite::params![acct], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?;
+            Ok(rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    chat_rows.sort_by(|a, b| b.3.cmp(&a.3));
+    let recent_chats: Vec<RecentChatStat> = chat_rows
+        .iter()
+        .take(5)
+        .map(|(id, name, source, last_message_at, message_count)| RecentChatStat {
+            id: id.clone(),
+            name: name.clone(),
+            source: source.clone(),
+            last_message_at: *last_message_at,
+            message_count: *message_count,
+        })
+        .collect();
+    chat_rows.sort_by(|a, b| b.4.cmp(&a.4));
+    let top_chats: Vec<TopChatStat> = chat_rows
+        .into_iter()
+        .take(5)
+        .map(|(id, name, source, _, message_count)| TopChatStat {
+            id,
+            name,
+            source,
+            message_count,
+        })
+        .collect();
+    let chats_ms = t_chats.elapsed().as_millis();
+
+    // 4. Attachments media_types (skip JOIN messages when unscoped; sum for total_attachments)
+    let t_att = std::time::Instant::now();
+    let media_types: Vec<MediaTypeStat> = if acct.is_none() {
+        conn.prepare(
+            "SELECT COALESCE(NULLIF(media_type, ''), 'unknown') as mt, COUNT(*) as cnt
+             FROM attachments GROUP BY mt ORDER BY cnt DESC",
+        )
+        .and_then(|mut s| {
+            let rows = s.query_map([], |r| {
+                Ok(MediaTypeStat { media_type: r.get(0)?, count: r.get(1)? })
+            })?;
+            Ok(rows.flatten().collect())
+        })
+        .unwrap_or_default()
+    } else {
+        conn.prepare(
+            "SELECT COALESCE(NULLIF(a.media_type, ''), 'unknown') as mt, COUNT(*) as cnt
+             FROM attachments a JOIN messages m ON m.id = a.message_id
+             WHERE m.account_id IN (SELECT value FROM json_each(?1))
+             GROUP BY mt ORDER BY cnt DESC",
+        )
+        .and_then(|mut s| {
+            let rows = s.query_map(rusqlite::params![acct], |r| {
+                Ok(MediaTypeStat { media_type: r.get(0)?, count: r.get(1)? })
+            })?;
+            Ok(rows.flatten().collect())
+        })
+        .unwrap_or_default()
+    };
+    let total_attachments: i64 = media_types.iter().map(|m| m.count).sum();
+    let att_ms = t_att.elapsed().as_millis();
+
+    // 5. Embedded messages count (skip JOIN messages when unscoped)
+    let t_emb = std::time::Instant::now();
+    let embedded_messages: i64 = if acct.is_none() {
+        conn.query_row("SELECT COUNT(*) FROM message_embeddings", [], |r| r.get(0))
+            .unwrap_or(0)
+    } else {
+        conn.query_row(
+            "SELECT COUNT(*) FROM message_embeddings e
+             JOIN messages m ON m.id = e.message_id
+             WHERE m.account_id IN (SELECT value FROM json_each(?1))",
+            rusqlite::params![acct],
+            |r| r.get(0),
+        )
+        .unwrap_or(0)
+    };
+    let emb_ms = t_emb.elapsed().as_millis();
+
+    // 6. Optional monthly activity
+    let t_act = std::time::Instant::now();
+    let monthly_activity = if include_activity {
+        let mut pts: Vec<MonthlyActivityPoint> = conn
+            .prepare(
+                "SELECT strftime('%Y-%m', timestamp, 'unixepoch') as month,
+                        COALESCE(SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), 0) as sent,
+                        COALESCE(SUM(CASE WHEN is_from_me = 0 THEN 1 ELSE 0 END), 0) as received,
+                        COUNT(*) as total
+                 FROM messages
+                 WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))
+                 GROUP BY month
+                 ORDER BY month DESC
+                 LIMIT ?2",
+            )
+            .and_then(|mut s| {
+                let rows = s.query_map(rusqlite::params![acct, activity_limit], |r| {
+                    Ok(MonthlyActivityPoint {
+                        month: r.get(0)?,
+                        sent: r.get(1)?,
+                        received: r.get(2)?,
+                        total: r.get(3)?,
+                    })
+                })?;
+                Ok(rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        pts.reverse();
+        Some(pts)
+    } else {
+        None
+    };
+    let act_ms = t_act.elapsed().as_millis();
+
+    let raw_path = state.db_path.to_string_lossy();
+    let fs_path_str = raw_path
+        .strip_prefix("file://")
+        .or_else(|| raw_path.strip_prefix("sqlite://"))
+        .unwrap_or(&raw_path);
+    let fs_path_str = fs_path_str.split('?').next().unwrap_or(fs_path_str);
+    let mut db_size_bytes = std::fs::metadata(fs_path_str).map(|m| m.len()).unwrap_or(0);
+    if db_size_bytes == 0 {
+        let page_count: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap_or(0);
+        let page_size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap_or(0);
+        db_size_bytes = (page_count.max(0) as u64) * (page_size.max(0) as u64);
+    }
+
+    let total_ms = t_total.elapsed().as_millis();
+    tracing::info!(
+        "GET /v1/stats breakdown (account={:?}, activity={}): acct_scan={}ms conv={}ms chat_ranks={}ms att={}ms emb={}ms activity={}ms total={}ms",
+        query.account, include_activity, acct_ms, conv_ms, chats_ms, att_ms, emb_ms, act_ms, total_ms
+    );
+    let server_timing = format!(
+        "acct_scan;dur={}, conv;dur={}, chat_ranks;dur={}, att;dur={}, emb;dur={}, activity;dur={}",
+        acct_ms, conv_ms, chats_ms, att_ms, emb_ms, act_ms
+    );
+
+    let vec_cfg = &state.config.search.vector;
+    let resp_payload = StatsResponse {
+        version: env!("CARGO_PKG_VERSION"),
+        build_time: option_env!("MYMESSAGES_BUILD_TIME").unwrap_or("unknown"),
+        commit: option_env!("MYMESSAGES_GIT_SHA").unwrap_or("unknown"),
+        db_path: state.db_path.display().to_string(),
+        db_size_bytes,
+        total_messages,
+        sent_messages,
+        received_messages,
+        messages_with_media,
+        total_chats,
+        group_chats,
+        direct_chats,
+        total_attachments,
+        oldest_timestamp,
+        newest_timestamp,
+        top_chats,
+        recent_chats,
+        media_types,
+        accounts,
+        sources,
+        ingestion,
+        embeddings: EmbeddingStats {
+            enabled: vec_cfg.enabled,
+            provider: vec_cfg.provider.clone(),
+            model: vec_cfg.model.clone(),
+            dimensions: vec_cfg.dimensions,
+            embedded_messages,
+        },
+        monthly_activity,
+    };
+    if let Ok(body) = serde_json::to_string(&resp_payload) {
+        state.cache_put(cache_key, body.clone(), None);
+        return (
+            [
+                (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
+                (axum::http::header::HeaderName::from_static("server-timing"), server_timing),
+            ],
+            body,
+        )
+            .into_response();
+    }
+    Json(resp_payload).into_response()
 }
 
 #[derive(Debug, serde::Deserialize)]

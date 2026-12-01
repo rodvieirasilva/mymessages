@@ -68,26 +68,54 @@ pub async fn run_serve_command(
                 cfg_c.ingestion.check_integrity_on_startup,
             )?;
             db.apply_tuning(&cfg_c.ingestion)?;
-            Ok::<Database, anyhow::Error>(db)
+            if !cfg_c.server.readonly {
+                if !cfg_c.accounts.aliases.is_empty() {
+                    if let Err(e) = crate::index::sync_account_aliases(
+                        db.conn(),
+                        &cfg_c.accounts.aliases,
+                    ) {
+                        warn!("Failed to sync account aliases: {}", e);
+                    }
+                }
+                if !cfg_c.accounts.groups.is_empty() {
+                    if let Err(e) = crate::index::sync_account_groups(
+                        db.conn(),
+                        &cfg_c.accounts.groups,
+                    ) {
+                        warn!("Failed to sync account groups: {}", e);
+                    }
+                }
+            }
+            let state = AppState::new(db, base_data_dir, cfg_c);
+            Ok::<AppState, anyhow::Error>(state)
         })
         .await;
 
         match db_res {
-            Ok(Ok(db)) => {
+            Ok(Ok(state)) => {
                 let db_open_ms = t_db.elapsed().as_millis();
                 if memory_mode {
                     info!(
                         "SQLite running in RAM memory_mode (syncing atomically to {:?} every {}s)",
                         db_path,
-                        cfg.ingestion.disk_sync_interval_seconds.max(5)
+                        state.config.ingestion.disk_sync_interval_seconds.max(5)
                     );
                 }
-                info!("Database ready in {}ms (total_startup={}ms) — serving full API on http://{}", db_open_ms, t_start.elapsed().as_millis(), addr);
-
-                let state = AppState::new(db, base_data_dir, cfg);
                 if let Ok(mut slot) = shutdown_state_bg.lock() {
                     *slot = Some(state.clone());
                 }
+
+                // Publish the full HTTP router BEFORE spawning background pollers/backfills
+                // so the Web UI leaves the SplashScreen immediately without contending on state.db.
+                let full_router = create_router(state.clone(), static_opt);
+                *ready_app_bg.write().await = Some(full_router);
+                info!(
+                    "Database ready in {}ms (total_startup={}ms) — serving full API on http://{}",
+                    db_open_ms,
+                    t_start.elapsed().as_millis(),
+                    addr
+                );
+
                 if state.config.server.readonly {
                     info!("Server running in READ-ONLY mode: all ingestion pollers, webhooks, and background embeddings are disabled.");
                 } else {
@@ -99,28 +127,6 @@ pub async fn run_serve_command(
                         spawn_embedding_backfill_worker(state.clone());
                     }
                 }
-                if !state.config.server.readonly {
-                    if let Ok(guard) = state.db.lock() {
-                        if !state.config.accounts.aliases.is_empty() {
-                            if let Err(e) = crate::index::sync_account_aliases(
-                                guard.conn(),
-                                &state.config.accounts.aliases,
-                            ) {
-                                warn!("Failed to sync account aliases: {}", e);
-                            }
-                        }
-                        if !state.config.accounts.groups.is_empty() {
-                            if let Err(e) = crate::index::sync_account_groups(
-                                guard.conn(),
-                                &state.config.accounts.groups,
-                            ) {
-                                warn!("Failed to sync account groups: {}", e);
-                            }
-                        }
-                    }
-                }
-                let full_router = create_router(state.clone(), static_opt);
-                *ready_app_bg.write().await = Some(full_router);
 
                 let t_stats_state = state.clone();
                 let _ = tokio::task::spawn_blocking(move || {
