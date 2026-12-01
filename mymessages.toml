@@ -20,8 +20,9 @@ readonly = false                 # true = disable all pollers, webhooks & backgr
 # Search & Optional Vector Embeddings
 [search]
 fts5_enabled = true
-fts_candidate_limit = 500          # Max FTS5 BM25 candidates fetched before timestamp sort
+fts_candidate_limit = 500          # Max FTS5 candidates fetched before timestamp sort
 vector_top_k = 50                  # Max top-K vector similarity results in semantic/hybrid search
+vector_scan_limit = 5000           # Max embedding rows scanned in Pass 1 (0 = unlimited)
 global_default_limit = 8           # Default per-group limit (messages/chats/people) in /v1/search/global
 facets_sample_limit = 2000         # Max matched rows sampled for contextual search facets
 

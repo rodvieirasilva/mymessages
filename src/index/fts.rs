@@ -157,7 +157,6 @@ pub fn search_compiled_with_limit(
                 SELECT message_id, snippet(messages_fts, 3, '<b>', '</b>', '...', 15) as snippet
                 FROM messages_fts
                 WHERE messages_fts MATCH ?1
-                ORDER BY rank
                 LIMIT {cap}
             )
             SELECT

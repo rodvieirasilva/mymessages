@@ -58,86 +58,101 @@ pub fn compute_search_facets_with_limit(
     compiled: &crate::index::CompiledQuery,
     sample_limit: usize,
 ) -> Result<SearchFacetsResponse, String> {
+    use std::collections::HashMap;
+
     let (from_joins, where_sql, params, _) = build_search_from_and_where(compiled);
     let param_refs: Vec<&dyn rusqlite::ToSql> = params.iter().map(|b| &**b).collect();
     let lim = sample_limit.clamp(50, 10_000);
 
-    let cte = format!(
-        "WITH matched AS (
-            SELECT m.id, m.conversation_id, c.name AS chat_name, m.sender_id,
-                   ct.display_name AS sender_name, ct.remote_id AS sender_remote,
-                   m.source_id, m.is_from_me
-            {from_joins}{where_sql}
-            LIMIT {lim}
-        )"
+    // Single SQL pass over at most `lim` matched rows (replaces 5 repeated CTE scans).
+    let sql = format!(
+        "SELECT m.id, m.conversation_id, c.name, m.sender_id,
+                ct.display_name, ct.remote_id, m.source_id, m.is_from_me, m.has_attachments
+         {from_joins}{where_sql}
+         LIMIT {lim}"
     );
 
-    let (total_matches, sent, received): (i64, i64, i64) = conn
-        .prepare(&format!(
-            "{cte} SELECT COUNT(*),
-                    COALESCE(SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), 0),
-                    COALESCE(SUM(CASE WHEN is_from_me = 0 THEN 1 ELSE 0 END), 0)
-             FROM matched"
-        ))
-        .and_then(|mut s| s.query_row(&param_refs[..], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))))
+    let mut total_matches: i64 = 0;
+    let mut sent: i64 = 0;
+    let mut received: i64 = 0;
+    let mut chat_counts: HashMap<String, (Option<String>, i64)> = HashMap::new();
+    let mut sender_counts: HashMap<String, (Option<String>, String, i64)> = HashMap::new();
+    let mut source_counts: HashMap<String, i64> = HashMap::new();
+    let mut att_msg_ids: Vec<String> = Vec::new();
+
+    let mut stmt = conn.prepare(&sql).map_err(|e| format!("Facet query failed: {}", e))?;
+    let mut rows = stmt
+        .query(&param_refs[..])
         .map_err(|e| format!("Facet query failed: {}", e))?;
+    while let Some(r) = rows.next().map_err(|e| format!("Facet row failed: {}", e))? {
+        total_matches += 1;
+        let msg_id: String = r.get(0).unwrap_or_default();
+        let conv_id: String = r.get(1).unwrap_or_default();
+        let chat_name: Option<String> = r.get(2).unwrap_or(None);
+        let sender_id: String = r.get(3).unwrap_or_default();
+        let sender_name: Option<String> = r.get(4).unwrap_or(None);
+        let sender_remote: String = r.get(5).unwrap_or_default();
+        let source_id: String = r.get(6).unwrap_or_default();
+        let is_from_me: bool = r.get(7).unwrap_or(false);
+        let has_attachments: bool = r.get(8).unwrap_or(false);
 
-    let chats = conn
-        .prepare(&format!(
-            "{cte} SELECT conversation_id, chat_name, COUNT(*) as cnt
-             FROM matched GROUP BY conversation_id ORDER BY cnt DESC LIMIT 10"
-        ))
-        .and_then(|mut s| {
-            let rows = s.query_map(&param_refs[..], |r| {
-                Ok(ChatFacetBucket { id: r.get(0)?, name: r.get(1)?, count: r.get(2)? })
-            })?;
-            Ok(rows.flatten().collect())
-        })
-        .unwrap_or_default();
+        if is_from_me {
+            sent += 1;
+        } else {
+            received += 1;
+        }
+        chat_counts
+            .entry(conv_id)
+            .and_modify(|(_, c)| *c += 1)
+            .or_insert((chat_name, 1));
+        sender_counts
+            .entry(sender_id)
+            .and_modify(|(_, _, c)| *c += 1)
+            .or_insert((sender_name, sender_remote, 1));
+        *source_counts.entry(source_id).or_insert(0) += 1;
+        if has_attachments {
+            att_msg_ids.push(msg_id);
+        }
+    }
 
-    let senders = conn
-        .prepare(&format!(
-            "{cte} SELECT sender_id, sender_name, sender_remote, COUNT(*) as cnt
-             FROM matched GROUP BY sender_id ORDER BY cnt DESC LIMIT 10"
-        ))
-        .and_then(|mut s| {
-            let rows = s.query_map(&param_refs[..], |r| {
-                Ok(SenderFacetBucket {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    remote_id: r.get(2)?,
-                    count: r.get(3)?,
-                })
-            })?;
-            Ok(rows.flatten().collect())
-        })
-        .unwrap_or_default();
+    let mut chats: Vec<ChatFacetBucket> = chat_counts
+        .into_iter()
+        .map(|(id, (name, count))| ChatFacetBucket { id, name, count })
+        .collect();
+    chats.sort_by(|a, b| b.count.cmp(&a.count));
+    chats.truncate(10);
 
-    let sources = conn
-        .prepare(&format!(
-            "{cte} SELECT source_id, COUNT(*) as cnt FROM matched GROUP BY source_id ORDER BY cnt DESC"
-        ))
+    let mut senders: Vec<SenderFacetBucket> = sender_counts
+        .into_iter()
+        .map(|(id, (name, remote_id, count))| SenderFacetBucket { id, name, remote_id, count })
+        .collect();
+    senders.sort_by(|a, b| b.count.cmp(&a.count));
+    senders.truncate(10);
+
+    let mut sources: Vec<ValueFacetBucket> = source_counts
+        .into_iter()
+        .map(|(value, count)| ValueFacetBucket { value, count })
+        .collect();
+    sources.sort_by(|a, b| b.count.cmp(&a.count));
+
+    let media_types = if att_msg_ids.is_empty() {
+        Vec::new()
+    } else {
+        let ids_json = serde_json::to_string(&att_msg_ids).unwrap_or_else(|_| "[]".into());
+        conn.prepare(
+            "SELECT COALESCE(NULLIF(a.media_type, ''), 'unknown') AS mt, COUNT(*) as cnt
+             FROM attachments a
+             WHERE a.message_id IN (SELECT value FROM json_each(?1))
+             GROUP BY mt ORDER BY cnt DESC",
+        )
         .and_then(|mut s| {
-            let rows = s.query_map(&param_refs[..], |r| {
+            let rows = s.query_map([&ids_json], |r| {
                 Ok(ValueFacetBucket { value: r.get(0)?, count: r.get(1)? })
             })?;
             Ok(rows.flatten().collect())
         })
-        .unwrap_or_default();
-
-    let media_types = conn
-        .prepare(&format!(
-            "{cte} SELECT COALESCE(NULLIF(a.media_type, ''), 'unknown') AS mt, COUNT(*) as cnt
-             FROM attachments a JOIN matched m ON m.id = a.message_id
-             GROUP BY mt ORDER BY cnt DESC"
-        ))
-        .and_then(|mut s| {
-            let rows = s.query_map(&param_refs[..], |r| {
-                Ok(ValueFacetBucket { value: r.get(0)?, count: r.get(1)? })
-            })?;
-            Ok(rows.flatten().collect())
-        })
-        .unwrap_or_default();
+        .unwrap_or_default()
+    };
 
     Ok(SearchFacetsResponse {
         total_matches,

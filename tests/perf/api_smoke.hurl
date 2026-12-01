@@ -62,8 +62,19 @@ HTTP 200
 header "x-total-count" exists
 jsonpath "$" isCollection
 
-# 5. Search (FTS5, facets, and unified global search with inline facets)
-GET {{base_url}}/v1/search?query=ok&limit=30
+# 5. Search (recent messages pagination, FTS5, facets, and unified global search with mode)
+GET {{base_url}}/v1/search?limit=50&offset=0
+HTTP 200
+[Asserts]
+jsonpath "$" isCollection
+header "server-timing" exists
+
+GET {{base_url}}/v1/search?limit=50&offset=50
+HTTP 200
+[Asserts]
+jsonpath "$" isCollection
+
+GET {{base_url}}/v1/search?query=ok&limit=30&offset=0
 HTTP 200
 [Asserts]
 jsonpath "$" isCollection
@@ -74,7 +85,7 @@ HTTP 200
 [Asserts]
 jsonpath "$.total_matches" isInteger
 
-GET {{base_url}}/v1/search/global?query=ok&limit=8&include_facets=true
+GET {{base_url}}/v1/search/global?query=ok&limit=8&mode=keyword&include_facets=true
 HTTP 200
 [Asserts]
 jsonpath "$.messages" isCollection

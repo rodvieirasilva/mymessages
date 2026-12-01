@@ -132,15 +132,31 @@ pub fn vector_search(
     model: &str,
     limit: usize,
 ) -> Result<Vec<SearchResult>> {
+    vector_search_with_scan_limit(conn, query_vec, model, limit, 5000)
+}
+
+pub fn vector_search_with_scan_limit(
+    conn: &Connection,
+    query_vec: &[f32],
+    model: &str,
+    limit: usize,
+    scan_limit: usize,
+) -> Result<Vec<SearchResult>> {
     if limit == 0 || query_vec.is_empty() {
         return Ok(Vec::new());
     }
 
     // Pass 1: scan only (message_id, vector) without joining messages/conversations/contacts
-    // or querying attachments, and score zero-allocation from the raw f32 blob.
-    let mut scan_stmt = conn.prepare(
-        "SELECT message_id, vector FROM message_embeddings WHERE model = ?1",
-    )?;
+    // or querying attachments, bounded by `scan_limit` to keep SMB I/O fast.
+    let scan_sql = if scan_limit > 0 {
+        format!(
+            "SELECT message_id, vector FROM message_embeddings WHERE model = ?1 LIMIT {}",
+            scan_limit.max(limit)
+        )
+    } else {
+        "SELECT message_id, vector FROM message_embeddings WHERE model = ?1".to_string()
+    };
+    let mut scan_stmt = conn.prepare(&scan_sql)?;
     let mut scored_ids: Vec<(f32, String)> = Vec::new();
     let mut rows = scan_stmt.query([model])?;
     while let Some(row) = rows.next()? {
@@ -300,7 +316,7 @@ pub fn execute_hybrid_search(
             .next()
             .unwrap_or_default();
         let top_k = compiled.limit.min(cfg.vector_top_k.max(1));
-        vector_search(conn, &qv, provider.model_name(), top_k)
+        vector_search_with_scan_limit(conn, &qv, provider.model_name(), top_k, cfg.vector_scan_limit)
             .map_err(SearchExecError::Internal)?
     } else {
         Vec::new()
