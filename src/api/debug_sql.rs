@@ -32,27 +32,26 @@ pub struct DebugSqlPlansResponse {
 #[cfg(any(debug_assertions, feature = "debug-tools"))]
 const HOT_QUERIES: &[(&str, &str, &str)] = &[
     (
-        "accounts_summary",
+        "accounts_summary_materialized",
         "GET /v1/bootstrap, /v1/accounts",
-        "WITH msg_agg AS (SELECT account_id, COUNT(*) AS msg_cnt, COUNT(DISTINCT conversation_id) AS chat_cnt FROM messages GROUP BY account_id),
-         src_agg AS (SELECT account_id, GROUP_CONCAT(DISTINCT source_id) AS sources FROM messages GROUP BY account_id)
-         SELECT a.id, a.name, COALESCE(m.msg_cnt, 0), COALESCE(m.chat_cnt, 0), s.sources
-         FROM accounts a LEFT JOIN msg_agg m ON m.account_id = a.id LEFT JOIN src_agg s ON s.account_id = a.id",
+        "SELECT a.id, a.name, COALESCE(SUM(cs.message_count), 0), COUNT(cs.conversation_id), GROUP_CONCAT(DISTINCT cs.source_id)
+         FROM accounts a LEFT JOIN conversation_stats cs ON cs.account_id = a.id
+         GROUP BY a.id",
     ),
     (
         "chats_fast_paginated",
         "GET /v1/chats?limit=50&include_last_message=false",
-        "SELECT c.id, c.source_id, c.account_id, c.name, COUNT(m.id) AS cnt, MAX(m.timestamp) AS last_ts, COUNT(*) OVER()
-         FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id
-         GROUP BY c.id ORDER BY last_ts DESC LIMIT 50 OFFSET 0",
+        "SELECT c.id, c.source_id, c.account_id, c.name, cs.message_count, cs.last_timestamp, COUNT(*) OVER()
+         FROM conversation_stats cs JOIN conversations c ON c.id = cs.conversation_id
+         ORDER BY cs.last_timestamp DESC LIMIT 50 OFFSET 0",
     ),
     (
         "chats_scoped_paginated",
         "GET /v1/chats?account=x&limit=50&include_last_message=false",
-        "SELECT c.id, c.source_id, c.account_id, c.name, COUNT(m.id) AS cnt, MAX(m.timestamp) AS last_ts, COUNT(*) OVER()
-         FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id
-         WHERE c.account_id IN (SELECT value FROM json_each('[\"acct\"]'))
-         GROUP BY c.id ORDER BY last_ts DESC LIMIT 50 OFFSET 0",
+        "SELECT c.id, c.source_id, c.account_id, c.name, cs.message_count, cs.last_timestamp, COUNT(*) OVER()
+         FROM conversation_stats cs JOIN conversations c ON c.id = cs.conversation_id
+         WHERE cs.account_id IN (SELECT value FROM json_each('[\"acct\"]'))
+         ORDER BY cs.last_timestamp DESC LIMIT 50 OFFSET 0",
     ),
     (
         "chat_messages_latest",
@@ -62,33 +61,29 @@ const HOT_QUERIES: &[(&str, &str, &str)] = &[
     (
         "people_list_paginated",
         "GET /v1/people?limit=50&offset=0",
-        "SELECT ct.id, ct.display_name, ct.remote_id, COUNT(m.id) AS total_messages, COUNT(DISTINCT m.conversation_id) AS chat_count, COUNT(*) OVER()
-         FROM contacts ct JOIN messages m ON m.sender_id = ct.id
+        "SELECT ct.id, ct.display_name, ct.remote_id, SUM(cs.message_count) AS total_messages, COUNT(*) OVER()
+         FROM contact_stats cs JOIN contacts ct ON ct.id = cs.sender_id
          GROUP BY ct.id ORDER BY total_messages DESC, ct.id ASC LIMIT 50 OFFSET 0",
     ),
     (
         "people_list_scoped",
         "GET /v1/people?account=x&limit=50",
-        "SELECT ct.id, ct.display_name, ct.remote_id, COUNT(m.id) AS total_messages, COUNT(DISTINCT m.conversation_id) AS chat_count, COUNT(*) OVER()
-         FROM contacts ct JOIN messages m ON m.sender_id = ct.id
-         WHERE m.account_id IN (SELECT value FROM json_each('[\"acct\"]'))
+        "SELECT ct.id, ct.display_name, ct.remote_id, SUM(cs.message_count) AS total_messages, COUNT(*) OVER()
+         FROM contact_stats cs JOIN contacts ct ON ct.id = cs.sender_id
+         WHERE cs.account_id IN (SELECT value FROM json_each('[\"acct\"]'))
          GROUP BY ct.id ORDER BY total_messages DESC, ct.id ASC LIMIT 50 OFFSET 0",
     ),
     (
-        "stats_acct_scan",
+        "stats_materialized_rollup",
         "GET /v1/stats",
-        "SELECT m.account_id, m.source_id, COUNT(DISTINCT m.conversation_id),
-                SUM(CASE WHEN m.is_from_me = 1 THEN 1 ELSE 0 END),
-                SUM(CASE WHEN m.has_attachments = 1 THEN 1 ELSE 0 END),
-                MIN(m.timestamp), MAX(m.timestamp), COUNT(*)
-         FROM messages m GROUP BY m.account_id, m.source_id",
+        "SELECT account_id, source_id, COUNT(*), SUM(sent_count), SUM(media_count), MIN(first_timestamp), MAX(last_timestamp), SUM(message_count)
+         FROM conversation_stats GROUP BY account_id, source_id",
     ),
     (
-        "stats_chat_ranks",
-        "GET /v1/stats",
-        "SELECT c.id, c.name, c.source_id, MAX(m.timestamp) AS last_ts, COUNT(*) AS cnt
-         FROM messages m JOIN conversations c ON c.id = m.conversation_id
-         GROUP BY m.conversation_id",
+        "stats_monthly_activity",
+        "GET /v1/stats?include_activity=true",
+        "SELECT month, SUM(sent_count), SUM(message_count)
+         FROM monthly_stats GROUP BY month ORDER BY month DESC LIMIT 12",
     ),
     (
         "stats_attachments_unscoped",
@@ -96,23 +91,26 @@ const HOT_QUERIES: &[(&str, &str, &str)] = &[
         "SELECT COALESCE(NULLIF(media_type, ''), 'unknown') AS mt, COUNT(*) AS cnt FROM attachments GROUP BY mt ORDER BY cnt DESC",
     ),
     (
-        "stats_monthly_activity",
-        "GET /v1/stats?include_activity=true",
-        "SELECT strftime('%Y-%m', timestamp, 'unixepoch') AS month,
-                SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END),
-                COUNT(*)
-         FROM messages GROUP BY month ORDER BY month DESC LIMIT 12",
-    ),
-    (
         "chat_info_summary",
         "GET /v1/chats/:id/info",
-        "SELECT COUNT(*), SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), MIN(timestamp), MAX(timestamp)
-         FROM messages WHERE conversation_id = 'sample'",
+        "SELECT message_count, sent_count, first_timestamp, last_timestamp FROM conversation_stats WHERE conversation_id = 'sample'",
     ),
     (
-        "search_fts5",
-        "GET /v1/search?query=test",
-        "SELECT m.id, m.timestamp FROM messages m JOIN messages_fts f ON f.rowid = m.rowid WHERE messages_fts MATCH 'test' ORDER BY m.timestamp DESC LIMIT 50",
+        "messages_recent_feed_paginated",
+        "GET /v1/search?limit=50&offset=50",
+        "SELECT m.id, m.timestamp FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN contacts ct ON ct.id = m.sender_id
+         ORDER BY m.timestamp DESC LIMIT 50 OFFSET 50",
+    ),
+    (
+        "search_fts5_bounded_topk",
+        "GET /v1/search?query=test&limit=50",
+        "WITH fts_hits AS (SELECT message_id FROM messages_fts WHERE messages_fts MATCH '\"test\"*' LIMIT 500)
+         SELECT m.id, m.timestamp FROM fts_hits f JOIN messages m ON m.id = f.message_id ORDER BY m.timestamp DESC LIMIT 50 OFFSET 0",
+    ),
+    (
+        "vector_search_pass1_scan",
+        "GET /v1/search/global?query=test&mode=hybrid",
+        "SELECT message_id, vector FROM message_embeddings WHERE model = 'nomic-embed-text' LIMIT 5000",
     ),
 ];
 

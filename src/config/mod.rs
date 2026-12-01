@@ -233,6 +233,7 @@ impl Default for VectorSearchConfig {
 
 fn default_fts_candidate_limit() -> usize { 500 }
 fn default_vector_top_k() -> usize { 50 }
+fn default_vector_scan_limit() -> usize { 5000 }
 fn default_global_default_limit() -> usize { 8 }
 fn default_facets_sample_limit() -> usize { 2000 }
 
@@ -240,12 +241,15 @@ fn default_facets_sample_limit() -> usize { 2000 }
 pub struct SearchConfig {
     #[serde(default = "default_true")]
     pub fts5_enabled: bool,
-    /// Max FTS5 BM25 candidates fetched before timestamp sorting (default 500).
+    /// Max FTS5 candidates fetched before timestamp sorting (default 500).
     #[serde(default = "default_fts_candidate_limit")]
     pub fts_candidate_limit: usize,
     /// Max top-K vector similarity results in semantic/hybrid search (default 50).
     #[serde(default = "default_vector_top_k")]
     pub vector_top_k: usize,
+    /// Max embedding rows scanned in Pass 1 of vector search (default 5000; 0 = unlimited).
+    #[serde(default = "default_vector_scan_limit")]
+    pub vector_scan_limit: usize,
     /// Default per-group result limit (`messages`, `chats`, `people`) in `/v1/search/global` (default 8).
     #[serde(default = "default_global_default_limit")]
     pub global_default_limit: usize,
@@ -262,6 +266,7 @@ impl Default for SearchConfig {
             fts5_enabled: true,
             fts_candidate_limit: default_fts_candidate_limit(),
             vector_top_k: default_vector_top_k(),
+            vector_scan_limit: default_vector_scan_limit(),
             global_default_limit: default_global_default_limit(),
             facets_sample_limit: default_facets_sample_limit(),
             vector: VectorSearchConfig::default(),

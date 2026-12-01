@@ -149,7 +149,15 @@ export default function () {
 
   group('search_dashboard_embeddings_metrics', () => {
     check(
-      http.get(`${BASE_URL}/v1/search?query=ok&limit=30`, { tags: { endpoint: 'search_fts' } }),
+      http.get(`${BASE_URL}/v1/search?limit=50&offset=0`, { tags: { endpoint: 'messages_recent_p1' } }),
+      { 'messages recent p1 200': (r) => r.status === 200 },
+    );
+    check(
+      http.get(`${BASE_URL}/v1/search?limit=50&offset=50`, { tags: { endpoint: 'messages_recent_p2' } }),
+      { 'messages recent p2 200': (r) => r.status === 200 },
+    );
+    check(
+      http.get(`${BASE_URL}/v1/search?query=ok&limit=30&offset=0`, { tags: { endpoint: 'search_fts' } }),
       { 'search fts 200': (r) => r.status === 200 },
     );
     check(
@@ -157,7 +165,7 @@ export default function () {
       { 'search facets 200': (r) => r.status === 200 },
     );
     check(
-      http.get(`${BASE_URL}/v1/search/global?query=ok&limit=8&include_facets=true`, { tags: { endpoint: 'search_global' } }),
+      http.get(`${BASE_URL}/v1/search/global?query=ok&limit=8&mode=keyword&include_facets=true`, { tags: { endpoint: 'search_global' } }),
       { 'global search 200': (r) => r.status === 200 },
     );
     check(
