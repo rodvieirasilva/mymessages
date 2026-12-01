@@ -285,6 +285,21 @@ server.listen(PORT, async () => {
     await cdp.evalJs(`document.querySelector('[data-testid="account-option-alex"]').click()`);
     const acctLabel = await cdp.evalJs(`document.querySelector('[data-testid="account-switcher"]').textContent`);
     if (!acctLabel.includes('Alex')) throw new Error(`Expected Alex group label, got: ${acctLabel}`);
+    await waitFor(() => cdp.evalJs(`new URLSearchParams(window.location.search).get('account') === 'alex'`));
+    const crumbText = await cdp.evalJs(`document.querySelector('[data-testid="header-page-crumb"]')?.textContent || ''`);
+    if (!crumbText.includes('Dashboard')) throw new Error(`Expected Dashboard header breadcrumb, got: ${crumbText}`);
+    // Switch back to All Accounts and verify ?account= is removed from URL
+    await cdp.evalJs(`document.querySelector('[data-testid="account-switcher"]').click()`);
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="account-option-all"]'))`));
+    await cdp.evalJs(`document.querySelector('[data-testid="account-option-all"]').click()`);
+    await waitFor(() => cdp.evalJs(`!new URLSearchParams(window.location.search).has('account')`));
+    const allLabel = await cdp.evalJs(`document.querySelector('[data-testid="account-switcher"]').textContent`);
+    if (!allLabel.includes('All')) throw new Error(`Expected All Accounts label after reset, got: ${allLabel}`);
+    // Re-select Alex for subsequent scoped checks
+    await cdp.evalJs(`document.querySelector('[data-testid="account-switcher"]').click()`);
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="account-option-alex"]'))`));
+    await cdp.evalJs(`document.querySelector('[data-testid="account-option-alex"]').click()`);
+    await waitFor(() => cdp.evalJs(`new URLSearchParams(window.location.search).get('account') === 'alex'`));
 
     // 3. Global search & rapid facets
     await cdp.evalJs(`
