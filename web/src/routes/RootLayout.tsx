@@ -66,11 +66,27 @@ function readInitialFilters(storedAccount?: string): SearchFilters {
   };
 }
 
+function resolvePageTitle(pathname: string): string {
+  if (pathname.startsWith('/dashboard')) return 'Dashboard';
+  if (pathname.startsWith('/chats')) return 'Chats';
+  if (pathname.startsWith('/people')) return 'People';
+  if (pathname.startsWith('/search')) return 'Global Search';
+  if (pathname.startsWith('/embeddings')) return 'Embeddings';
+  return 'Messages';
+}
+
 function RootShell() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isMessagesHome = pathname === '/' || pathname === '/messages';
   const showChatSidebar = pathname === '/';
+  const pageTitle = resolvePageTitle(pathname);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = `${pageTitle} · mymessages`;
+    }
+  }, [pageTitle]);
 
   const [theme, setTheme] = useState<'dark' | 'light'>(() => initTheme());
   const [navOpen, setNavOpen] = useState(false);
@@ -193,7 +209,9 @@ function RootShell() {
         <AppHeader
           theme={theme}
           onToggleTheme={() => setTheme(toggleTheme())}
+          navOpen={navOpen}
           onOpenNav={() => setNavOpen(true)}
+          pageTitle={pageTitle}
           searchValue={searchInput}
           onSearchChange={setSearchInput}
           onSearchSubmit={handleSearchSubmit}

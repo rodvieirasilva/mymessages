@@ -13,9 +13,9 @@ export function LoadingSpinner({
       data-testid={testId}
       role="status"
       aria-live="polite"
-      className="flex-1 flex items-center justify-center p-6 text-sm text-slate-500 dark:text-slate-400"
+      className="flex-1 flex items-center justify-center p-6 text-sm font-medium text-slate-700 dark:text-slate-300"
     >
-      <Loader2 className="h-5 w-5 animate-spin mr-2 text-blue-500" />
+      <Loader2 className="h-5 w-5 animate-spin mr-2 text-blue-600 dark:text-blue-400" aria-hidden="true" />
       <span>{label}</span>
     </div>
   );
@@ -59,7 +59,7 @@ export function ErrorState({
       role="alert"
       className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center"
     >
-      <p className="text-sm text-red-500">{message}</p>
+      <p className="text-sm font-medium text-red-600 dark:text-red-400">{message}</p>
       {onRetry && (
         <button type="button" onClick={onRetry} className="ui-btn-primary">
           <RefreshCw className="h-3.5 w-3.5" /> Retry

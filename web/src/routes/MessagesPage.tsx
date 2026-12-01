@@ -1,8 +1,9 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { Loader2, MessageSquare } from 'lucide-react';
 import { searchMessages } from '../api';
 import { queryKeys } from '../api/queries';
 import { ChatThread } from '../components/chat/ChatThread';
+import { PageHeader } from '../components/layout/PageHeader';
 import { MessageCard } from '../components/MessageCard';
 import { EmptyState, ErrorState, LoadingSpinner } from '../components/ui/States';
 import type { ChatSummary, SearchFilters } from '../types';
@@ -58,18 +59,19 @@ export function MessagesPage({
   }
 
   const messages = searchQuery.data?.pages.flat() ?? [];
-  const headerTitle = hasSearch
-    ? `Search Results (${searchQuery.isLoading ? '...' : messages.length}${searchQuery.hasNextPage ? '+' : ''})`
-    : `Recent Messages (${searchQuery.isLoading ? '...' : messages.length}${searchQuery.hasNextPage ? '+' : ''})`;
+  const countBadge = searchQuery.isLoading
+    ? '...'
+    : `${messages.length}${searchQuery.hasNextPage ? '+' : ''}`;
 
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-100 dark:bg-slate-950">
-      <div
-        data-testid="content-header"
-        className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-semibold text-slate-900 dark:text-white"
-      >
-        {headerTitle}
-      </div>
+      <PageHeader
+        testId="content-header"
+        icon={<MessageSquare className="h-4 w-4" />}
+        title="Messages"
+        subtitle={hasSearch ? 'Filtered search results' : 'Recent messages across vault'}
+        badge={countBadge}
+      />
 
       <div
         data-testid="messages-container"

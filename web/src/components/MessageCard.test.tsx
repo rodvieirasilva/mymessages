@@ -56,7 +56,11 @@ describe('MessageCard', () => {
       />,
     );
     expect(screen.getByTestId('source-badge').textContent).toBe('TG');
-    expect(screen.getByAltText('pic.jpg')).toBeTruthy();
+    const img = screen.getByAltText('pic.jpg');
+    expect(img.getAttribute('loading')).toBe('lazy');
+    expect(img.getAttribute('decoding')).toBe('async');
+    expect(document.querySelector('audio')?.getAttribute('preload')).toBe('none');
+    expect(document.querySelector('video')?.getAttribute('preload')).toBe('none');
     expect(screen.getByText('doc.pdf')).toBeTruthy();
   });
 });

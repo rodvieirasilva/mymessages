@@ -8,9 +8,10 @@ import {
   type PeopleSort,
 } from '../api';
 import { queryKeys } from '../api/queries';
+import { PageHeader } from '../components/layout/PageHeader';
 import { PeopleList } from '../components/people/PeopleList';
 import { PersonProfileCard } from '../components/people/PersonProfileCard';
-import { EmptyState, LoadingSpinner } from '../components/ui/States';
+import { EmptyState, ErrorState, LoadingSpinner } from '../components/ui/States';
 import { useDebounce } from '../hooks/useDebounce';
 
 const PEOPLE_PAGE_SIZE = 50;
@@ -74,39 +75,53 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
   return (
     <div
       data-testid="people-page"
-      className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 p-3 sm:p-6"
+      className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950"
     >
-      <div className="max-w-5xl w-full mx-auto flex-1 min-h-0 flex flex-col gap-4">
-        <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Users className="h-5 w-5 text-indigo-500" />
-            <h1 className="text-lg font-bold text-slate-900 dark:text-white">People</h1>
-          </div>
-          <div className="flex items-center gap-2 sm:max-w-md w-full sm:w-auto">
+      <PageHeader
+        icon={<Users className="h-4 w-4" />}
+        title="People"
+        badge={total != null ? total.toLocaleString() : people.length > 0 ? people.length : null}
+        subtitle="Contacts ranked by activity or name"
+        actions={
+          <div className="flex items-center gap-2">
             <input
               type="text"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               data-testid="people-search-input"
+              aria-label="Filter contacts by name or phone"
               placeholder="Filter by name or phone..."
-              className="ui-input flex-1 min-h-[40px]"
+              className="ui-input w-44 sm:w-56 min-h-[38px]"
             />
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as PeopleSort)}
               data-testid="people-sort"
               aria-label="Sort contacts"
-              className="ui-input w-auto shrink-0 min-h-[40px]"
+              className="ui-input w-auto shrink-0 min-h-[38px]"
             >
               <option value="messages">Most messages</option>
               <option value="chats">Most chats</option>
               <option value="name">Name (A–Z)</option>
             </select>
           </div>
-        </div>
+        }
+      />
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-6">
+        <div className="max-w-5xl w-full mx-auto flex-1 min-h-0 flex flex-col gap-4">
 
         {peopleQuery.isLoading ? (
           <LoadingSpinner label="Loading people..." />
+        ) : peopleQuery.isError ? (
+          <ErrorState
+            testId="people-error-state"
+            message={
+              peopleQuery.error instanceof Error
+                ? peopleQuery.error.message
+                : 'Failed to load contacts.'
+            }
+            onRetry={() => void peopleQuery.refetch()}
+          />
         ) : (
           <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
             <PeopleList
@@ -142,6 +157,7 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

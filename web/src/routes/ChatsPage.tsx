@@ -1,7 +1,8 @@
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare, MessagesSquare } from 'lucide-react';
 import { useState } from 'react';
 import { ChatSidebar } from '../components/ChatSidebar';
 import { ChatThread } from '../components/chat/ChatThread';
+import { PageHeader } from '../components/layout/PageHeader';
 import { EmptyState } from '../components/ui/States';
 import { navigateSpa } from '../components/ui/SpaLink';
 import type { ChatSummary } from '../types';
@@ -44,7 +45,14 @@ export function ChatsPage({
   const backHref = account ? `/chats?account=${encodeURIComponent(account)}` : '/chats';
 
   return (
-    <div data-testid="chats-page" className="flex-1 flex min-h-0 overflow-hidden">
+    <div data-testid="chats-page" className="flex-1 flex flex-col min-h-0 overflow-hidden">
+      <PageHeader
+        icon={<MessagesSquare className="h-4 w-4" />}
+        title="Chats"
+        badge={totalChats != null ? totalChats.toLocaleString() : chats.length > 0 ? chats.length : null}
+        subtitle={activeChat ? activeChat.name || activeChat.remote_id : 'Browse and open conversations'}
+      />
+      <div className="flex-1 flex min-h-0 overflow-hidden">
       <div className={`${chatId ? 'hidden md:flex' : 'flex w-full md:w-80'} min-h-0 shrink-0`}>
         <ChatSidebar
           chats={chats}
@@ -81,6 +89,7 @@ export function ChatsPage({
             subtitle="Choose any conversation on the left to browse messages."
           />
         )}
+      </div>
       </div>
     </div>
   );
