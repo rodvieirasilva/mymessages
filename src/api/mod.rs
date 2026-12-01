@@ -15,6 +15,7 @@ pub mod search_facets;
 pub mod state;
 pub mod static_assets;
 pub mod stats;
+pub mod timing;
 pub mod webhook;
 
 use std::path::PathBuf;
@@ -28,7 +29,10 @@ pub use state::AppState;
 
 pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
     let origins = &state.config.server.cors_allowed_origins;
-    let exposed = [axum::http::header::HeaderName::from_static("x-total-count")];
+    let exposed = [
+        axum::http::header::HeaderName::from_static("x-total-count"),
+        axum::http::header::HeaderName::from_static("server-timing"),
+    ];
     let cors = if origins.contains(&"*".to_string()) {
         CorsLayer::new()
             .allow_origin(Any)
@@ -80,6 +84,7 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .nest("/api/v1", api_routes)
         .with_state(state)
         .merge(openapi::swagger_ui())
+        .layer(axum::middleware::from_fn(timing::api_timing_middleware))
         .layer(cors);
 
     if let Some(dir) = static_dir {
