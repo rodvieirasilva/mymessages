@@ -72,7 +72,7 @@ export function GlobalSearchPage({
   ];
 
   return (
-    <div data-testid="global-search-page" className="flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-100 dark:bg-slate-950">
+    <div data-testid="global-search-page" className="ui-page">
       <PageHeader
         icon={<Search className="h-4 w-4" />}
         title="Global Search"

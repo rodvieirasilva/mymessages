@@ -64,7 +64,7 @@ export function MessagesPage({
     : `${messages.length}${searchQuery.hasNextPage ? '+' : ''}`;
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-100 dark:bg-slate-950">
+    <div className="ui-page">
       <PageHeader
         testId="content-header"
         icon={<MessageSquare className="h-4 w-4" />}

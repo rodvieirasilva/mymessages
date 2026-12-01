@@ -17,12 +17,15 @@ export interface EmbeddingPoint {
 export async function fetchEmbeddingsProjection(
   source?: string,
   limit = 500,
+  account?: string,
+  signal?: AbortSignal,
 ): Promise<EmbeddingPoint[]> {
   const qs = new URLSearchParams({ limit: String(limit) });
   if (source) qs.set('source', source);
+  if (account) qs.set('account', account);
   return fetchJson<EmbeddingPoint[]>(
     `/embeddings/projection?${qs.toString()}`,
-    undefined,
+    { signal },
     'Failed to load embeddings',
   );
 }

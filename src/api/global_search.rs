@@ -40,6 +40,7 @@ pub struct GlobalSearchQuery {
     pub vector_top_k: Option<usize>,
     pub vector_scan_limit: Option<usize>,
     pub hybrid_weight: Option<f32>,
+    pub facets_sample_limit: Option<usize>,
     pub context_messages: Option<usize>,
 }
 
@@ -193,7 +194,8 @@ pub async fn global_search_handler(
             .unwrap_or_default();
 
         let facets = if q.include_facets.unwrap_or(false) {
-            compute_search_facets_with_limit(conn, &compiled, state.config.search.facets_sample_limit).ok()
+            let lim = q.facets_sample_limit.unwrap_or(state.config.search.facets_sample_limit);
+            compute_search_facets_with_limit(conn, &compiled, lim).ok()
         } else {
             None
         };

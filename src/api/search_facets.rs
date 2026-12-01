@@ -186,19 +186,24 @@ pub async fn search_facets_handler(
     State(state): State<AppState>,
     Query(q): Query<SearchQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
-    })?;
-    let conn = db.conn();
-    let mut compiled = q.to_compiled();
-    crate::index::apply_account_scope_to_query(
-        conn,
-        &state.config.accounts.groups,
-        &mut compiled,
-    )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
-    let facets = compute_search_facets(conn, &compiled)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let facets = tokio::task::spawn_blocking(move || {
+        let db = state.reader_db().lock().map_err(|e| {
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        })?;
+        let conn = db.conn();
+        let mut compiled = q.to_compiled();
+        crate::index::apply_account_scope_to_query(
+            conn,
+            &state.config.accounts.groups,
+            &mut compiled,
+        )
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+        let lim = q.facets_sample_limit.unwrap_or(state.config.search.facets_sample_limit);
+        compute_search_facets_with_limit(conn, &compiled, lim)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Facets task error: {}", e)))??;
     Ok(Json(facets))
 }
 
