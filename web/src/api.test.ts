@@ -7,6 +7,7 @@ import {
   fetchChatMessages,
   fetchChatParticipants,
   fetchChats,
+  fetchChatsPage,
   fetchEmbeddingsProjection,
   fetchGlobalSearch,
   fetchHealth,
@@ -106,6 +107,16 @@ describe('api module', () => {
     (globalThis.fetch as any).mockResolvedValueOnce({ ok: true, json: async () => [{ id: 'm2' }] });
     await fetchChatMessages('c1', 50, { after: 1700000000 });
     expect(globalThis.fetch).toHaveBeenCalledWith('/v1/chats/c1/messages?limit=50&after=1700000000', undefined);
+
+    (globalThis.fetch as any).mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ 'x-total-count': '25' }),
+      json: async () => [{ id: 'c1' }],
+    });
+    expect(await fetchChatsPage('whatsapp', undefined, 'alex', { limit: 50, offset: 0 })).toEqual({
+      items: [{ id: 'c1' }],
+      total: 25,
+    });
 
     (globalThis.fetch as any).mockResolvedValueOnce({ ok: true, json: async () => [{ id: 'p1' }] });
     expect(await fetchChatParticipants('c1')).toEqual([{ id: 'p1' }]);

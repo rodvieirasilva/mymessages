@@ -1,9 +1,15 @@
 import { Link } from '@tanstack/react-router';
-import { RefreshCw, Search, X } from 'lucide-react';
+import { Loader2, RefreshCw, Search, X } from 'lucide-react';
+import type { UIEvent } from 'react';
+import { formatDate } from '../lib/format';
 import type { ChatSummary } from '../types';
 
 export interface ChatSidebarProps {
   chats: ChatSummary[];
+  totalChats?: number | null;
+  hasNextPage?: boolean;
+  isFetchingNextPage?: boolean;
+  onLoadMore?: () => void;
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
@@ -17,6 +23,10 @@ export interface ChatSidebarProps {
 
 export function ChatSidebar({
   chats,
+  totalChats = null,
+  hasNextPage = false,
+  isFetchingNextPage = false,
+  onLoadMore,
   isLoading,
   isError,
   onRetry,
@@ -27,6 +37,19 @@ export function ChatSidebar({
   onCloseMobile,
   forceVisible = false,
 }: ChatSidebarProps) {
+  const handleScroll = (e: UIEvent<HTMLDivElement>) => {
+    if (!hasNextPage || isFetchingNextPage || !onLoadMore) return;
+    const el = e.currentTarget;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) {
+      onLoadMore();
+    }
+  };
+  const countLabel =
+    totalChats !== null
+      ? `(${chats.length.toLocaleString()} / ${totalChats.toLocaleString()})`
+      : chats.length > 0
+        ? `(${chats.length.toLocaleString()})`
+        : '';
   return (
     <>
       {mobileOpen && !forceVisible && (
@@ -48,7 +71,7 @@ export function ChatSidebar({
       >
         <div className="shrink-0 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-4 py-3">
           <h2 data-testid="sidebar-header" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Conversations {chats.length > 0 ? `(${chats.length})` : ''}
+            Conversations {countLabel}
           </h2>
           <button
             type="button"
@@ -87,6 +110,7 @@ export function ChatSidebar({
 
         <div
           data-testid="chat-list"
+          onScroll={handleScroll}
           className="flex-1 min-h-0 overflow-y-auto custom-scroll divide-y divide-slate-100 dark:divide-slate-800/80"
         >
           {isLoading ? (
@@ -145,12 +169,28 @@ export function ChatSidebar({
                     )}
                   </div>
                   <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                    <span className="truncate">{chat.last_message || 'No text preview'}</span>
-                    <span className="shrink-0 tabular-nums">{chat.message_count}</span>
+                    <span className="truncate">
+                      {chat.last_message || (chat.last_timestamp ? formatDate(chat.last_timestamp) : chat.remote_id)}
+                    </span>
+                    <span className="shrink-0 tabular-nums">{chat.message_count.toLocaleString()}</span>
                   </div>
                 </Link>
               );
             })
+          )}
+          {hasNextPage && onLoadMore && (
+            <div className="p-3 flex justify-center">
+              <button
+                type="button"
+                data-testid="chats-load-more"
+                disabled={isFetchingNextPage}
+                onClick={onLoadMore}
+                className="ui-btn-ghost text-xs min-h-[34px]"
+              >
+                {isFetchingNextPage && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {isFetchingNextPage ? 'Loading more...' : 'Load more chats'}
+              </button>
+            </div>
           )}
         </div>
       </aside>

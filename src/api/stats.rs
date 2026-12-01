@@ -114,6 +114,11 @@ pub async fn stats_handler(
     State(state): State<AppState>,
     Query(query): Query<StatsQuery>,
 ) -> impl IntoResponse {
+    let cache_key = format!("stats:{}", query.account.as_deref().unwrap_or(""));
+    if let Some((body, _)) = state.cache_get(&cache_key) {
+        return ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response();
+    }
+
     let guard = match state.reader_db().lock() {
         Ok(g) => g,
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "DB lock failed").into_response(),
@@ -304,7 +309,7 @@ pub async fn stats_handler(
                 (page_count.max(0) as u64) * (page_size.max(0) as u64)
             };
             let vec_cfg = &state.config.search.vector;
-            Json(StatsResponse {
+            let resp_payload = StatsResponse {
                 version: env!("CARGO_PKG_VERSION"),
                 build_time: option_env!("MYMESSAGES_BUILD_TIME").unwrap_or("unknown"),
                 commit: option_env!("MYMESSAGES_GIT_SHA").unwrap_or("unknown"),
@@ -333,8 +338,12 @@ pub async fn stats_handler(
                     dimensions: vec_cfg.dimensions,
                     embedded_messages,
                 },
-            })
-            .into_response()
+            };
+            if let Ok(body) = serde_json::to_string(&resp_payload) {
+                state.cache_put(cache_key, body.clone(), None);
+                return ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response();
+            }
+            Json(resp_payload).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
@@ -373,11 +382,21 @@ pub async fn stats_activity_handler(
     State(state): State<AppState>,
     axum::extract::Query(params): axum::extract::Query<ActivityQuery>,
 ) -> impl IntoResponse {
+    let limit = params.limit.unwrap_or(12).min(60) as i64;
+    let cache_key = format!(
+        "stats_activity:{}:{}:{}",
+        params.account.as_deref().unwrap_or(""),
+        params.source.as_deref().unwrap_or(""),
+        limit
+    );
+    if let Some((body, _)) = state.cache_get(&cache_key) {
+        return ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response();
+    }
+
     let guard = match state.reader_db().lock() {
         Ok(g) => g,
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "DB lock failed").into_response(),
     };
-    let limit = params.limit.unwrap_or(12).min(60) as i64;
     let scope_ids = crate::index::resolve_account_scope(
         guard.conn(),
         &state.config.accounts.groups,
@@ -413,6 +432,10 @@ pub async fn stats_activity_handler(
         .map(|rows| rows.flatten().collect())
         .unwrap_or_default();
     points.reverse();
+    if let Ok(body) = serde_json::to_string(&points) {
+        state.cache_put(cache_key, body.clone(), None);
+        return ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response();
+    }
     Json(points).into_response()
 }
 

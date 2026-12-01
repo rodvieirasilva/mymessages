@@ -15,7 +15,7 @@ pub struct ChatMessagesQuery {
     pub around: Option<i64>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Default)]
 pub struct ChatsFilter {
     pub source: Option<String>,
     pub account: Option<String>,
@@ -23,6 +23,8 @@ pub struct ChatsFilter {
     pub has_media: Option<bool>,
     pub media_type: Option<String>,
     pub is_from_me: Option<bool>,
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
 }
 
 #[utoipa::path(
@@ -43,6 +45,30 @@ pub async fn list_chats_handler(
     State(state): State<AppState>,
     Query(params): Query<ChatsFilter>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let cache_key = format!(
+        "chats:{}:{}:{}:{:?}:{}:{:?}:{:?}:{:?}",
+        params.source.as_deref().unwrap_or(""),
+        params.account.as_deref().unwrap_or(""),
+        params.query.as_deref().unwrap_or("").trim(),
+        params.has_media,
+        params.media_type.as_deref().unwrap_or(""),
+        params.is_from_me,
+        params.limit,
+        params.offset
+    );
+    if let Some((body, total_hdr)) = state.cache_get(&cache_key) {
+        return Ok((
+            [
+                (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
+                (
+                    axum::http::header::HeaderName::from_static("x-total-count"),
+                    total_hdr.unwrap_or_else(|| "0".into()),
+                ),
+            ],
+            body,
+        ));
+    }
+
     let db = state.reader_db().lock().map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
     })?;
@@ -54,7 +80,7 @@ pub async fn list_chats_handler(
     )
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to resolve account scope: {}", e)))?;
 
-    let chats = crate::index::list_chats_for_accounts(
+    let (chats, total) = crate::index::list_chats_paginated(
         db.conn(),
         params.source.as_deref(),
         None,
@@ -63,11 +89,25 @@ pub async fn list_chats_handler(
         params.has_media,
         params.media_type.as_deref(),
         params.is_from_me,
+        params.limit,
+        params.offset,
     ).map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to list chats: {}", e))
     })?;
 
-    Ok(Json(chats))
+    let body = serde_json::to_string(&chats).unwrap_or_else(|_| "[]".into());
+    let total_str = total.to_string();
+    state.cache_put(cache_key, body.clone(), Some(total_str.clone()));
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
+            (
+                axum::http::header::HeaderName::from_static("x-total-count"),
+                total_str,
+            ),
+        ],
+        body,
+    ))
 }
 
 #[utoipa::path(
@@ -182,7 +222,7 @@ mod tests {
 
         let resp_list = list_chats_handler(
             State(state.clone()),
-            Query(ChatsFilter { source: None, account: None, query: None, has_media: None, media_type: None, is_from_me: None }),
+            Query(ChatsFilter { limit: Some(50), offset: Some(0), ..Default::default() }),
         )
         .await
         .unwrap();
@@ -190,7 +230,13 @@ mod tests {
 
         let resp_list_filter = list_chats_handler(
             State(state.clone()),
-            Query(ChatsFilter { source: Some("whatsapp".into()), account: Some("default".into()), query: Some("test".into()), has_media: Some(false), media_type: None, is_from_me: None }),
+            Query(ChatsFilter {
+                source: Some("whatsapp".into()),
+                account: Some("default".into()),
+                query: Some("test".into()),
+                has_media: Some(false),
+                ..Default::default()
+            }),
         )
         .await
         .unwrap();

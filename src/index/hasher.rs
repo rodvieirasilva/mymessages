@@ -22,6 +22,33 @@ pub fn load_indexed_hashes(conn: &Connection) -> Result<HashSet<String>> {
     Ok(set)
 }
 
+/// Convert a hex content hash into a compact 64-bit key (8 bytes vs ~96 bytes per `String`).
+pub fn hash_to_u64_prefix(hash: &str) -> u64 {
+    if hash.len() >= 16 {
+        if let Ok(v) = u64::from_str_radix(&hash[..16], 16) {
+            return v;
+        }
+    }
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in hash.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+pub fn load_indexed_hash_prefixes(conn: &Connection) -> Result<HashSet<u64>> {
+    let mut stmt = conn
+        .prepare("SELECT content_hash FROM indexed_hashes")
+        .context("Failed to prepare load indexed hash prefixes query")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut set = HashSet::new();
+    for h in rows.flatten() {
+        set.insert(hash_to_u64_prefix(&h));
+    }
+    Ok(set)
+}
+
 pub fn record_hash(conn: &Connection, content_hash: &str) -> Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO indexed_hashes (content_hash) VALUES (?1)",

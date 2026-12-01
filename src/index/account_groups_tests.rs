@@ -190,12 +190,8 @@ async fn test_recursive_group_queries_across_all_api_handlers() {
     let chats_resp = list_chats_handler(
         State(state.clone()),
         Query(ChatsFilter {
-            source: None,
             account: Some("alex".into()),
-            query: None,
-            has_media: None,
-            media_type: None,
-            is_from_me: None,
+            ..Default::default()
         }),
     )
     .await

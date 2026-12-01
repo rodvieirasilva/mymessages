@@ -100,6 +100,7 @@ pub async fn set_account_alias_handler(
         (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to set alias: {}", e))
     })?;
     state.db_dirty.store(true, std::sync::atomic::Ordering::Release);
+    state.invalidate_cache();
     Ok(Json(SetAliasResponse {
         account_id,
         alias: saved,

@@ -8,6 +8,10 @@ import type { ChatSummary } from '../types';
 
 export interface ChatsPageProps {
   chats: ChatSummary[];
+  totalChats?: number | null;
+  hasNextPage?: boolean;
+  isFetchingNextPage?: boolean;
+  onLoadMore?: () => void;
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
@@ -21,6 +25,10 @@ export interface ChatsPageProps {
 
 export function ChatsPage({
   chats,
+  totalChats,
+  hasNextPage,
+  isFetchingNextPage,
+  onLoadMore,
   isLoading,
   isError,
   onRetry,
@@ -40,6 +48,10 @@ export function ChatsPage({
       <div className={`${chatId ? 'hidden md:flex' : 'flex w-full md:w-80'} min-h-0 shrink-0`}>
         <ChatSidebar
           chats={chats}
+          totalChats={totalChats}
+          hasNextPage={hasNextPage}
+          isFetchingNextPage={isFetchingNextPage}
+          onLoadMore={onLoadMore}
           isLoading={isLoading}
           isError={isError}
           onRetry={onRetry}
