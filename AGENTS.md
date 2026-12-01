@@ -68,7 +68,7 @@ mise run web:dev     # Run frontend Vite dev server
 ### Rule 2: Minimum 80% Test Coverage Gate (Before Every Commit & Push)
 - **Threshold**: All code additions must maintain **>= 80% line coverage** for both Rust and the Web frontend.
 - **Verification**: Always execute `mise run coverage` **before committing and pushing**.
-- **Test IDs**: Use `data-testid` attributes in UI components and query by `getByTestId` / `[data-testid=...]` in both E2E tests and unit tests (avoid brittle text or CSS-class selectors).
+- **Test IDs**: Declare `data-testid` attributes in UI components strictly for E2E and unit tests (`getByTestId` / `[data-testid=...]`); **never query `data-testid` in production application code** (they are automatically stripped from production Web builds).
 - **Coverage Commands**:
   - Rust: `cargo llvm-cov --fail-under-lines 80`
   - Web: `npm --prefix web run test:coverage` (vitest v8 reporter)
