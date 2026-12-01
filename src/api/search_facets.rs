@@ -50,8 +50,17 @@ pub fn compute_search_facets(
     conn: &rusqlite::Connection,
     compiled: &crate::index::CompiledQuery,
 ) -> Result<SearchFacetsResponse, String> {
+    compute_search_facets_with_limit(conn, compiled, 2000)
+}
+
+pub fn compute_search_facets_with_limit(
+    conn: &rusqlite::Connection,
+    compiled: &crate::index::CompiledQuery,
+    sample_limit: usize,
+) -> Result<SearchFacetsResponse, String> {
     let (from_joins, where_sql, params, _) = build_search_from_and_where(compiled);
     let param_refs: Vec<&dyn rusqlite::ToSql> = params.iter().map(|b| &**b).collect();
+    let lim = sample_limit.clamp(50, 10_000);
 
     let cte = format!(
         "WITH matched AS (
@@ -59,8 +68,7 @@ pub fn compute_search_facets(
                    ct.display_name AS sender_name, ct.remote_id AS sender_remote,
                    m.source_id, m.is_from_me
             {from_joins}{where_sql}
-            ORDER BY m.timestamp DESC
-            LIMIT 5000
+            LIMIT {lim}
         )"
     );
 

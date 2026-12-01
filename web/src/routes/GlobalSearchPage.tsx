@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { MessageSquare, Search, Users } from 'lucide-react';
+import { MessageSquare, Search, Sparkles, Users } from 'lucide-react';
 import { fetchGlobalSearch, fetchSearchFacets } from '../api';
 import { queryKeys } from '../api/queries';
 import { MessageCard } from '../components/MessageCard';
@@ -7,7 +7,7 @@ import { ActiveFilters } from '../components/search/ActiveFilters';
 import { DynamicFacets } from '../components/search/DynamicFacets';
 import { SpaLink } from '../components/ui/SpaLink';
 import { EmptyState, ErrorState, LoadingSpinner } from '../components/ui/States';
-import type { SearchFilters } from '../types';
+import type { SearchFilters, SearchMode } from '../types';
 
 export type SearchTab = 'all' | 'messages' | 'chats' | 'people';
 
@@ -48,25 +48,53 @@ export function GlobalSearchPage({
     { id: 'people', label: 'People', count: data?.people.length },
   ];
 
+  const activeMode: SearchMode = filters.mode ?? 'keyword';
+  const modes: Array<{ id: SearchMode; label: string }> = [
+    { id: 'keyword', label: 'Keyword' },
+    { id: 'hybrid', label: 'Hybrid' },
+    { id: 'semantic', label: 'Semantic' },
+  ];
+
   return (
     <div data-testid="global-search-page" className="flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-100 dark:bg-slate-950">
-      <div className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 pt-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            data-testid={`search-tab-${t.id}`}
-            onClick={() => onTabChange(t.id)}
-            className={`px-3 py-2 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-              tab === t.id
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            {t.label}
-            {t.count !== undefined ? ` (${t.count.toLocaleString()})` : ''}
-          </button>
-        ))}
+      <div className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 pt-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              data-testid={`search-tab-${t.id}`}
+              onClick={() => onTabChange(t.id)}
+              className={`px-3 py-2 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                tab === t.id
+                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {t.label}
+              {t.count !== undefined ? ` (${t.count.toLocaleString()})` : ''}
+            </button>
+          ))}
+        </div>
+        <div
+          role="group"
+          aria-label="Search mode"
+          className="flex items-center gap-1 pb-2"
+        >
+          {modes.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              data-testid={`search-mode-${m.id}`}
+              aria-pressed={activeMode === m.id}
+              onClick={() => onFiltersChange({ mode: m.id === 'keyword' ? undefined : m.id })}
+              className={activeMode === m.id ? 'ui-pill-active' : 'ui-pill'}
+            >
+              {m.id !== 'keyword' && <Sparkles className="h-3 w-3" />}
+              {m.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <DynamicFacets facets={facets} filters={filters} onChange={onFiltersChange} />

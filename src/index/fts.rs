@@ -126,6 +126,14 @@ pub fn build_search_from_and_where(
 }
 
 pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<SearchResult>> {
+    search_compiled_with_limit(conn, q, 500)
+}
+
+pub fn search_compiled_with_limit(
+    conn: &Connection,
+    q: &CompiledQuery,
+    fts_candidate_limit: usize,
+) -> Result<Vec<SearchResult>> {
     let (from_joins, where_sql, mut params, has_text) = build_search_from_and_where(q);
     let order_clause = if q.sort_asc { "ORDER BY m.timestamp ASC" } else { "ORDER BY m.timestamp DESC" };
     let snippet_col = if has_text {
@@ -139,13 +147,38 @@ pub fn search_compiled(conn: &Connection, q: &CompiledQuery) -> Result<Vec<Searc
     let p_offset = params.len() + 1;
     params.push(Box::new(q.offset as i64));
 
-    let sql = format!(
-        "SELECT
-            m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
-            m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me,
-            {snippet_col}, m.sender_id
-        {from_joins}{where_sql} {order_clause} LIMIT ?{p_limit} OFFSET ?{p_offset}"
-    );
+    let sql = if has_text && fts_candidate_limit > 0 {
+        let cap = fts_candidate_limit.max(q.limit + q.offset);
+        let non_fts_where = where_sql
+            .replace(" WHERE messages_fts MATCH ?1 AND ", " WHERE ")
+            .replace(" WHERE messages_fts MATCH ?1", "");
+        format!(
+            "WITH fts_hits AS (
+                SELECT message_id, snippet(messages_fts, 3, '<b>', '</b>', '...', 15) as snippet
+                FROM messages_fts
+                WHERE messages_fts MATCH ?1
+                ORDER BY rank
+                LIMIT {cap}
+            )
+            SELECT
+                m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
+                m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me,
+                f.snippet, m.sender_id
+            FROM fts_hits f
+            JOIN messages m ON m.id = f.message_id
+            JOIN conversations c ON c.id = m.conversation_id
+            JOIN contacts ct ON ct.id = m.sender_id
+            {non_fts_where} {order_clause} LIMIT ?{p_limit} OFFSET ?{p_offset}"
+        )
+    } else {
+        format!(
+            "SELECT
+                m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
+                m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me,
+                {snippet_col}, m.sender_id
+            {from_joins}{where_sql} {order_clause} LIMIT ?{p_limit} OFFSET ?{p_offset}"
+        )
+    };
 
     let param_refs: Vec<&dyn rusqlite::ToSql> = params.iter().map(|b| &**b).collect();
 

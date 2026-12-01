@@ -204,6 +204,20 @@ pub enum SearchExecError {
     Internal(anyhow::Error),
 }
 
+/// Map user-facing search `mode` (`keyword` | `hybrid` | `semantic`) into `(use_fts5, use_vector)`.
+pub fn resolve_search_mode(
+    mode: Option<&str>,
+    use_fts5: Option<bool>,
+    use_vector: Option<bool>,
+) -> (Option<bool>, Option<bool>) {
+    match mode.map(|m| m.trim().to_ascii_lowercase()).as_deref() {
+        Some("keyword") | Some("fts") | Some("fts5") => (Some(true), Some(false)),
+        Some("hybrid") => (Some(true), Some(true)),
+        Some("semantic") | Some("vector") => (Some(false), Some(true)),
+        _ => (use_fts5, use_vector),
+    }
+}
+
 /// Shared hybrid search execution & validation for both HTTP API and MCP tools.
 pub fn execute_hybrid_search(
     conn: &Connection,
@@ -235,7 +249,8 @@ pub fn execute_hybrid_search(
     }
 
     let fts_results = if want_fts5 {
-        crate::index::fts::search_compiled(conn, compiled).map_err(SearchExecError::Internal)?
+        crate::index::fts::search_compiled_with_limit(conn, compiled, cfg.fts_candidate_limit)
+            .map_err(SearchExecError::Internal)?
     } else {
         Vec::new()
     };
@@ -250,7 +265,8 @@ pub fn execute_hybrid_search(
             .into_iter()
             .next()
             .unwrap_or_default();
-        vector_search(conn, &qv, provider.model_name(), compiled.limit)
+        let top_k = compiled.limit.min(cfg.vector_top_k.max(1));
+        vector_search(conn, &qv, provider.model_name(), top_k)
             .map_err(SearchExecError::Internal)?
     } else {
         Vec::new()

@@ -20,6 +20,10 @@ readonly = false                 # true = disable all pollers, webhooks & backgr
 # Search & Optional Vector Embeddings
 [search]
 fts5_enabled = true
+fts_candidate_limit = 500          # Max FTS5 BM25 candidates fetched before timestamp sort
+vector_top_k = 50                  # Max top-K vector similarity results in semantic/hybrid search
+global_default_limit = 8           # Default per-group limit (messages/chats/people) in /v1/search/global
+facets_sample_limit = 2000         # Max matched rows sampled for contextual search facets
 
 [search.vector]
 enabled = false
@@ -31,18 +35,29 @@ batch_size = 64
 hybrid_weight = 0.5
 index_in_background = true
 
-# Ingestion & Performance Tuning
+# Observability (Prometheus metrics & debug SQL EXPLAIN)
+[observability]
+prometheus_enabled = true          # Expose Prometheus text metrics at GET /metrics
+debug_sql_explain = false          # Requires debug build or --features debug-tools; enables GET /v1/debug/sql-plans
+slow_query_ms = 250                # Threshold (ms) to log WARN SLOW API entries
+
+# Ingestion & SQLite Performance Tuning
 [ingestion]
 batch_size = 500
-io_workers = 0               # 0 = auto-detect CPU core count
+io_workers = 0                     # 0 = auto-detect CPU core count
 parallel_threshold = 4
 log_every_batches = 5
-sqlite_cache_kb = 32000
+sqlite_cache_kb = 32000            # Writer SQLite page cache (KiB)
+sqlite_read_cache_kb = 8000        # Per-reader SQLite page cache (KiB)
+sqlite_read_pool_size = 4          # Concurrent read-only SQLite connections (1..=16)
+sqlite_mmap_size_mb = 0            # 0 = disabled (safer on SMB/NAS); set 256 on local NVMe
+sqlite_busy_timeout_ms = 5000      # SQLite PRAGMA busy_timeout (ms)
 sqlite_synchronous = "NORMAL"
-memory_mode = false          # true = run SQLite in RAM & sync atomically to disk
+memory_mode = false                # true = run SQLite in RAM & sync atomically to disk
+check_integrity_on_startup = false # true = run full PRAGMA quick_check(1) scan on boot
 disk_sync_interval_seconds = 60
 batch_yield_ms = 5
-separate_read_connection = false # true = dedicated read-only connection (best with WAL)
+separate_read_connection = false   # true = dedicated read-only pool (best with WAL)
 
 # Modular list of storage targets
 [[storages]]

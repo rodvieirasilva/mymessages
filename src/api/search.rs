@@ -35,10 +35,6 @@ pub async fn search_unified_handler(
     Query(get_params): Query<SearchQuery>,
     body_bytes: Bytes,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
-    })?;
-
     let mut compiled = if method.as_str() == "QUERY" || method == Method::POST {
         if !body_bytes.is_empty() {
             let req: SearchRequest = serde_json::from_slice(&body_bytes).map_err(|e| {
@@ -54,26 +50,35 @@ pub async fn search_unified_handler(
         return Err((StatusCode::METHOD_NOT_ALLOWED, "Method not allowed. Use GET, POST, or QUERY.".into()));
     };
 
-    crate::index::apply_account_scope_to_query(
-        db.conn(),
-        &state.config.accounts.groups,
-        &mut compiled,
-    )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+    let results = tokio::task::spawn_blocking(move || {
+        let db = state.reader_db().lock().map_err(|e| {
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        })?;
+        crate::index::apply_account_scope_to_query(
+            db.conn(),
+            &state.config.accounts.groups,
+            &mut compiled,
+        )
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
 
-    let results = execute_hybrid_search(
-        db.conn(),
-        &state.config.search,
-        &compiled,
-        &get_params.query,
-        get_params.use_fts5,
-        get_params.use_vector,
-        get_params.merge_results,
-    )
-    .map_err(|e| match e {
-        SearchExecError::InvalidRequest(msg) => (StatusCode::BAD_REQUEST, msg),
-        SearchExecError::Internal(err) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Search failed: {}", err)),
-    })?;
+        execute_hybrid_search(
+            db.conn(),
+            &state.config.search,
+            &compiled,
+            &get_params.query,
+            get_params.use_fts5,
+            get_params.use_vector,
+            get_params.merge_results,
+        )
+        .map_err(|e| match e {
+            SearchExecError::InvalidRequest(msg) => (StatusCode::BAD_REQUEST, msg),
+            SearchExecError::Internal(err) => {
+                (StatusCode::INTERNAL_SERVER_ERROR, format!("Search failed: {}", err))
+            }
+        })
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Search task error: {}", e)))??;
 
     Ok(Json(results))
 }

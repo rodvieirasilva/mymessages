@@ -112,8 +112,12 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
                 req.metadata = Some(map);
             }
 
-            let use_fts5 = args.get("use_fts5").and_then(|v| v.as_bool());
-            let use_vector = args.get("use_vector").and_then(|v| v.as_bool());
+            let mode = args.get("mode").and_then(|v| v.as_str());
+            let (use_fts5, use_vector) = crate::index::vector::resolve_search_mode(
+                mode,
+                args.get("use_fts5").and_then(|v| v.as_bool()),
+                args.get("use_vector").and_then(|v| v.as_bool()),
+            );
             let merge_results = args.get("merge_results").and_then(|v| v.as_bool());
             let raw_q = args.get("query").and_then(|q| q.as_str()).unwrap_or("");
             let mut compiled = req.compile();

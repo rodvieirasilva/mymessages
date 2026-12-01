@@ -198,6 +198,26 @@ path = "./data/messages.sqlite3"
 enabled = true
 webhook_path = "/v1/webhook/evolution"
 
+[search]
+fts5_enabled = true
+fts_candidate_limit = 500   # Max FTS5 BM25 candidates before timestamp sort
+vector_top_k = 50           # Max top-K vector results (mode=hybrid|semantic)
+global_default_limit = 8    # Default per-group limit in /v1/search/global
+facets_sample_limit = 2000  # Max matched rows sampled for search facets
+
+[observability]
+prometheus_enabled = true   # Expose Prometheus metrics at GET /metrics
+debug_sql_explain = false   # Requires debug build or --features debug-tools
+slow_query_ms = 250
+
+[ingestion]
+sqlite_cache_kb = 32000
+sqlite_read_cache_kb = 8000
+sqlite_read_pool_size = 4
+sqlite_mmap_size_mb = 0
+sqlite_busy_timeout_ms = 5000
+check_integrity_on_startup = false
+
 [adapters.waha]
 enabled = true
 webhook_path = "/v1/webhook/waha"
