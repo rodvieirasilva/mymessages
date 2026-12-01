@@ -58,3 +58,27 @@ jobs:
 
       - name: Build Rust Release Binary
         run: cargo build --release
+
+      - name: Validate Anonymized Perf Scripts & Verify Production TestID Stripping
+        run: |
+          node --check tests/perf/profile_site.mjs
+          if grep -rq 'data-testid' web/dist/assets/*.js; then
+            echo "ERROR: data-testid leaked into production web bundle!"
+            exit 1
+          fi
+
+      - name: Run Hurl Anonymized API Smoke Suite Against Release Binary
+        run: |
+          curl -sSL https://github.com/Orange-OpenSource/hurl/releases/download/6.1.1/hurl-6.1.1-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /tmp
+          export PATH="/tmp/hurl-6.1.1-x86_64-unknown-linux-gnu/bin:$PATH"
+          ./target/release/mymessages serve --port 18765 --data-dir /tmp/ci_hurl_data &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18765/v1/health | grep -q '"ok"'; then break; fi
+            sleep 0.5
+          done
+          hurl --test --variable base_url=http://127.0.0.1:18765 tests/perf/api_smoke.hurl
+          # Confirm debug SQL EXPLAIN is compiled out in release builds (must return 404)
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18765/v1/debug/sql-plans)
+          test "$STATUS" = "404"

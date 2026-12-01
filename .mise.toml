@@ -47,7 +47,7 @@ run = "cargo test --test e2e_*"
 
 [tasks."e2e:web"]
 description = "Run multi-viewport headless browser E2E verification"
-depends = ["web:build"]
+depends = ["web:build:debug"]
 run = "node scripts/e2e_browser.mjs"
 
 [tasks."web:dev"]
@@ -55,22 +55,27 @@ description = "Start Vite development server"
 run = "npm --prefix web run dev"
 
 [tasks."web:build"]
-description = "Build production web assets"
+description = "Build minified production web assets (strips data-testid)"
+run = "npm --prefix web run build"
+
+[tasks."web:build:debug"]
+description = "Build web assets preserving data-testid for E2E, screenshots, and profiling"
+env = { VITE_KEEP_TESTIDS = "1" }
 run = "npm --prefix web run build"
 
 [tasks.build]
-description = "Build web assets and release binary"
+description = "Build web assets and release binary (debug SQL tools compiled out)"
 depends = ["web:build"]
 run = "cargo build --release"
 
 [tasks.screenshot]
 description = "Capture and update WebUI screenshots (dark & light themes)"
-depends = ["web:build"]
+depends = ["web:build:debug"]
 run = "node scripts/capture_screenshot.mjs"
 
 [tasks.gif]
 description = "Generate animated GIF demo of real-time search & filtering"
-depends = ["web:build"]
+depends = ["web:build:debug"]
 run = "node scripts/generate_demo_gif.mjs"
 
 [tasks.dev]
@@ -78,9 +83,26 @@ description = "Run development backend server"
 run = "cargo run -- serve"
 
 [tasks.build-windows]
-description = "Cross-compile Windows x86_64 .exe locally (requires cargo-xwin + x86_64-pc-windows-msvc target)"
+description = "Cross-compile Windows x86_64 release .exe (stripped production UI, no debug SQL tools)"
 depends = ["web:build"]
 run = "cargo xwin build --release --target x86_64-pc-windows-msvc"
+
+[tasks."build-windows:debug"]
+description = "Cross-compile Windows x86_64 .exe with debug-tools feature & testids for live profiling"
+depends = ["web:build:debug"]
+run = "cargo xwin build --release --features debug-tools --target x86_64-pc-windows-msvc"
+
+[tasks."perf:site"]
+description = "Run anonymized positional browser profiler against BASE_URL (default http://127.0.0.1:8765)"
+run = "node tests/perf/profile_site.mjs ${BASE_URL:-http://127.0.0.1:8765}"
+
+[tasks."perf:k6"]
+description = "Run anonymized Grafana k6 API load/SLA profile against BASE_URL"
+run = "k6 run -e BASE_URL=${BASE_URL:-http://127.0.0.1:8765} tests/perf/k6_profile.js"
+
+[tasks."perf:hurl"]
+description = "Run anonymized Hurl API smoke & timing suite against BASE_URL"
+run = "hurl --test --variable base_url=${BASE_URL:-http://127.0.0.1:8765} tests/perf/api_smoke.hurl"
 
 [tasks.setup-windows]
 description = "Install cargo-xwin and the x86_64-pc-windows-msvc target for local Windows cross-compilation"

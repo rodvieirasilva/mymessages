@@ -14,7 +14,7 @@ export function useGlobalShortcuts(onEscape?: () => void) {
         target?.isContentEditable;
       if ((e.key === '/' && !isInput) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
         e.preventDefault();
-        const searchEl = document.querySelector<HTMLInputElement>('[data-testid="search-input"]');
+        const searchEl = document.querySelector<HTMLInputElement>('#global-search-input');
         searchEl?.focus();
         searchEl?.select();
       }

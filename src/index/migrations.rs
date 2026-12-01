@@ -186,6 +186,23 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             [],
         )?;
     }
+
+    let v9_done: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 9)",
+        [],
+        |r| r.get(0),
+    )?;
+    if !v9_done {
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_attachments_media_msg ON attachments(media_type, message_id);
+             CREATE INDEX IF NOT EXISTS idx_messages_acct_ts_from ON messages(account_id, timestamp, is_from_me);
+             CREATE INDEX IF NOT EXISTS idx_embeddings_msg_id ON message_embeddings(message_id);",
+        )?;
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name) VALUES (9, '009_perf_covering_indexes')",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -202,7 +219,7 @@ mod tests {
             .conn()
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, (MIGRATIONS.len() + 3) as i64);
+        assert_eq!(count, (MIGRATIONS.len() + 4) as i64);
         for table in TIMESTAMP_TABLES {
             assert!(has_column(db.conn(), table, "created_at").unwrap(), "{table} missing created_at");
             assert!(has_column(db.conn(), table, "updated_at").unwrap(), "{table} missing updated_at");

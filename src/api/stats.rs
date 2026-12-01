@@ -137,11 +137,36 @@ pub async fn stats_handler(
             .into_response();
     }
 
+    let state_bg = state.clone();
+    let cache_key_bg = cache_key.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        compute_stats_blocking(&state_bg, &query, include_activity, activity_limit, &cache_key_bg)
+    })
+    .await;
+
+    match res {
+        Ok(Ok((body, server_timing))) => (
+            [
+                (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
+                (axum::http::header::HeaderName::from_static("server-timing"), server_timing),
+            ],
+            body,
+        )
+            .into_response(),
+        Ok(Err(msg)) => (StatusCode::INTERNAL_SERVER_ERROR, msg).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Stats task failed: {}", e)).into_response(),
+    }
+}
+
+fn compute_stats_blocking(
+    state: &AppState,
+    query: &StatsQuery,
+    include_activity: bool,
+    activity_limit: i64,
+    cache_key: &str,
+) -> Result<(String, String), String> {
     let t_total = std::time::Instant::now();
-    let guard = match state.reader_db().lock() {
-        Ok(g) => g,
-        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "DB lock failed").into_response(),
-    };
+    let guard = state.reader_db().lock().map_err(|_| "DB lock failed".to_string())?;
     let conn = guard.conn();
 
     let scope_ids = crate::index::resolve_account_scope(
@@ -261,11 +286,11 @@ pub async fn stats_handler(
         .unwrap_or((0, 0));
     let conv_ms = t_conv.elapsed().as_millis();
 
-    // 3. Single-pass chat rankings -> derives BOTH recent_chats (top 5 by last_ts) and top_chats (top 5 by cnt)
+    // 3. Single-pass chat rankings -> COUNT(*) stays on covering index idx_messages_conv_ts!
     let t_chats = std::time::Instant::now();
     let mut chat_rows: Vec<(String, Option<String>, String, i64, i64)> = conn
         .prepare(
-            "SELECT c.id, c.name, c.source_id, MAX(m.timestamp) as last_ts, COUNT(m.id) as cnt
+            "SELECT c.id, c.name, c.source_id, MAX(m.timestamp) as last_ts, COUNT(*) as cnt
              FROM messages m
              JOIN conversations c ON c.id = m.conversation_id
              WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
@@ -449,18 +474,9 @@ pub async fn stats_handler(
         },
         monthly_activity,
     };
-    if let Ok(body) = serde_json::to_string(&resp_payload) {
-        state.cache_put(cache_key, body.clone(), None);
-        return (
-            [
-                (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
-                (axum::http::header::HeaderName::from_static("server-timing"), server_timing),
-            ],
-            body,
-        )
-            .into_response();
-    }
-    Json(resp_payload).into_response()
+    let body = serde_json::to_string(&resp_payload).map_err(|e| e.to_string())?;
+    state.cache_put(cache_key.to_string(), body.clone(), None);
+    Ok((body, server_timing))
 }
 
 #[derive(Debug, serde::Deserialize)]

@@ -95,82 +95,90 @@ pub async fn list_people_handler(
         ));
     }
 
-    let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
-    })?;
+    let state_bg = state.clone();
+    let cache_key_bg = cache_key.clone();
+    let sort_key_owned = sort_key.to_string();
+    let (body, total_str) = tokio::task::spawn_blocking(move || {
+        let db = state_bg.reader_db().lock().map_err(|e| {
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        })?;
 
-    let q_pat = params
-        .query
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("%{}%", s));
+        let q_pat = params
+            .query
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("%{}%", s));
 
-    let scope_ids = crate::index::resolve_account_scope(
-        db.conn(),
-        &state.config.accounts.groups,
-        params.account.as_deref(),
-    )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
-    let acct_json = crate::index::account_ids_json(scope_ids.as_deref());
-
-    let order_by = match sort_key {
-        "name" => "COALESCE(NULLIF(ct.display_name, ''), ct.remote_id) COLLATE NOCASE ASC",
-        "chats" => "chat_count DESC, total_messages DESC",
-        _ => "total_messages DESC",
-    };
-
-    let sql = format!(
-        "WITH grouped AS (
-             SELECT ct.id, ct.display_name, ct.remote_id,
-                    COUNT(m.id) as total_messages,
-                    COUNT(DISTINCT m.conversation_id) as chat_count
-             FROM contacts ct
-             JOIN messages m ON m.sender_id = ct.id
-             WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
-               AND (?2 IS NULL OR m.source_id = ?2)
-               AND (?3 IS NULL OR ct.display_name LIKE ?3 OR ct.remote_id LIKE ?3)
-             GROUP BY ct.id
-         )
-         SELECT id, display_name, remote_id, total_messages, chat_count,
-                COUNT(*) OVER() AS total_count
-         FROM grouped ct
-         ORDER BY {order_by}
-         LIMIT ?4 OFFSET ?5"
-    );
-
-    let mut stmt = db
-        .conn()
-        .prepare(&sql)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query prepare error: {}", e)))?;
-
-    let mut total: i64 = 0;
-    let rows = stmt
-        .query_map(
-            rusqlite::params![acct_json.as_deref(), params.source, q_pat, limit, offset],
-            |r| {
-                Ok((
-                    PersonSummary {
-                        id: r.get(0)?,
-                        display_name: r.get(1)?,
-                        remote_id: r.get(2)?,
-                        total_messages: r.get(3)?,
-                        chat_count: r.get(4)?,
-                    },
-                    r.get::<_, i64>(5)?,
-                ))
-            },
+        let scope_ids = crate::index::resolve_account_scope(
+            db.conn(),
+            &state_bg.config.accounts.groups,
+            params.account.as_deref(),
         )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query error: {}", e)))?;
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+        let acct_json = crate::index::account_ids_json(scope_ids.as_deref());
 
-    let mut people = Vec::new();
-    for (p, t) in rows.flatten() {
-        total = t;
-        people.push(p);
-    }
-    let body = serde_json::to_string(&people).unwrap_or_else(|_| "[]".into());
-    let total_str = total.to_string();
-    state.cache_put(cache_key, body.clone(), Some(total_str.clone()));
+        let order_by = match sort_key_owned.as_str() {
+            "name" => "COALESCE(NULLIF(ct.display_name, ''), ct.remote_id) COLLATE NOCASE ASC",
+            "chats" => "chat_count DESC, total_messages DESC",
+            _ => "total_messages DESC",
+        };
+
+        let sql = format!(
+            "WITH grouped AS (
+                 SELECT ct.id, ct.display_name, ct.remote_id,
+                        COUNT(*) as total_messages,
+                        COUNT(DISTINCT m.conversation_id) as chat_count
+                 FROM contacts ct
+                 JOIN messages m ON m.sender_id = ct.id
+                 WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
+                   AND (?2 IS NULL OR m.source_id = ?2)
+                   AND (?3 IS NULL OR ct.display_name LIKE ?3 OR ct.remote_id LIKE ?3)
+                 GROUP BY ct.id
+             )
+             SELECT id, display_name, remote_id, total_messages, chat_count,
+                    COUNT(*) OVER() AS total_count
+             FROM grouped ct
+             ORDER BY {order_by}
+             LIMIT ?4 OFFSET ?5"
+        );
+
+        let mut stmt = db
+            .conn()
+            .prepare(&sql)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query prepare error: {}", e)))?;
+
+        let mut total: i64 = 0;
+        let rows = stmt
+            .query_map(
+                rusqlite::params![acct_json.as_deref(), params.source, q_pat, limit, offset],
+                |r| {
+                    Ok((
+                        PersonSummary {
+                            id: r.get(0)?,
+                            display_name: r.get(1)?,
+                            remote_id: r.get(2)?,
+                            total_messages: r.get(3)?,
+                            chat_count: r.get(4)?,
+                        },
+                        r.get::<_, i64>(5)?,
+                    ))
+                },
+            )
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query error: {}", e)))?;
+
+        let mut people = Vec::new();
+        for (p, t) in rows.flatten() {
+            total = t;
+            people.push(p);
+        }
+        let body = serde_json::to_string(&people).unwrap_or_else(|_| "[]".into());
+        let total_str = total.to_string();
+        state_bg.cache_put(cache_key_bg, body.clone(), Some(total_str.clone()));
+        Ok::<(String, String), (StatusCode, String)>((body, total_str))
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("People task error: {}", e)))??;
     Ok((
         [
             (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
