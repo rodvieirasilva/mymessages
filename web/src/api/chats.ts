@@ -1,5 +1,5 @@
 import type { ChatSummary, SearchResult } from '../types';
-import { BASE_URL, fetchJson } from './client';
+import { BASE_URL, fetchJson, fetchJsonWithTotal } from './client';
 
 export interface ChatMessagesParams {
   before?: number;
@@ -18,7 +18,7 @@ export async function fetchChats(
   source?: string,
   query?: string,
   account?: string,
-  extra?: { has_media?: boolean; media_type?: string; is_from_me?: boolean },
+  extra?: { has_media?: boolean; media_type?: string; is_from_me?: boolean; limit?: number; offset?: number },
   signal?: AbortSignal,
 ): Promise<ChatSummary[]> {
   const params = new URLSearchParams();
@@ -28,8 +28,35 @@ export async function fetchChats(
   if (extra?.has_media !== undefined) params.set('has_media', String(extra.has_media));
   if (extra?.media_type) params.set('media_type', extra.media_type);
   if (extra?.is_from_me !== undefined) params.set('is_from_me', String(extra.is_from_me));
+  if (extra?.limit !== undefined) params.set('limit', String(extra.limit));
+  if (extra?.offset !== undefined) params.set('offset', String(extra.offset));
   const suffix = params.toString() ? `?${params.toString()}` : '';
   return fetchJson<ChatSummary[]>(`/chats${suffix}`, { signal }, 'Failed to fetch chats');
+}
+
+export async function fetchChatsPage(
+  source?: string,
+  query?: string,
+  account?: string,
+  extra?: { has_media?: boolean; media_type?: string; is_from_me?: boolean; limit?: number; offset?: number },
+  signal?: AbortSignal,
+): Promise<{ items: ChatSummary[]; total: number | null }> {
+  const params = new URLSearchParams();
+  if (source) params.set('source', source);
+  if (query) params.set('query', query);
+  if (account) params.set('account', account);
+  if (extra?.has_media !== undefined) params.set('has_media', String(extra.has_media));
+  if (extra?.media_type) params.set('media_type', extra.media_type);
+  if (extra?.is_from_me !== undefined) params.set('is_from_me', String(extra.is_from_me));
+  if (extra?.limit !== undefined) params.set('limit', String(extra.limit));
+  if (extra?.offset !== undefined) params.set('offset', String(extra.offset));
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  const { data, total } = await fetchJsonWithTotal<ChatSummary[]>(
+    `/chats${suffix}`,
+    { signal },
+    'Failed to fetch chats',
+  );
+  return { items: data, total };
 }
 
 export async function fetchChatMessages(

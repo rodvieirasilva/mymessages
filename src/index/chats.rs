@@ -59,6 +59,34 @@ pub fn list_chats_for_accounts(
     media_type: Option<&str>,
     is_from_me: Option<bool>,
 ) -> Result<Vec<ChatSummary>> {
+    let (list, _) = list_chats_paginated(
+        conn,
+        source_filter,
+        account_filter,
+        account_ids,
+        query_filter,
+        has_media,
+        media_type,
+        is_from_me,
+        None,
+        None,
+    )?;
+    Ok(list)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn list_chats_paginated(
+    conn: &Connection,
+    source_filter: Option<&str>,
+    account_filter: Option<&str>,
+    account_ids: Option<&[String]>,
+    query_filter: Option<&str>,
+    has_media: Option<bool>,
+    media_type: Option<&str>,
+    is_from_me: Option<bool>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+) -> Result<(Vec<ChatSummary>, i64)> {
     let clean_query = query_filter.unwrap_or("").trim();
     let (effective_source, effective_account, query_term) = if clean_query.is_empty() {
         (
@@ -83,30 +111,45 @@ pub fn list_chats_for_accounts(
         (src, acct, term)
     };
 
+    let limit_i64 = limit.map(|l| l.min(500) as i64).unwrap_or(-1);
+    let offset_i64 = offset.unwrap_or(0) as i64;
+
     let sql = "
-        SELECT 
-            c.id, c.source_id, c.account_id, c.remote_id, c.name, c.is_group,
-            count(m.id) as msg_count,
-            (SELECT body FROM messages WHERE conversation_id = c.id ORDER BY timestamp DESC LIMIT 1) as last_msg,
-            max(m.timestamp) as last_ts
-        FROM conversations c
-        LEFT JOIN messages m ON m.conversation_id = c.id
-        WHERE (?1 IS NULL OR c.source_id LIKE ?1)
-          AND (?2 IS NULL OR c.account_id LIKE ?2)
-          AND (?7 IS NULL OR c.account_id IN (SELECT value FROM json_each(?7)))
-          AND (?3 IS NULL OR (
-              c.name LIKE ?3
-              OR c.remote_id LIKE ?3
-          ))
-          AND (?4 IS NULL AND ?5 IS NULL AND ?6 IS NULL OR EXISTS (
-              SELECT 1 FROM messages m3
-              WHERE m3.conversation_id = c.id
-                AND (?4 IS NULL OR m3.has_attachments = ?4)
-                AND (?5 IS NULL OR EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m3.id AND a.media_type LIKE ?5))
-                AND (?6 IS NULL OR m3.is_from_me = ?6)
-          ))
-        GROUP BY c.id
-        ORDER BY last_ts DESC NULLS LAST
+        WITH ranked AS (
+            SELECT
+                c.id, c.source_id, c.account_id, c.remote_id, c.name, c.is_group,
+                (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS msg_count,
+                (SELECT MAX(m.timestamp) FROM messages m WHERE m.conversation_id = c.id) AS last_ts
+            FROM conversations c
+            WHERE (?1 IS NULL OR c.source_id LIKE ?1)
+              AND (?2 IS NULL OR c.account_id LIKE ?2)
+              AND (?7 IS NULL OR c.account_id IN (SELECT value FROM json_each(?7)))
+              AND (?3 IS NULL OR (
+                  c.name LIKE ?3
+                  OR c.remote_id LIKE ?3
+              ))
+              AND (?4 IS NULL AND ?5 IS NULL AND ?6 IS NULL OR EXISTS (
+                  SELECT 1 FROM messages m3
+                  WHERE m3.conversation_id = c.id
+                    AND (?4 IS NULL OR m3.has_attachments = ?4)
+                    AND (?5 IS NULL OR EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m3.id AND a.media_type LIKE ?5))
+                    AND (?6 IS NULL OR m3.is_from_me = ?6)
+              ))
+        ),
+        paged AS (
+            SELECT id, source_id, account_id, remote_id, name, is_group, msg_count, last_ts,
+                   COUNT(*) OVER() AS total_count
+            FROM ranked
+            ORDER BY last_ts DESC NULLS LAST
+            LIMIT ?8 OFFSET ?9
+        )
+        SELECT
+            p.id, p.source_id, p.account_id, p.remote_id, p.name, p.is_group,
+            p.msg_count,
+            NULL AS last_msg,
+            p.last_ts,
+            p.total_count
+        FROM paged p
     ";
 
     let src_pat = effective_source.as_deref().map(to_like_pattern);
@@ -125,27 +168,35 @@ pub fn list_chats_for_accounts(
             media_pat.as_deref(),
             is_from_me,
             acct_ids_json.as_deref(),
+            limit_i64,
+            offset_i64,
         ],
         |row| {
-            Ok(ChatSummary {
-                id: row.get(0)?,
-                source_id: row.get(1)?,
-                account_id: row.get(2)?,
-                remote_id: row.get(3)?,
-                name: row.get(4)?,
-                is_group: row.get(5)?,
-                message_count: row.get(6)?,
-                last_message: row.get(7)?,
-                last_timestamp: row.get(8)?,
-            })
+            Ok((
+                ChatSummary {
+                    id: row.get(0)?,
+                    source_id: row.get(1)?,
+                    account_id: row.get(2)?,
+                    remote_id: row.get(3)?,
+                    name: row.get(4)?,
+                    is_group: row.get(5)?,
+                    message_count: row.get(6)?,
+                    last_message: row.get(7)?,
+                    last_timestamp: row.get(8)?,
+                },
+                row.get::<_, i64>(9)?,
+            ))
         },
     )?;
 
     let mut list = Vec::new();
+    let mut total = 0i64;
     for row in rows {
-        list.push(row?);
+        let (chat, t) = row?;
+        total = t;
+        list.push(chat);
     }
-    Ok(list)
+    Ok((list, total))
 }
 
 pub fn get_chat_messages(

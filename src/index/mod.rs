@@ -26,11 +26,15 @@ pub use accounts::{
     list_accounts, list_accounts_with_aliases, set_account_alias, sync_account_aliases, AccountSummary,
 };
 pub use chats::{
-    get_chat_messages, get_chat_messages_window, list_chats, list_chats_for_accounts, ChatSummary,
+    get_chat_messages, get_chat_messages_window, list_chats, list_chats_for_accounts,
+    list_chats_paginated, ChatSummary,
 };
 pub use db::Database;
 pub use fts::{get_message_attachments, search_compiled, search_messages, AttachmentInfo, SearchQuery, SearchResult};
-pub use hasher::{is_hash_indexed, load_indexed_hashes, record_hash};
+pub use hasher::{
+    hash_to_u64_prefix, is_hash_indexed, load_indexed_hash_prefixes, load_indexed_hashes,
+    record_hash,
+};
 pub use lucene::parse_lucene_string;
 pub use query_dsl::{BoolQuery, CompiledQuery, QueryNode, QueryStringClause, RangeClause, SearchRequest};
 pub use reindex::{reindex_from_folder, reindex_from_maildir, ReindexReport, ReindexSource, ReindexTarget};

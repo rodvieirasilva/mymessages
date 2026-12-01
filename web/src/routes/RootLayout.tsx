@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { createContext, useCallback, useEffect, useState } from 'react';
-import { fetchAccounts, fetchAccountTree, fetchChats, fetchIngestionStatus } from '../api';
+import { fetchAccounts, fetchAccountTree, fetchChatsPage, fetchIngestionStatus } from '../api';
 import { queryKeys } from '../api/queries';
 import { ChatSidebar } from '../components/ChatSidebar';
 import { FacetBar } from '../components/FacetBar';
@@ -19,6 +19,10 @@ export interface AppContextValue {
   filters: SearchFilters;
   updateFilters: (patch: Partial<SearchFilters>) => void;
   chats: ChatSummary[];
+  chatsTotal: number | null;
+  hasMoreChats: boolean;
+  loadingMoreChats: boolean;
+  loadMoreChats: () => void;
   chatsLoading: boolean;
   chatsError: boolean;
   refetchChats: () => void;
@@ -31,6 +35,10 @@ export const AppContext = createContext<AppContextValue>({
   filters: { query: '' },
   updateFilters: () => {},
   chats: [],
+  chatsTotal: null,
+  hasMoreChats: false,
+  loadingMoreChats: false,
+  loadMoreChats: () => {},
   chatsLoading: false,
   chatsError: false,
   refetchChats: () => {},
@@ -107,11 +115,16 @@ function RootShell() {
     refetchInterval: isSyncing ? 5000 : false,
   });
 
+  const CHATS_PAGE_SIZE = 50;
+  const needsChats = isMessagesHome || pathname.startsWith('/chats');
   const effectiveChatQuery = debouncedChatFilter || (isMessagesHome ? filters.query.trim() : '') || undefined;
-  const chatsQuery = useQuery({
+  const chatsQuery = useInfiniteQuery({
     queryKey: queryKeys.chats(filters, effectiveChatQuery),
-    queryFn: ({ signal }) =>
-      fetchChats(
+    initialPageParam: 0,
+    enabled: needsChats,
+    staleTime: 30_000,
+    queryFn: ({ pageParam, signal }) =>
+      fetchChatsPage(
         filters.source,
         effectiveChatQuery,
         filters.account,
@@ -119,11 +132,21 @@ function RootShell() {
           has_media: filters.has_media,
           media_type: filters.media_type,
           is_from_me: filters.is_from_me,
+          limit: CHATS_PAGE_SIZE,
+          offset: pageParam,
         },
         signal,
       ),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, p) => sum + p.items.length, 0);
+      if (lastPage.total !== null) return loaded < lastPage.total ? loaded : undefined;
+      return lastPage.items.length === CHATS_PAGE_SIZE ? loaded : undefined;
+    },
     refetchInterval: isSyncing ? 5000 : false,
   });
+  const chatPages = chatsQuery.data?.pages ?? [];
+  const chatsList = chatPages.flatMap((p) => p.items);
+  const chatsTotal = chatPages[0]?.total ?? null;
 
   const updateFilters = (patch: Partial<SearchFilters>) => {
     setFilters((prev) => ({ ...prev, ...patch }));
@@ -151,7 +174,11 @@ function RootShell() {
       value={{
         filters,
         updateFilters,
-        chats: chatsQuery.data ?? [],
+        chats: chatsList,
+        chatsTotal,
+        hasMoreChats: Boolean(chatsQuery.hasNextPage),
+        loadingMoreChats: chatsQuery.isFetchingNextPage,
+        loadMoreChats: () => void chatsQuery.fetchNextPage(),
         chatsLoading: chatsQuery.isLoading,
         chatsError: chatsQuery.isError,
         refetchChats: () => void chatsQuery.refetch(),
@@ -184,7 +211,11 @@ function RootShell() {
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {isMessagesHome && (
             <ChatSidebar
-              chats={chatsQuery.data ?? []}
+              chats={chatsList}
+              totalChats={chatsTotal}
+              hasNextPage={Boolean(chatsQuery.hasNextPage)}
+              isFetchingNextPage={chatsQuery.isFetchingNextPage}
+              onLoadMore={() => void chatsQuery.fetchNextPage()}
               isLoading={chatsQuery.isLoading}
               isError={chatsQuery.isError}
               onRetry={() => void chatsQuery.refetch()}

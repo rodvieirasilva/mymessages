@@ -50,6 +50,10 @@ function ChatsIndexComponent() {
   return (
     <ChatsPage
       chats={ctx.chats}
+      totalChats={ctx.chatsTotal}
+      hasNextPage={ctx.hasMoreChats}
+      isFetchingNextPage={ctx.loadingMoreChats}
+      onLoadMore={ctx.loadMoreChats}
       isLoading={ctx.chatsLoading}
       isError={ctx.chatsError}
       onRetry={ctx.refetchChats}
@@ -67,6 +71,10 @@ function ChatRouteComponent() {
   return (
     <ChatsPage
       chats={ctx.chats}
+      totalChats={ctx.chatsTotal}
+      hasNextPage={ctx.hasMoreChats}
+      isFetchingNextPage={ctx.loadingMoreChats}
+      onLoadMore={ctx.loadMoreChats}
       isLoading={ctx.chatsLoading}
       isError={ctx.chatsError}
       onRetry={ctx.refetchChats}

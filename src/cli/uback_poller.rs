@@ -1,12 +1,13 @@
+use std::collections::HashSet;
 use std::sync::atomic::Ordering;
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
 use crate::adapters::UbackAdapter;
 use crate::api::state::AppState;
 use crate::config::{expand_tilde, CredentialsStore};
-use crate::index::load_indexed_hashes;
+use crate::index::{hash_to_u64_prefix, load_indexed_hash_prefixes};
 use crate::models::CanonicalMessage;
 use crate::storage::StoragePipeline;
 
@@ -32,6 +33,8 @@ pub fn spawn_uback_poller(state: AppState) {
         None
     };
 
+    let hash_cache: Arc<Mutex<Option<HashSet<u64>>>> = Arc::new(Mutex::new(None));
+
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs));
         loop {
@@ -40,7 +43,11 @@ pub fn spawn_uback_poller(state: AppState) {
             let root = backup_root.clone();
             let cfg_clone = uback_cfg.clone();
             let tx_clone = maildir_tx.clone();
-            let res = tokio::task::spawn_blocking(move || run_uback_pass(&st, root, cfg_clone, tx_clone)).await;
+            let cache_clone = hash_cache.clone();
+            let res = tokio::task::spawn_blocking(move || {
+                run_uback_pass_cached(&st, root, cfg_clone, tx_clone, Some(&cache_clone))
+            })
+            .await;
 
             if let Ok(mut ing) = state.ingestion.lock() {
                 if ing.active {
@@ -50,7 +57,10 @@ pub fn spawn_uback_poller(state: AppState) {
             }
 
             match res {
-                Ok(Ok(n)) if n > 0 => info!("UBack poller indexed {} new messages", n),
+                Ok(Ok(n)) if n > 0 => {
+                    state.invalidate_cache();
+                    info!("UBack poller indexed {} new messages", n);
+                }
                 Ok(Err(e)) => warn!("UBack poller error: {}", e),
                 Err(e) => warn!("UBack poller task panicked: {}", e),
                 _ => {}
@@ -99,11 +109,22 @@ fn spawn_maildir_worker(pipeline: Arc<StoragePipeline>) -> mpsc::Sender<MaildirJ
     tx
 }
 
+#[cfg(test)]
 fn run_uback_pass(
     st: &AppState,
     root: std::path::PathBuf,
     cfg: crate::config::UbackAdapterConfig,
     maildir_tx: Option<mpsc::Sender<MaildirJob>>,
+) -> anyhow::Result<usize> {
+    run_uback_pass_cached(st, root, cfg, maildir_tx, None)
+}
+
+fn run_uback_pass_cached(
+    st: &AppState,
+    root: std::path::PathBuf,
+    cfg: crate::config::UbackAdapterConfig,
+    maildir_tx: Option<mpsc::Sender<MaildirJob>>,
+    hash_cache: Option<&Arc<Mutex<Option<HashSet<u64>>>>>,
 ) -> anyhow::Result<usize> {
     if let Ok(mut ing) = st.ingestion.lock() {
         ing.active = true;
@@ -130,21 +151,31 @@ fn run_uback_pass(
     }
 
     let t_hashes = Instant::now();
-    let mut existing_hashes = {
+    let mut cached_set = hash_cache
+        .and_then(|c| c.lock().ok())
+        .and_then(|mut g| g.take());
+    if cached_set.is_none() {
         let guard = st.db.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
-        load_indexed_hashes(guard.conn())?
-    };
+        cached_set = Some(load_indexed_hash_prefixes(guard.conn())?);
+    }
+    let mut existing_hashes = cached_set.unwrap_or_default();
     let load_hashes_ms = t_hashes.elapsed().as_millis();
 
     let t_filter = Instant::now();
     let mut pending: Vec<(usize, String)> = Vec::new();
     for (idx, msg) in messages.iter().enumerate() {
         let hash = msg.compute_content_hash();
-        if existing_hashes.insert(hash.clone()) {
+        let key = hash_to_u64_prefix(&hash);
+        if existing_hashes.insert(key) {
             pending.push((idx, hash));
         }
     }
     let filter_ms = t_filter.elapsed().as_millis();
+    if let Some(cache) = hash_cache {
+        if let Ok(mut g) = cache.lock() {
+            *g = Some(existing_hashes);
+        }
+    }
     let skipped = total.saturating_sub(pending.len());
 
     let batch_size = st.config.ingestion.effective_batch_size();

@@ -1,5 +1,6 @@
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -7,6 +8,9 @@ use utoipa::ToSchema;
 use crate::config::AppConfig;
 use crate::index::Database;
 use crate::storage::{MaildirStorage, StoragePipeline};
+
+const READ_POOL_SIZE: usize = 4;
+const RESPONSE_CACHE_MAX_ENTRIES: usize = 64;
 
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
 pub struct IngestionStatus {
@@ -18,10 +22,42 @@ pub struct IngestionStatus {
     pub last_completed_at: Option<i64>,
 }
 
+#[derive(Default)]
+struct BoundedResponseCache {
+    order: VecDeque<String>,
+    entries: HashMap<String, (String, Option<String>)>,
+}
+
+impl BoundedResponseCache {
+    fn get(&self, key: &str) -> Option<(String, Option<String>)> {
+        self.entries.get(key).cloned()
+    }
+
+    fn put(&mut self, key: String, body: String, total: Option<String>) {
+        if !self.entries.contains_key(&key) {
+            while self.order.len() >= RESPONSE_CACHE_MAX_ENTRIES {
+                if let Some(oldest) = self.order.pop_front() {
+                    self.entries.remove(&oldest);
+                }
+            }
+            self.order.push_back(key.clone());
+        }
+        self.entries.insert(key, (body, total));
+    }
+
+    fn clear(&mut self) {
+        self.order.clear();
+        self.entries.clear();
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub db: Arc<Mutex<Database>>,
     pub read_db: Option<Arc<Mutex<Database>>>,
+    read_pool: Vec<Arc<Mutex<Database>>>,
+    read_rr: Arc<AtomicUsize>,
+    response_cache: Arc<Mutex<BoundedResponseCache>>,
     pub storage: Arc<MaildirStorage>,
     pub pipeline: Arc<StoragePipeline>,
     pub data_dir: PathBuf,
@@ -40,17 +76,24 @@ impl AppState {
             .get_storage_path("sqlite")
             .unwrap_or_else(|| data_dir.join("messages.sqlite3"));
 
-        let read_db = if config.ingestion.separate_read_connection && !config.ingestion.memory_mode {
-            Database::open_read_only(&db_path)
-                .ok()
-                .map(|rdb| Arc::new(Mutex::new(rdb)))
-        } else {
-            None
-        };
+        let mut read_pool = Vec::new();
+        if config.ingestion.separate_read_connection && !config.ingestion.memory_mode {
+            for _ in 0..READ_POOL_SIZE {
+                if let Ok(rdb) = Database::open_read_only(&db_path) {
+                    read_pool.push(Arc::new(Mutex::new(rdb)));
+                } else {
+                    break;
+                }
+            }
+        }
+        let read_db = read_pool.first().cloned();
 
         Self {
             db: db_arc,
             read_db,
+            read_pool,
+            read_rr: Arc::new(AtomicUsize::new(0)),
+            response_cache: Arc::new(Mutex::new(BoundedResponseCache::default())),
             storage,
             pipeline,
             data_dir,
@@ -65,8 +108,34 @@ impl AppState {
         }
     }
 
-    /// Return the dedicated read-only connection when enabled, falling back to `db`.
+    /// Pick an idle read-only connection from the pool (or round-robin if all busy),
+    /// falling back to `db` when separate read connections are disabled.
     pub fn reader_db(&self) -> &Arc<Mutex<Database>> {
-        self.read_db.as_ref().unwrap_or(&self.db)
+        if self.read_pool.is_empty() {
+            return &self.db;
+        }
+        for conn in &self.read_pool {
+            if conn.try_lock().is_ok() {
+                return conn;
+            }
+        }
+        let idx = self.read_rr.fetch_add(1, Ordering::Relaxed) % self.read_pool.len();
+        &self.read_pool[idx]
+    }
+
+    pub fn cache_get(&self, key: &str) -> Option<(String, Option<String>)> {
+        self.response_cache.lock().ok().and_then(|c| c.get(key))
+    }
+
+    pub fn cache_put(&self, key: String, body: String, total: Option<String>) {
+        if let Ok(mut c) = self.response_cache.lock() {
+            c.put(key, body, total);
+        }
+    }
+
+    pub fn invalidate_cache(&self) {
+        if let Ok(mut c) = self.response_cache.lock() {
+            c.clear();
+        }
     }
 }
