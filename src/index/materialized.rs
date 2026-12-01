@@ -168,3 +168,73 @@ pub fn backfill_materialized_stats(conn: &Connection) -> Result<()> {
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::Database;
+
+    #[test]
+    fn test_materialized_stats_exact_parity_with_raw_messages() {
+        let db = Database::in_memory().unwrap();
+        let conn = db.conn();
+        conn.execute_batch(
+            "INSERT OR IGNORE INTO sources (id, name) VALUES ('whatsapp', 'WhatsApp'), ('telegram', 'Telegram');
+             INSERT INTO contacts (id, source_id, account_id, remote_id, display_name) VALUES
+               ('ct1', 'whatsapp', 'acct1', '111', 'Alice'),
+               ('ct2', 'telegram', 'acct2', '222', 'Bob');
+             INSERT INTO conversations (id, source_id, account_id, remote_id, name, is_group) VALUES
+               ('conv1', 'whatsapp', 'acct1', 'g1', 'Chat 1', 0),
+               ('conv2', 'whatsapp', 'acct1', 'g2', 'Chat 2', 1),
+               ('conv3', 'telegram', 'acct2', 'g3', 'Chat 3', 0);
+             INSERT INTO messages (id, source_id, account_id, conversation_id, sender_id, timestamp, body, eml_path, has_attachments, is_from_me, content_hash) VALUES
+               ('m1', 'whatsapp', 'acct1', 'conv1', 'ct1', 1704067200, 'hi', '1.eml', 0, 0, 'h1'),
+               ('m2', 'whatsapp', 'acct1', 'conv1', 'ct1', 1704153600, 'yo', '2.eml', 1, 1, 'h2'),
+               ('m3', 'whatsapp', 'acct1', 'conv2', 'ct1', 1706745600, 'hey', '3.eml', 0, 0, 'h3'),
+               ('m4', 'telegram', 'acct2', 'conv3', 'ct2', 1706832000, 'sup', '4.eml', 1, 1, 'h4');",
+        )
+        .unwrap();
+
+        let assert_parity = |c: &Connection| {
+            let raw: (i64, i64, i64, i64) = c
+                .query_row(
+                    "SELECT COUNT(*), SUM(CASE WHEN is_from_me=1 THEN 1 ELSE 0 END),
+                            SUM(CASE WHEN is_from_me=0 THEN 1 ELSE 0 END),
+                            SUM(CASE WHEN has_attachments=1 THEN 1 ELSE 0 END)
+                     FROM messages",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .unwrap();
+            let mat: (i64, i64, i64, i64) = c
+                .query_row(
+                    "SELECT SUM(msg_count), SUM(sent_count), SUM(received_count), SUM(media_msg_count) FROM conversation_stats",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .unwrap();
+            assert_eq!(raw, mat);
+
+            let raw_ct1_chats: i64 = c
+                .query_row("SELECT COUNT(DISTINCT conversation_id) FROM messages WHERE sender_id = 'ct1'", [], |r| r.get(0))
+                .unwrap();
+            let mat_ct1_chats: i64 = c
+                .query_row("SELECT COUNT(*) FROM contact_conv_pairs WHERE contact_id = 'ct1'", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(raw_ct1_chats, mat_ct1_chats);
+
+            let raw_months: i64 = c.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0)).unwrap();
+            let mat_months: i64 = c.query_row("SELECT SUM(total) FROM monthly_stats", [], |r| r.get(0)).unwrap();
+            assert_eq!(raw_months, mat_months);
+        };
+
+        // 1. Trigger-maintained parity after INSERT
+        assert_parity(conn);
+        // 2. Trigger-maintained parity after DELETE
+        conn.execute("DELETE FROM messages WHERE id = 'm2'", []).unwrap();
+        assert_parity(conn);
+        // 3. Backfill parity
+        backfill_materialized_stats(conn).unwrap();
+        assert_parity(conn);
+    }
+}
