@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Sparkles, ArrowLeft } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { fetchEmbeddingsProjection, type EmbeddingPoint } from '../api';
-import { SpaLink } from '../components/ui/SpaLink';
+import { PageHeader } from '../components/layout/PageHeader';
+import { EmptyState, ErrorState, LoadingSpinner } from '../components/ui/States';
 import { formatDate } from '../lib/format';
 
 const SOURCE_COLORS: Record<string, string> = {
@@ -18,7 +19,7 @@ export function EmbeddingsPage() {
   const [limit, setLimit] = useState<number>(500);
   const [hovered, setHovered] = useState<EmbeddingPoint | null>(null);
 
-  const { data: points = [], isLoading, error } = useQuery({
+  const { data: points = [], isLoading, error, refetch } = useQuery({
     queryKey: ['embeddings-projection', sourceFilter, limit],
     queryFn: () => fetchEmbeddingsProjection(sourceFilter || undefined, limit),
   });
@@ -41,27 +42,19 @@ export function EmbeddingsPage() {
   const toSvgY = (y: number) => 460 - ((y - bounds.minY) / (bounds.maxY - bounds.minY || 1)) * 420;
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <header className="border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto flex max-w-6xl items-center justify-between">
-          <SpaLink href="/dashboard" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white">
-            <ArrowLeft className="h-4 w-4" /> Dashboard
-          </SpaLink>
-          <span className="text-xs text-slate-400">2D PCA Embedding Explorer</span>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-indigo-500" />
-            <h1 className="text-lg font-bold">Embeddings 2D PCA Explorer</h1>
-          </div>
+    <div data-testid="embeddings-page" className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <PageHeader
+        icon={<Sparkles className="h-4 w-4" />}
+        title="Embeddings"
+        subtitle="2D PCA semantic cluster explorer"
+        badge={points.length > 0 ? `${points.length.toLocaleString()} pts` : null}
+        actions={
           <div className="flex items-center gap-2 text-xs">
             <select
               aria-label="Filter source"
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-900"
+              className="ui-input w-auto min-h-[36px] text-xs"
             >
               <option value="">All sources</option>
               <option value="whatsapp">WhatsApp</option>
@@ -72,7 +65,7 @@ export function EmbeddingsPage() {
               aria-label="Sample size"
               value={limit}
               onChange={(e) => setLimit(Number(e.target.value))}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-900"
+              className="ui-input w-auto min-h-[36px] text-xs"
             >
               <option value={250}>250 points</option>
               <option value={500}>500 points</option>
@@ -80,17 +73,32 @@ export function EmbeddingsPage() {
               <option value={2000}>2,000 points</option>
             </select>
           </div>
-        </div>
-
+        }
+      />
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scroll p-4 sm:p-6">
+        <div className="mx-auto w-full max-w-6xl space-y-4">
         <div className="relative rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           {isLoading ? (
-            <div className="py-24 text-center text-sm text-slate-500">Computing 2D PCA projection...</div>
+            <LoadingSpinner label="Computing 2D PCA projection..." />
           ) : error ? (
-            <div className="py-24 text-center text-sm text-rose-500">{String(error)}</div>
+            <ErrorState
+              testId="embeddings-error-state"
+              message={error instanceof Error ? error.message : String(error)}
+              onRetry={() => void refetch()}
+            />
           ) : points.length === 0 ? (
-            <div className="py-24 text-center text-sm text-slate-500">No embeddings indexed yet.</div>
+            <EmptyState
+              icon={<Sparkles className="h-10 w-10" />}
+              title="No embeddings indexed yet."
+              subtitle="Enable [search.vector] in mymessages.toml to build semantic embeddings."
+            />
           ) : (
-            <svg viewBox="0 0 800 480" className="h-[460px] w-full rounded-lg bg-slate-50 dark:bg-slate-950/60">
+            <svg
+              role="img"
+              aria-label={`2D PCA scatter plot of ${points.length} message embeddings`}
+              viewBox="0 0 800 480"
+              className="h-[460px] w-full rounded-lg bg-slate-50 dark:bg-slate-950/60"
+            >
               {points.map((pt) => (
                 <circle
                   key={pt.id}
@@ -120,7 +128,8 @@ export function EmbeddingsPage() {
             </div>
           )}
         </div>
-      </main>
+        </div>
+      </div>
     </div>
   );
 }

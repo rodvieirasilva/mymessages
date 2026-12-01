@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { MessageSquare, Search, Sparkles, Users } from 'lucide-react';
 import { fetchGlobalSearch, fetchSearchFacets } from '../api';
 import { queryKeys } from '../api/queries';
+import { PageHeader } from '../components/layout/PageHeader';
 import { MessageCard } from '../components/MessageCard';
 import { ActiveFilters } from '../components/search/ActiveFilters';
 import { DynamicFacets } from '../components/search/DynamicFacets';
@@ -24,15 +25,25 @@ export function GlobalSearchPage({
   onTabChange,
   onFiltersChange,
 }: GlobalSearchPageProps) {
+  const hasCriteria =
+    Boolean(filters.query.trim()) ||
+    Boolean(filters.source) ||
+    Boolean(filters.chat_id) ||
+    Boolean(filters.sender_id) ||
+    Boolean(filters.media_type) ||
+    filters.has_media !== undefined ||
+    filters.is_from_me !== undefined;
+
   const globalQuery = useQuery({
     queryKey: queryKeys.searchGlobal(filters, tab === 'all' ? 8 : 40),
     queryFn: ({ signal }) => fetchGlobalSearch(filters, tab === 'all' ? 8 : 40, signal, true),
+    enabled: hasCriteria,
   });
 
   const facetsQuery = useQuery({
     queryKey: queryKeys.searchFacets(filters),
     queryFn: ({ signal }) => fetchSearchFacets(filters, signal),
-    enabled: Boolean(globalQuery.data) && globalQuery.data?.facets === undefined,
+    enabled: hasCriteria && Boolean(globalQuery.data) && globalQuery.data?.facets === undefined,
   });
 
   const data = globalQuery.data;
@@ -41,11 +52,16 @@ export function GlobalSearchPage({
   const activeSenderLabel =
     facets?.senders.find((s) => s.id === filters.sender_id)?.name ?? undefined;
 
-  const tabs: Array<{ id: SearchTab; label: string; count?: number }> = [
+  const matchCountLabel =
+    facets?.total_matches != null
+      ? `${facets.total_matches.toLocaleString()}${facets.total_matches >= 2000 ? '+' : ''}`
+      : undefined;
+
+  const tabs: Array<{ id: SearchTab; label: string; countLabel?: string }> = [
     { id: 'all', label: 'All' },
-    { id: 'messages', label: 'Messages', count: facets?.total_matches },
-    { id: 'chats', label: 'Chats', count: data?.chats.length },
-    { id: 'people', label: 'People', count: data?.people.length },
+    { id: 'messages', label: 'Messages', countLabel: matchCountLabel },
+    { id: 'chats', label: 'Chats', countLabel: data?.chats.length != null ? data.chats.length.toLocaleString() : undefined },
+    { id: 'people', label: 'People', countLabel: data?.people.length != null ? data.people.length.toLocaleString() : undefined },
   ];
 
   const activeMode: SearchMode = filters.mode ?? 'keyword';
@@ -57,44 +73,52 @@ export function GlobalSearchPage({
 
   return (
     <div data-testid="global-search-page" className="flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-100 dark:bg-slate-950">
-      <div className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 pt-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              data-testid={`search-tab-${t.id}`}
-              onClick={() => onTabChange(t.id)}
-              className={`px-3 py-2 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                tab === t.id
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {t.label}
-              {t.count !== undefined ? ` (${t.count.toLocaleString()})` : ''}
-            </button>
-          ))}
-        </div>
-        <div
-          role="group"
-          aria-label="Search mode"
-          className="flex items-center gap-1 pb-2"
-        >
-          {modes.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              data-testid={`search-mode-${m.id}`}
-              aria-pressed={activeMode === m.id}
-              onClick={() => onFiltersChange({ mode: m.id === 'keyword' ? undefined : m.id })}
-              className={activeMode === m.id ? 'ui-pill-active' : 'ui-pill'}
-            >
-              {m.id !== 'keyword' && <Sparkles className="h-3 w-3" />}
-              {m.label}
-            </button>
-          ))}
-        </div>
+      <PageHeader
+        icon={<Search className="h-4 w-4" />}
+        title="Global Search"
+        subtitle={filters.query.trim() ? `Results for "${filters.query.trim()}"` : 'Search messages, chats, and people'}
+        badge={matchCountLabel ? `${matchCountLabel} matches` : null}
+        actions={
+          <div role="group" aria-label="Search mode" className="flex items-center gap-1">
+            {modes.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                data-testid={`search-mode-${m.id}`}
+                aria-pressed={activeMode === m.id}
+                onClick={() => onFiltersChange({ mode: m.id === 'keyword' ? undefined : m.id })}
+                className={activeMode === m.id ? 'ui-pill-active' : 'ui-pill'}
+              >
+                {m.id !== 'keyword' && <Sparkles className="h-3 w-3" />}
+                {m.label}
+              </button>
+            ))}
+          </div>
+        }
+      />
+      <div
+        role="tablist"
+        aria-label="Search result categories"
+        className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 flex items-center gap-2 overflow-x-auto no-scrollbar"
+      >
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            data-testid={`search-tab-${t.id}`}
+            onClick={() => onTabChange(t.id)}
+            className={`px-3 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+              tab === t.id
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            {t.label}
+            {t.countLabel !== undefined ? ` (${t.countLabel})` : ''}
+          </button>
+        ))}
       </div>
 
       <DynamicFacets facets={facets} filters={filters} onChange={onFiltersChange} />
@@ -109,10 +133,25 @@ export function GlobalSearchPage({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto custom-scroll p-3 sm:p-5 space-y-6">
-        {globalQuery.isLoading ? (
+        {!hasCriteria ? (
+          <EmptyState
+            testId="search-prompt-state"
+            icon={<Search className="h-10 w-10" />}
+            title="Search across your vault"
+            subtitle="Enter keywords in the top search bar (press /), or pick Keyword, Hybrid, or Semantic mode."
+          />
+        ) : globalQuery.isLoading ? (
           <LoadingSpinner label="Searching across people, chats, and messages..." />
         ) : globalQuery.isError ? (
-          <ErrorState message="Global search failed." onRetry={() => void globalQuery.refetch()} />
+          <ErrorState
+            testId="search-error-state"
+            message={
+              globalQuery.error instanceof Error
+                ? globalQuery.error.message
+                : 'Global search failed.'
+            }
+            onRetry={() => void globalQuery.refetch()}
+          />
         ) : !data || (data.people.length === 0 && data.chats.length === 0 && data.messages.length === 0) ? (
           <EmptyState
             testId="search-empty-state"

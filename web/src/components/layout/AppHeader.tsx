@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { BrandMark } from '../ui/BrandMark';
-import { BarChart3, Menu, Moon, Search, Sun, X } from 'lucide-react';
+import { ChevronRight, Menu, Moon, Search, Sun, X } from 'lucide-react';
 import type { IngestionStatus } from '../../api';
 import { getVersionLabel } from '../../lib/format';
 import type { AccountSummary, AccountTreeNode } from '../../types';
@@ -9,7 +9,9 @@ import { AccountSwitcher } from './AccountSwitcher';
 export interface AppHeaderProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
+  navOpen?: boolean;
   onOpenNav: () => void;
+  pageTitle?: string;
   searchValue: string;
   onSearchChange: (val: string) => void;
   onSearchSubmit: () => void;
@@ -24,7 +26,9 @@ export interface AppHeaderProps {
 export function AppHeader({
   theme,
   onToggleTheme,
+  navOpen = false,
   onOpenNav,
+  pageTitle = 'Messages',
   searchValue,
   onSearchChange,
   onSearchSubmit,
@@ -56,14 +60,25 @@ export function AppHeader({
             onClick={onOpenNav}
             data-testid="nav-menu-button"
             aria-label="Open navigation menu"
+            aria-expanded={navOpen}
             className="ui-btn-ghost p-2 min-h-[40px] min-w-[40px]"
           >
             <Menu className="h-4 w-4" />
           </button>
-          <Link to="/" className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
-            <BrandMark className="h-7 w-7 shrink-0" />
-            <span className="text-base tracking-tight hidden sm:inline">mymessages</span>
-          </Link>
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 min-w-0">
+            <Link to="/" className="flex items-center gap-2 font-bold text-slate-900 dark:text-white shrink-0">
+              <BrandMark className="h-7 w-7 shrink-0" />
+              <span className="text-base tracking-tight hidden sm:inline">mymessages</span>
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+            <span
+              data-testid="header-page-crumb"
+              aria-current="page"
+              className="text-sm font-semibold text-blue-600 dark:text-blue-400 truncate max-w-[130px] sm:max-w-[180px]"
+            >
+              {pageTitle}
+            </span>
+          </nav>
           <span
             data-testid="version-badge"
             className="hidden xl:inline-flex items-center rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400"
@@ -113,27 +128,17 @@ export function AppHeader({
         </form>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
-          <Link
-            to="/dashboard"
-            data-testid="dashboard-toggle-button"
-            activeProps={{ className: 'bg-blue-600 text-white border-blue-600' }}
-            inactiveProps={{
-              className:
-                'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700',
-            }}
-            className="hidden md:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 min-h-[40px] text-xs font-medium transition-colors"
-          >
-            <BarChart3 className="h-4 w-4" />
-            <span>Dashboard</span>
-            {ingestion?.active && (
-              <span
-                data-testid="sync-indicator"
-                className="inline-flex items-center rounded-full bg-blue-500/20 px-1.5 py-0.5 text-[10px] font-semibold animate-pulse"
-              >
-                ⏳ {ingestion.scanned_total > 0 ? `${pct}%` : 'Sync'}
-              </span>
-            )}
-          </Link>
+          {ingestion?.active && (
+            <Link
+              to="/dashboard"
+              data-testid="sync-indicator"
+              aria-live="polite"
+              aria-label="Sync in progress — view dashboard"
+              className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-1 min-h-[36px] text-xs font-semibold text-blue-600 dark:text-blue-400 animate-pulse hover:bg-blue-500/20 transition-colors"
+            >
+              ⏳ {ingestion.scanned_total > 0 ? `${pct}%` : 'Syncing'}
+            </Link>
+          )}
 
           <AccountSwitcher
             accounts={accounts}

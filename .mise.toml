@@ -104,6 +104,10 @@ run = "k6 run -e BASE_URL=${BASE_URL:-http://127.0.0.1:8765} tests/perf/k6_profi
 description = "Run anonymized Hurl API smoke & timing suite against BASE_URL"
 run = "hurl --test --variable base_url=${BASE_URL:-http://127.0.0.1:8765} tests/perf/api_smoke.hurl"
 
+[tasks.a11y]
+description = "Run automated WCAG accessibility (axe-core) & query error/loading tests"
+run = "npm --prefix web run test -- src/a11y.test.tsx"
+
 [tasks.setup-windows]
 description = "Install cargo-xwin and the x86_64-pc-windows-msvc target for local Windows cross-compilation"
 run = """

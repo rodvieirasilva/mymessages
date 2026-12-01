@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { Database, RefreshCw } from 'lucide-react';
+import { BarChart3, Database, RefreshCw } from 'lucide-react';
 import { fetchActivityStats, fetchStats } from '../api';
 import { queryKeys } from '../api/queries';
 import { AccountTable } from '../components/dashboard/AccountTable';
 import { ChatRankings } from '../components/dashboard/ChatRankings';
 import { MonthlyActivityChart, SourceDonutChart } from '../components/dashboard/DashboardCharts';
 import { KpiCards } from '../components/dashboard/KpiCards';
+import { PageHeader } from '../components/layout/PageHeader';
 import { SpaLink } from '../components/ui/SpaLink';
+import { ErrorState } from '../components/ui/States';
 
 export interface DashboardPageProps {
   account?: string;
@@ -47,12 +49,11 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
 
   if (isError || !stats) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center" data-testid="dashboard-error">
-        <p className="text-sm text-red-500">Failed to load vault statistics.</p>
-        <button type="button" onClick={() => void refetch()} className="ui-btn-primary">
-          <RefreshCw className="h-4 w-4" /> Retry
-        </button>
-      </div>
+      <ErrorState
+        testId="dashboard-error"
+        message="Failed to load vault statistics."
+        onRetry={() => void refetch()}
+      />
     );
   }
 
@@ -65,16 +66,13 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
   return (
     <div
       data-testid="dashboard-view"
-      className="flex-1 min-h-0 overflow-y-auto custom-scroll bg-slate-50 dark:bg-slate-950 p-4 sm:p-6"
+      className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950"
     >
-      <div className="mx-auto max-w-5xl space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 dark:text-white">Vault Dashboard</h1>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              v{stats.version} · {stats.commit} ({stats.build_time})
-            </span>
-          </div>
+      <PageHeader
+        icon={<BarChart3 className="h-4 w-4" />}
+        title="Vault Dashboard"
+        subtitle={`v${stats.version} · ${stats.commit} (${stats.build_time})`}
+        actions={
           <button
             type="button"
             onClick={() => {
@@ -82,11 +80,14 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
               void activityQuery.refetch();
             }}
             data-testid="dashboard-refresh-btn"
-            className="ui-btn-ghost text-xs"
+            className="ui-btn-ghost min-h-[36px] text-xs"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </button>
-        </div>
+        }
+      />
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scroll p-4 sm:p-6">
+        <div className="mx-auto max-w-5xl space-y-6">
 
         {ing?.active && (
           <div
@@ -166,6 +167,7 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
               </tbody>
             </table>
           </div>
+        </div>
         </div>
       </div>
     </div>

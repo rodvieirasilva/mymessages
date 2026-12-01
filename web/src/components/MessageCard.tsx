@@ -69,16 +69,17 @@ export function MessageCard({ msg, hideViewInChat = false }: MessageCardProps) {
                     src={url}
                     alt={att.filename || 'image'}
                     loading="lazy"
+                    decoding="async"
                     className="max-h-72 max-w-full rounded-lg border border-slate-200 dark:border-slate-700 object-contain"
                   />
                 </a>
               );
             }
             if (att.media_type === 'audio') {
-              return <audio key={att.id} controls src={url} className="max-w-full h-9" />;
+              return <audio key={att.id} controls preload="none" src={url} className="max-w-full h-9" />;
             }
             if (att.media_type === 'video') {
-              return <video key={att.id} controls src={url} className="max-h-72 max-w-full rounded-lg" />;
+              return <video key={att.id} controls preload="none" src={url} className="max-h-72 max-w-full rounded-lg" />;
             }
             return (
               <a
