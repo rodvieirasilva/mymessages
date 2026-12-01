@@ -43,10 +43,16 @@ export async function fetchPeoplePage(params?: PeopleParams): Promise<PeoplePage
 
 export async function fetchPersonProfile(
   personId: string,
-  params?: { account?: string; source?: string },
+  params?: { account?: string; source?: string; include_chats?: boolean; chats_limit?: number },
 ): Promise<PersonProfile> {
+  const qs = new URLSearchParams();
+  if (params?.account) qs.set('account', params.account);
+  if (params?.source) qs.set('source', params.source);
+  if (params?.include_chats) qs.set('include_chats', 'true');
+  if (params?.chats_limit !== undefined) qs.set('chats_limit', String(params.chats_limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return fetchJson<PersonProfile>(
-    `/people/${encodeURIComponent(personId)}${buildQs(params)}`,
+    `/people/${encodeURIComponent(personId)}${suffix}`,
     undefined,
     'Failed to fetch person profile',
   );

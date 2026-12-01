@@ -85,8 +85,15 @@ pub async fn get_chat_info_handler(
     let db = state.reader_db().lock().map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
     })?;
-    let conn = db.conn();
+    let info = query_chat_info(db.conn(), &state.config.accounts.aliases, &chat_id)?;
+    Ok(Json(info))
+}
 
+pub fn query_chat_info(
+    conn: &rusqlite::Connection,
+    config_aliases: &std::collections::BTreeMap<String, String>,
+    chat_id: &str,
+) -> Result<ChatInfoResponse, (StatusCode, String)> {
     let (id, source_id, account_id, remote_id, name, is_group, created_at, db_alias): (
         String,
         String,
@@ -103,15 +110,12 @@ pub async fn get_chat_info_handler(
              FROM conversations c
              LEFT JOIN account_aliases aa ON aa.account_id = c.account_id
              WHERE c.id = ?1",
-            [&chat_id],
+            [chat_id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)),
         )
         .map_err(|_| (StatusCode::NOT_FOUND, "Conversation not found".into()))?;
 
-    let account_alias = state
-        .config
-        .accounts
-        .aliases
+    let account_alias = config_aliases
         .get(&account_id)
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -254,7 +258,7 @@ pub async fn get_chat_info_handler(
         .unwrap_or_default();
     monthly_activity.reverse();
 
-    Ok(Json(ChatInfoResponse {
+    Ok(ChatInfoResponse {
         id,
         source_id,
         account_id,
@@ -279,7 +283,7 @@ pub async fn get_chat_info_handler(
         by_hour,
         by_weekday,
         monthly_activity,
-    }))
+    })
 }
 
 #[cfg(test)]

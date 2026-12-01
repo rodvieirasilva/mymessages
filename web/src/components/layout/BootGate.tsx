@@ -1,10 +1,11 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { fetchAccounts, fetchAccountTree, fetchHealth } from '../../api';
+import { fetchAccounts, fetchAccountTree, fetchBootstrap, fetchHealth } from '../../api';
 import { queryKeys } from '../../api/queries';
 import { SplashScreen } from './SplashScreen';
 
 export function BootGate({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
     queryFn: () => fetchHealth(),
@@ -15,16 +16,21 @@ export function BootGate({ children }: { children: ReactNode }) {
 
   const serverReady = !healthQuery.isPending && healthQuery.data?.status !== 'loading';
 
-  const accountsQuery = useQuery({
-    queryKey: queryKeys.accounts,
-    queryFn: () => fetchAccounts(),
-    enabled: serverReady,
-    staleTime: 60_000,
-  });
-
-  const accountTreeQuery = useQuery({
-    queryKey: queryKeys.accountTree,
-    queryFn: () => fetchAccountTree(),
+  const bootstrapQuery = useQuery({
+    queryKey: queryKeys.bootstrap,
+    queryFn: async () => {
+      const boot = await fetchBootstrap();
+      if (boot) {
+        queryClient.setQueryData(queryKeys.accounts, boot.accounts);
+        queryClient.setQueryData(queryKeys.accountTree, boot.tree);
+        queryClient.setQueryData(queryKeys.ingestion, boot.ingestion);
+        return boot;
+      }
+      const [accounts, tree] = await Promise.all([fetchAccounts(), fetchAccountTree()]);
+      queryClient.setQueryData(queryKeys.accounts, accounts);
+      queryClient.setQueryData(queryKeys.accountTree, tree);
+      return { accounts, tree };
+    },
     enabled: serverReady,
     staleTime: 60_000,
   });
@@ -33,7 +39,7 @@ export function BootGate({ children }: { children: ReactNode }) {
     return <SplashScreen health={healthQuery.data} />;
   }
 
-  if (accountsQuery.isPending || accountTreeQuery.isPending) {
+  if (bootstrapQuery.isPending) {
     return (
       <SplashScreen
         health={{

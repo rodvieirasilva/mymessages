@@ -115,6 +115,7 @@ export interface PersonProfile extends PersonSummary {
   first_seen: number | null;
   last_seen: number | null;
   sources: string[];
+  chats?: PersonChatStat[];
 }
 
 export interface PersonChatStat {
@@ -129,4 +130,5 @@ export interface GlobalSearchResponse {
   messages: SearchResult[];
   chats: ChatSummary[];
   people: PersonSummary[];
+  facets?: SearchFacets;
 }

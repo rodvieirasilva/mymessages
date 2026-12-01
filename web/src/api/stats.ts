@@ -59,6 +59,7 @@ export interface VaultStats {
   }>;
   sources: SourceStats[];
   ingestion?: IngestionStatus;
+  monthly_activity?: MonthlyActivityPoint[];
   embeddings?: {
     enabled: boolean;
     provider: string;
@@ -75,8 +76,15 @@ export interface MonthlyActivityPoint {
   total: number;
 }
 
-export async function fetchStats(account?: string): Promise<VaultStats> {
-  const suffix = account ? `?account=${encodeURIComponent(account)}` : '';
+export async function fetchStats(
+  account?: string,
+  options?: { include_activity?: boolean; activity_limit?: number },
+): Promise<VaultStats> {
+  const qs = new URLSearchParams();
+  if (account) qs.set('account', account);
+  if (options?.include_activity) qs.set('include_activity', 'true');
+  if (options?.activity_limit !== undefined) qs.set('activity_limit', String(options.activity_limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return fetchJson<VaultStats>(`/stats${suffix}`, undefined, 'Failed to fetch stats');
 }
 

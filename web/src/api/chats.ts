@@ -38,7 +38,14 @@ export async function fetchChatsPage(
   source?: string,
   query?: string,
   account?: string,
-  extra?: { has_media?: boolean; media_type?: string; is_from_me?: boolean; limit?: number; offset?: number },
+  extra?: {
+    has_media?: boolean;
+    media_type?: string;
+    is_from_me?: boolean;
+    limit?: number;
+    offset?: number;
+    include_last_message?: boolean;
+  },
   signal?: AbortSignal,
 ): Promise<{ items: ChatSummary[]; total: number | null }> {
   const params = new URLSearchParams();
@@ -50,6 +57,9 @@ export async function fetchChatsPage(
   if (extra?.is_from_me !== undefined) params.set('is_from_me', String(extra.is_from_me));
   if (extra?.limit !== undefined) params.set('limit', String(extra.limit));
   if (extra?.offset !== undefined) params.set('offset', String(extra.offset));
+  if (extra?.include_last_message !== undefined) {
+    params.set('include_last_message', String(extra.include_last_message));
+  }
   const suffix = params.toString() ? `?${params.toString()}` : '';
   const { data, total } = await fetchJsonWithTotal<ChatSummary[]>(
     `/chats${suffix}`,

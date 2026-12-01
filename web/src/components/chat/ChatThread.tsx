@@ -56,6 +56,7 @@ export function ChatThread({
   const participantsQuery = useQuery({
     queryKey: queryKeys.chatParticipants(chatId),
     queryFn: () => fetchChatParticipants(chatId),
+    enabled: showParticipants,
   });
 
   const rawMessages = chatQuery.data
@@ -131,17 +132,17 @@ export function ChatThread({
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {participantsQuery.data && participantsQuery.data.length > 0 && (
-            <button
-              type="button"
-              data-testid="chat-participants-toggle"
-              onClick={() => setShowParticipants((v) => !v)}
-              className="ui-pill border border-slate-300 dark:border-slate-700 min-h-[36px]"
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">People</span> ({participantsQuery.data.length})
-            </button>
-          )}
+          <button
+            type="button"
+            data-testid="chat-participants-toggle"
+            aria-expanded={showParticipants}
+            onClick={() => setShowParticipants((v) => !v)}
+            className={`${showParticipants ? 'ui-pill-active' : 'ui-pill border border-slate-300 dark:border-slate-700'} min-h-[36px]`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">People</span>
+            {participantsQuery.data ? ` (${participantsQuery.data.length})` : ''}
+          </button>
           <button
             type="button"
             data-testid="chat-info-toggle"

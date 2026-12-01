@@ -2,6 +2,7 @@ import type { SearchFilters } from '../types';
 
 export const queryKeys = {
   health: ['health'] as const,
+  bootstrap: ['bootstrap'] as const,
   ingestion: ['ingestion-status'] as const,
   accounts: ['accounts'] as const,
   accountTree: ['account-tree'] as const,

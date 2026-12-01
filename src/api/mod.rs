@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod attachments;
+pub mod bootstrap;
 pub mod chat_info;
 pub mod chats;
 pub mod embeddings;
@@ -48,6 +49,7 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
 
     let api_routes = Router::new()
         .route("/health", get(health::health_handler))
+        .route("/bootstrap", get(bootstrap::bootstrap_handler))
         .route("/stats", get(stats::stats_handler))
         .route("/stats/activity", get(stats::stats_activity_handler))
         .route("/ingestion/status", get(stats::ingestion_status_handler))
@@ -73,6 +75,7 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
 
     let app = Router::new()
         .route("/health", get(health::health_handler))
+        .route("/bootstrap", get(bootstrap::bootstrap_handler))
         .nest("/v1", api_routes.clone())
         .nest("/api/v1", api_routes)
         .with_state(state)

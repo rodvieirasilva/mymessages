@@ -25,6 +25,7 @@ pub struct ChatsFilter {
     pub is_from_me: Option<bool>,
     pub limit: Option<usize>,
     pub offset: Option<usize>,
+    pub include_last_message: Option<bool>,
 }
 
 #[utoipa::path(
@@ -45,8 +46,9 @@ pub async fn list_chats_handler(
     State(state): State<AppState>,
     Query(params): Query<ChatsFilter>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let include_last = params.include_last_message.unwrap_or(true);
     let cache_key = format!(
-        "chats:{}:{}:{}:{:?}:{}:{:?}:{:?}:{:?}",
+        "chats:{}:{}:{}:{:?}:{}:{:?}:{:?}:{:?}:{}",
         params.source.as_deref().unwrap_or(""),
         params.account.as_deref().unwrap_or(""),
         params.query.as_deref().unwrap_or("").trim(),
@@ -54,7 +56,8 @@ pub async fn list_chats_handler(
         params.media_type.as_deref().unwrap_or(""),
         params.is_from_me,
         params.limit,
-        params.offset
+        params.offset,
+        include_last
     );
     if let Some((body, total_hdr)) = state.cache_get(&cache_key) {
         return Ok((
@@ -91,6 +94,7 @@ pub async fn list_chats_handler(
         params.is_from_me,
         params.limit,
         params.offset,
+        include_last,
     ).map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to list chats: {}", e))
     })?;

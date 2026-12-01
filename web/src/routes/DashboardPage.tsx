@@ -16,7 +16,7 @@ export interface DashboardPageProps {
 export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) {
   const { data: stats, isLoading, isError, refetch } = useQuery({
     queryKey: queryKeys.stats(account),
-    queryFn: () => fetchStats(account),
+    queryFn: () => fetchStats(account, { include_activity: true, activity_limit: 12 }),
     staleTime: 60_000,
     refetchInterval: (q) => (q.state.data?.ingestion?.active ? 5000 : false),
   });
@@ -24,8 +24,11 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
   const activityQuery = useQuery({
     queryKey: queryKeys.statsActivity(account),
     queryFn: () => fetchActivityStats({ account, limit: 12 }),
+    enabled: Boolean(stats) && stats?.monthly_activity === undefined,
     staleTime: 60_000,
   });
+
+  const monthlyActivity = stats?.monthly_activity ?? activityQuery.data;
 
   if (isLoading) {
     return (
@@ -131,7 +134,7 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <SourceDonutChart sources={stats.sources} />
-          {activityQuery.data && <MonthlyActivityChart data={activityQuery.data} />}
+          {monthlyActivity && <MonthlyActivityChart data={monthlyActivity} />}
         </div>
 
         <AccountTable accounts={stats.accounts ?? []} onSelectAccount={onSelectAccount} />

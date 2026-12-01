@@ -54,6 +54,11 @@ pub async fn execute_command(command: Commands) -> Result<()> {
             if let Some(td) = to_date {
                 compiled.to_timestamp = crate::index::lucene::parse_flexible_date(&td);
             }
+            crate::index::apply_account_scope_to_query(
+                db.conn(),
+                &cfg.accounts.groups,
+                &mut compiled,
+            )?;
 
             let results = search_compiled(db.conn(), &compiled)?;
             println!("Found {} results:", results.len());

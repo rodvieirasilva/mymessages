@@ -73,6 +73,17 @@ const server = http.createServer((req, res) => {
   if (healthPhase === 'loading' && p.startsWith('/v1/')) {
     return json(503, { status: 'loading', message: 'Database is loading' });
   }
+  if (p === '/v1/bootstrap') {
+    return json(200, {
+      status: 'ok',
+      version: '0.4.3',
+      build_time: '2026-11-29',
+      commit: 'e2e',
+      accounts: ACCOUNTS,
+      tree: ACCOUNT_TREE,
+      ingestion: { active: false, phase: 'idle', scanned_total: 0, processed: 0, newly_indexed: 0, last_completed_at: null },
+    });
+  }
   if (p === '/v1/ingestion/status') return json(200, { active: false, phase: 'idle', scanned_total: 0, processed: 0, newly_indexed: 0, last_completed_at: null });
   if (p === '/v1/accounts') return json(200, ACCOUNTS);
   if (p === '/v1/accounts/tree') return json(200, ACCOUNT_TREE);
