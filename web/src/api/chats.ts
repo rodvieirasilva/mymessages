@@ -73,6 +73,7 @@ export async function fetchChatMessages(
   chatId: string,
   limit = 50,
   cursor?: number | ChatMessagesParams,
+  signal?: AbortSignal,
 ): Promise<SearchResult[]> {
   const params = new URLSearchParams({ limit: String(limit) });
   if (typeof cursor === 'number') {
@@ -84,7 +85,7 @@ export async function fetchChatMessages(
   }
   return fetchJson<SearchResult[]>(
     `/chats/${encodeURIComponent(chatId)}/messages?${params.toString()}`,
-    undefined,
+    { signal },
     'Failed to fetch chat messages',
   );
 }
@@ -126,18 +127,21 @@ export interface ChatInfo {
   monthly_activity: { month: string; sent: number; received: number; total: number }[];
 }
 
-export async function fetchChatParticipants(chatId: string): Promise<ChatParticipant[]> {
+export async function fetchChatParticipants(
+  chatId: string,
+  signal?: AbortSignal,
+): Promise<ChatParticipant[]> {
   return fetchJson<ChatParticipant[]>(
     `/chats/${encodeURIComponent(chatId)}/participants`,
-    undefined,
+    { signal },
     'Failed to fetch chat participants',
   );
 }
 
-export async function fetchChatInfo(chatId: string): Promise<ChatInfo> {
+export async function fetchChatInfo(chatId: string, signal?: AbortSignal): Promise<ChatInfo> {
   return fetchJson<ChatInfo>(
     `/chats/${encodeURIComponent(chatId)}/info`,
-    undefined,
+    { signal },
     'Failed to fetch chat info',
   );
 }

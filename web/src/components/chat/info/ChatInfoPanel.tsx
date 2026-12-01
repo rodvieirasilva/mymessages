@@ -40,9 +40,10 @@ export function ChatInfoPanel({
 
   const infoQuery = useQuery({
     queryKey: queryKeys.chatInfo(chatId),
-    queryFn: () => fetchChatInfo(chatId),
+    queryFn: ({ signal }) => fetchChatInfo(chatId, signal),
     enabled: open && Boolean(chatId),
     staleTime: 60_000,
+    retry: 1,
   });
 
   if (!open) return null;

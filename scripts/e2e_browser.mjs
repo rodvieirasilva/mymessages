@@ -394,8 +394,42 @@ server.listen(PORT, async () => {
       throw new Error(`Expected button cursor:pointer & touch-action:manipulation, got ${JSON.stringify(btnStyles)}`);
     }
 
+    // 8. Click-every-button & rapid chat/page switching anti-stuck-loading stress check
+    const assertNotStuckLoading = async (label) => {
+      const ok = await waitFor(() => cdp.evalJs(`!document.querySelector('[data-testid="loading-spinner"]')`), 8000).then(() => true).catch(() => false);
+      if (!ok) throw new Error(`Stuck loading spinner detected after: ${label}`);
+    };
+    // Rapid chat_1 -> chat_2 -> chat_1 switching + People drawer + Info tabs + close
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-item"][href*="/chats/chat_2"]')?.click()`);
+    await assertNotStuckLoading('switch_to_chat_2');
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-item"][href*="/chats/chat_1"]')?.click()`);
+    await assertNotStuckLoading('switch_back_to_chat_1');
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-participants-toggle"]')?.click()`);
+    await assertNotStuckLoading('chat_participants_toggle');
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-info-toggle"]')?.click()`);
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="chat-info-overview"]'))`));
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-info-tab-participants"]')?.click()`);
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-info-tab-activity"]')?.click()`);
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-info-tab-overview"]')?.click()`);
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-info-close"]')?.click()`);
+    await assertNotStuckLoading('chat_info_all_tabs');
+
+    // Visit Messages, Embeddings, People (click person + sort), Dashboard (refresh), Theme toggle
+    await openNavAndClick('nav-link-messages');
+    await assertNotStuckLoading('nav_messages');
+    await openNavAndClick('nav-link-people');
+    await assertNotStuckLoading('nav_people');
+    await cdp.evalJs(`document.querySelector('[data-testid^="person-item-"]')?.click()`);
+    await assertNotStuckLoading('person_profile_click');
+    await openNavAndClick('nav-link-dashboard');
+    await assertNotStuckLoading('nav_dashboard');
+    await cdp.evalJs(`document.querySelector('[data-testid="dashboard-refresh-btn"]')?.click()`);
+    await assertNotStuckLoading('dashboard_refresh');
+    await cdp.evalJs(`document.querySelector('[data-testid="theme-toggle"]')?.click()`);
+    await cdp.evalJs(`document.querySelector('[data-testid="theme-toggle"]')?.click()`);
+
     if (errors.length > 0) throw new Error(`Browser console/runtime errors: ${errors.join('; ')}`);
-    console.log('Browser E2E passed (splash, account aliases, global search, rapid facets, multi-page chat cache/scroll, pointer/touch, tab order, mobile/tablet/desktop overflow).');
+    console.log('Browser E2E passed (splash, account aliases, global search, rapid facets, multi-page chat cache/scroll, anti-stuck click-all-buttons, pointer/touch, tab order, mobile/tablet/desktop overflow).');
   } finally {
     cdp.close();
     chrome.kill('SIGTERM');

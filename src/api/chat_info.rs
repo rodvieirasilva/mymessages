@@ -1,7 +1,6 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -82,11 +81,37 @@ pub async fn get_chat_info_handler(
     State(state): State<AppState>,
     Path(chat_id): Path<String>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
-    })?;
-    let info = query_chat_info(db.conn(), &state.config.accounts.aliases, &chat_id)?;
-    Ok(Json(info))
+    let cache_key = format!("chat_info:{}", chat_id);
+    if let Some((body, _)) = state.cache_get(&cache_key) {
+        return Ok((
+            [
+                (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
+                (axum::http::header::HeaderName::from_static("server-timing"), "cache;dur=0".to_string()),
+            ],
+            body,
+        ));
+    }
+    let state_bg = state.clone();
+    let cache_key_bg = cache_key.clone();
+    let body = tokio::task::spawn_blocking(move || {
+        let db = state_bg.reader_db().lock().map_err(|e| {
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        })?;
+        let info = query_chat_info(db.conn(), &state_bg.config.accounts.aliases, &chat_id)?;
+        let json = serde_json::to_string(&info)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Serialize error: {}", e)))?;
+        state_bg.cache_put(cache_key_bg, json.clone(), None);
+        Ok::<String, (StatusCode, String)>(json)
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Chat info task error: {}", e)))??;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
+            (axum::http::header::HeaderName::from_static("server-timing"), "chat_info;dur=1".to_string()),
+        ],
+        body,
+    ))
 }
 
 pub fn query_chat_info(

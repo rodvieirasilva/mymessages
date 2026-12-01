@@ -37,7 +37,7 @@ export function ChatThread({
 
   const chatQuery = useInfiniteQuery({
     queryKey: queryKeys.chatMessages(chatId, anchorTs),
-    queryFn: ({ pageParam }) => fetchChatMessages(chatId, 50, pageParam),
+    queryFn: ({ pageParam, signal }) => fetchChatMessages(chatId, 50, pageParam, signal),
     initialPageParam: (anchorTs !== undefined ? { around: anchorTs } : {}) as ChatMessagesParams,
     staleTime: 60_000,
     getNextPageParam: (lastPage) => {
@@ -53,7 +53,7 @@ export function ChatThread({
       const newest = firstPage[0];
       return newest ? { after: newest.timestamp } : undefined;
     },
-    retry: 2,
+    retry: 1,
   });
 
   useEffect(() => {
@@ -62,8 +62,10 @@ export function ChatThread({
 
   const participantsQuery = useQuery({
     queryKey: queryKeys.chatParticipants(chatId),
-    queryFn: () => fetchChatParticipants(chatId),
+    queryFn: ({ signal }) => fetchChatParticipants(chatId, signal),
     enabled: showParticipants,
+    staleTime: 60_000,
+    retry: 1,
   });
 
   const rawMessages = chatQuery.data

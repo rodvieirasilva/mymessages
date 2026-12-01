@@ -102,11 +102,17 @@ describe('api module', () => {
 
     (globalThis.fetch as any).mockResolvedValueOnce({ ok: true, json: async () => [{ id: 'm1' }] });
     await fetchChatMessages('c1', 20, { around: 1700000000 });
-    expect(globalThis.fetch).toHaveBeenCalledWith('/v1/chats/c1/messages?limit=20&around=1700000000', undefined);
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      '/v1/chats/c1/messages?limit=20&around=1700000000',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
 
     (globalThis.fetch as any).mockResolvedValueOnce({ ok: true, json: async () => [{ id: 'm2' }] });
     await fetchChatMessages('c1', 50, { after: 1700000000 });
-    expect(globalThis.fetch).toHaveBeenCalledWith('/v1/chats/c1/messages?limit=50&after=1700000000', undefined);
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      '/v1/chats/c1/messages?limit=50&after=1700000000',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
 
     (globalThis.fetch as any).mockResolvedValueOnce({
       ok: true,
