@@ -8,6 +8,8 @@ use utoipa::ToSchema;
 use crate::api::people::PersonSummary;
 use crate::api::search_facets::{compute_search_facets_with_limit, SearchFacetsResponse};
 use crate::api::state::AppState;
+use crate::index::fts::attach_context_windows;
+use crate::index::search_models::effective_search_config;
 use crate::index::vector::{execute_hybrid_search, resolve_search_mode};
 use crate::index::{ChatSummary, SearchQuery, SearchResult};
 
@@ -16,11 +18,16 @@ pub struct GlobalSearchQuery {
     #[serde(default)]
     pub query: String,
     pub account: Option<String>,
+    pub accounts: Option<String>,
     pub source: Option<String>,
+    pub sources: Option<String>,
     pub chat_id: Option<String>,
+    pub chat_ids: Option<String>,
     pub sender_id: Option<String>,
+    pub sender_ids: Option<String>,
     pub has_media: Option<bool>,
     pub media_type: Option<String>,
+    pub media_types: Option<String>,
     pub is_from_me: Option<bool>,
     pub limit: Option<usize>,
     pub include_facets: Option<bool>,
@@ -29,6 +36,11 @@ pub struct GlobalSearchQuery {
     pub use_fts5: Option<bool>,
     pub use_vector: Option<bool>,
     pub merge_results: Option<bool>,
+    pub fts_candidate_limit: Option<usize>,
+    pub vector_top_k: Option<usize>,
+    pub vector_scan_limit: Option<usize>,
+    pub hybrid_weight: Option<f32>,
+    pub context_messages: Option<usize>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -71,11 +83,16 @@ pub async fn global_search_handler(
         let msg_query = SearchQuery {
             query: q.query.clone(),
             source: q.source.clone(),
+            sources: q.sources.clone(),
             account: q.account.clone(),
+            accounts: q.accounts.clone(),
             chat_id: q.chat_id.clone(),
+            chat_ids: q.chat_ids.clone(),
             sender_id: q.sender_id.clone(),
+            sender_ids: q.sender_ids.clone(),
             has_media: q.has_media,
             media_type: q.media_type.clone(),
+            media_types: q.media_types.clone(),
             is_from_me: q.is_from_me,
             limit: Some(per_group),
             ..Default::default()
@@ -88,14 +105,21 @@ pub async fn global_search_handler(
         )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
         let acct_json = crate::index::account_ids_json(compiled.account_ids.as_deref());
+        let search_cfg = effective_search_config(
+            &state.config.search,
+            q.fts_candidate_limit,
+            q.vector_top_k,
+            q.vector_scan_limit,
+            q.hybrid_weight,
+        );
         let (eff_fts, eff_vec) = resolve_search_mode(
             q.mode.as_deref(),
             q.use_fts5,
             Some(q.use_vector.unwrap_or(false)),
         );
-        let messages = execute_hybrid_search(
+        let mut messages = execute_hybrid_search(
             conn,
-            &state.config.search,
+            &search_cfg,
             &compiled,
             &q.query,
             eff_fts,
@@ -103,6 +127,9 @@ pub async fn global_search_handler(
             q.merge_results,
         )
         .unwrap_or_default();
+        if let Some(ctx) = q.context_messages.filter(|&n| n > 0) {
+            let _ = attach_context_windows(conn, &mut messages, ctx);
+        }
 
         let clean_q = q.query.trim();
         let query_opt = if clean_q.is_empty() { None } else { Some(clean_q) };

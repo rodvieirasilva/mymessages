@@ -3,7 +3,7 @@ use anyhow::Result;
 use rusqlite::Connection;
 
 use crate::index::embeddings::EmbeddingProvider;
-use crate::index::fts::get_message_attachments;
+use crate::index::fts::attach_message_attachments_batch;
 use crate::index::search_models::SearchResult;
 
 pub fn encode_f32_blob(vec: &[f32]) -> Vec<u8> {
@@ -200,12 +200,10 @@ pub fn vector_search_with_scan_limit(
             is_from_me: row.get(10)?,
             snippet: None,
             attachments: Vec::new(),
+            context: None,
         })
     })?;
-    for mut res in hydrated_rows.flatten() {
-        if res.has_attachments {
-            res.attachments = get_message_attachments(conn, &res.id)?;
-        }
+    for res in hydrated_rows.flatten() {
         hydrated.insert(res.id.clone(), res);
     }
 
@@ -215,6 +213,7 @@ pub fn vector_search_with_scan_limit(
             out.push(res);
         }
     }
+    attach_message_attachments_batch(conn, &mut out)?;
     Ok(out)
 }
 

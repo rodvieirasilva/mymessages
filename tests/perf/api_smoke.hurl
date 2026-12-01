@@ -74,7 +74,7 @@ HTTP 200
 [Asserts]
 jsonpath "$" isCollection
 
-GET {{base_url}}/v1/search?query=ok&limit=30&offset=0
+GET {{base_url}}/v1/search?query=ok&limit=30&offset=0&mode=keyword&fts_candidate_limit=250&context_messages=1
 HTTP 200
 [Asserts]
 jsonpath "$" isCollection

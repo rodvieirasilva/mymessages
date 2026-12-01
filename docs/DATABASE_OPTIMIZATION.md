@@ -47,11 +47,17 @@ For multi-gigabyte vaults (1M+ messages), `mymessages` maintains incremental ind
   ```toml
   [search]
   fts5_enabled = true
-  fts_candidate_limit = 500   # Max FTS5 BM25 candidates before timestamp sort
+  fts_candidate_limit = 500   # Max FTS5 candidates before timestamp sort (UI default)
   vector_top_k = 50           # Max top-K vector similarity results (hybrid/semantic)
+  vector_scan_limit = 5000    # Max embedding rows scanned in Pass 1 (0 = unlimited)
   global_default_limit = 8    # Default per-group limit in /v1/search/global
   facets_sample_limit = 2000  # Max matched rows sampled for search facets
   ```
+  All `[search]` limits serve as UI/default values and can be overridden per request via REST API (`/v1/search`, `/v1/search/global`), MCP (`search_messages`), and CLI (`mymessages search`).
+- **Zero-N+1 Batched Hydration**:
+  - Search results, vector search results, and chat message windows hydrate attachments in a **single batched `json_each` query** instead of per-message attachment queries.
+  - Facets aggregate all 5 buckets in **1 SQL pass** instead of 5 repeated CTE scans.
+  - Vector search runs **two-pass zero-allocation scoring** (Pass 1 scans `(message_id, vector)` only up to `vector_scan_limit`; Pass 2 hydrates only the top-`K` rows).
 - **Observability & Bottleneck Diagnostics (`[observability]`)**:
   - `prometheus_enabled = true` exposes counters, gauges, and latency histograms at `GET /metrics`.
   - Every `/v1/*` response includes `Server-Timing` headers (visible in browser DevTools → Network → Timing) and logs requests slower than `slow_query_ms`.

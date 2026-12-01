@@ -6,7 +6,10 @@ use anyhow::Result;
 use crate::cli::adapter_cmd::execute_adapter_command;
 use crate::cli::{Commands, StorageCommands};
 use crate::config::AppConfig;
-use crate::index::{list_accounts, reindex_from_folder, reindex_from_maildir, search_compiled, Database, SearchQuery};
+use crate::index::fts::attach_context_windows;
+use crate::index::search_models::effective_search_config;
+use crate::index::vector::{execute_hybrid_search, resolve_search_mode};
+use crate::index::{list_accounts, reindex_from_folder, reindex_from_maildir, Database, SearchQuery};
 use crate::mcp::run_mcp_server;
 use crate::storage::{MaildirStorage, StoragePipeline};
 
@@ -20,13 +23,26 @@ pub async fn execute_command(command: Commands) -> Result<()> {
             query,
             config,
             source,
+            sources,
             account,
+            accounts,
             chat,
+            chat_ids,
+            sender_ids,
             has_media,
             media_type,
+            media_types,
             from_date,
             to_date,
+            mode,
+            fts_candidate_limit,
+            vector_top_k,
+            vector_scan_limit,
+            hybrid_weight,
+            context_messages,
+            json,
             limit,
+            offset,
         } => {
             let cfg = AppConfig::load_or_default(config.as_deref());
             let db_path = cfg.get_storage_path("sqlite")
@@ -38,13 +54,19 @@ pub async fn execute_command(command: Commands) -> Result<()> {
 
             let db = Database::open(&db_path)?;
             let mut compiled = SearchQuery {
-                query,
+                query: query.clone(),
                 source,
+                sources,
                 account,
+                accounts,
                 chat_id: chat,
+                chat_ids,
+                sender_ids,
                 has_media,
                 media_type,
+                media_types,
                 limit: Some(limit),
+                offset: Some(offset),
                 ..Default::default()
             }.to_compiled();
 
@@ -60,7 +82,34 @@ pub async fn execute_command(command: Commands) -> Result<()> {
                 &mut compiled,
             )?;
 
-            let results = search_compiled(db.conn(), &compiled)?;
+            let search_cfg = effective_search_config(
+                &cfg.search,
+                fts_candidate_limit,
+                vector_top_k,
+                vector_scan_limit,
+                hybrid_weight,
+            );
+            let (eff_fts, eff_vec) = resolve_search_mode(mode.as_deref(), None, None);
+            let mut results = execute_hybrid_search(
+                db.conn(),
+                &search_cfg,
+                &compiled,
+                &query,
+                eff_fts,
+                eff_vec,
+                None,
+            )
+            .map_err(|e| anyhow::anyhow!("{:?}", e))?;
+
+            if let Some(ctx) = context_messages.filter(|&n| n > 0) {
+                attach_context_windows(db.conn(), &mut results, ctx)?;
+            }
+
+            if json {
+                println!("{}", serde_json::to_string_pretty(&results)?);
+                return Ok(());
+            }
+
             println!("Found {} results:", results.len());
             for r in results {
                 let ts = chrono::DateTime::from_timestamp(r.timestamp, 0)

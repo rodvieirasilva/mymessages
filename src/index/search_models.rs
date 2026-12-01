@@ -1,34 +1,86 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use crate::index::query_dsl::CompiledQuery;
+use crate::config::SearchConfig;
+use crate::index::query_dsl::{parse_csv_list, CompiledQuery};
 
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 pub struct SearchQuery {
     #[serde(default)]
     pub query: String,
     pub source: Option<String>,
+    /// Comma-separated list of source IDs (e.g. `whatsapp,folder`).
+    pub sources: Option<String>,
     pub account: Option<String>,
+    /// Comma-separated list of account or group IDs.
+    pub accounts: Option<String>,
     pub chat_id: Option<String>,
+    /// Comma-separated list of conversation IDs or remote JIDs.
+    pub chat_ids: Option<String>,
     pub sender_id: Option<String>,
+    /// Comma-separated list of sender contact IDs.
+    pub sender_ids: Option<String>,
     pub has_media: Option<bool>,
     pub media_type: Option<String>,
+    /// Comma-separated list of media types (e.g. `image,document`).
+    pub media_types: Option<String>,
     pub is_from_me: Option<bool>,
     pub limit: Option<usize>,
     pub offset: Option<usize>,
+    /// Search mode: `keyword` (default), `hybrid`, or `semantic`.
+    pub mode: Option<String>,
     pub use_fts5: Option<bool>,
     pub use_vector: Option<bool>,
     pub merge_results: Option<bool>,
+    /// Per-request RAG override for max FTS5 candidates before timestamp sort.
+    pub fts_candidate_limit: Option<usize>,
+    /// Per-request RAG override for vector top-K results.
+    pub vector_top_k: Option<usize>,
+    /// Per-request RAG override for Pass 1 embedding scan cap (`0` = unlimited).
+    pub vector_scan_limit: Option<usize>,
+    /// Per-request RAG override for RRF vector weight (`0.0`–`1.0`).
+    pub hybrid_weight: Option<f32>,
+    /// Optional ±N surrounding messages from the same chat attached inline per result (max 10).
+    pub context_messages: Option<usize>,
+}
+
+/// Apply optional per-request RAG overrides on top of the server's `[search]` config defaults.
+pub fn effective_search_config(
+    base: &SearchConfig,
+    fts_candidate_limit: Option<usize>,
+    vector_top_k: Option<usize>,
+    vector_scan_limit: Option<usize>,
+    hybrid_weight: Option<f32>,
+) -> SearchConfig {
+    let mut cfg = base.clone();
+    if let Some(v) = fts_candidate_limit {
+        cfg.fts_candidate_limit = v.min(10_000);
+    }
+    if let Some(v) = vector_top_k {
+        cfg.vector_top_k = v.clamp(1, 500);
+    }
+    if let Some(v) = vector_scan_limit {
+        cfg.vector_scan_limit = v;
+    }
+    if let Some(w) = hybrid_weight {
+        cfg.vector.hybrid_weight = w.clamp(0.0, 1.0);
+    }
+    cfg
 }
 
 impl SearchQuery {
     pub fn to_compiled(&self) -> CompiledQuery {
         let mut compiled = CompiledQuery {
             source: self.source.clone(),
+            sources: parse_csv_list(self.sources.as_deref()),
             account: self.account.clone(),
+            account_ids: parse_csv_list(self.accounts.as_deref()),
             chat_id: self.chat_id.clone(),
+            chat_ids: parse_csv_list(self.chat_ids.as_deref()),
             sender_id: self.sender_id.clone(),
+            sender_ids: parse_csv_list(self.sender_ids.as_deref()),
             has_media: self.has_media,
             media_type: self.media_type.clone(),
+            media_types: parse_csv_list(self.media_types.as_deref()),
             is_from_me: self.is_from_me,
             limit: self.limit.unwrap_or(50).clamp(1, 100),
             offset: self.offset.unwrap_or(0),
@@ -65,4 +117,7 @@ pub struct SearchResult {
     pub is_from_me: bool,
     pub snippet: Option<String>,
     pub attachments: Vec<AttachmentInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(no_recursion)]
+    pub context: Option<Vec<SearchResult>>,
 }

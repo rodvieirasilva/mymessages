@@ -5,7 +5,9 @@ use axum::response::IntoResponse;
 use axum::Json;
 
 use crate::api::state::AppState;
-use crate::index::vector::{execute_hybrid_search, SearchExecError};
+use crate::index::fts::attach_context_windows;
+use crate::index::search_models::effective_search_config;
+use crate::index::vector::{execute_hybrid_search, resolve_search_mode, SearchExecError};
 use crate::index::{SearchQuery, SearchRequest, SearchResult};
 
 #[utoipa::path(
@@ -15,11 +17,23 @@ use crate::index::{SearchQuery, SearchRequest, SearchResult};
     params(
         ("query" = Option<String>, Query, description = "Lucene query string (e.g. 'contract from:Alice account:phone_a after:2024-01-01')"),
         ("source" = Option<String>, Query, description = "Filter by source (e.g. whatsapp)"),
-        ("account" = Option<String>, Query, description = "Filter by account ID (omit to search across all accounts)"),
+        ("sources" = Option<String>, Query, description = "Comma-separated list of source IDs"),
+        ("account" = Option<String>, Query, description = "Filter by account or group ID"),
+        ("accounts" = Option<String>, Query, description = "Comma-separated list of account or group IDs"),
         ("chat_id" = Option<String>, Query, description = "Filter by conversation ID"),
+        ("chat_ids" = Option<String>, Query, description = "Comma-separated list of conversation IDs"),
+        ("sender_id" = Option<String>, Query, description = "Filter by sender contact ID"),
+        ("sender_ids" = Option<String>, Query, description = "Comma-separated list of sender contact IDs"),
         ("has_media" = Option<bool>, Query, description = "Filter messages that contain attachments"),
         ("media_type" = Option<String>, Query, description = "Filter by media type (image, audio, video, document)"),
+        ("media_types" = Option<String>, Query, description = "Comma-separated list of media types"),
         ("is_from_me" = Option<bool>, Query, description = "Filter by outgoing (true) or incoming (false)"),
+        ("mode" = Option<String>, Query, description = "Search mode: keyword (default), hybrid, or semantic"),
+        ("fts_candidate_limit" = Option<usize>, Query, description = "Per-request override for max FTS5 candidates"),
+        ("vector_top_k" = Option<usize>, Query, description = "Per-request override for vector top-K results"),
+        ("vector_scan_limit" = Option<usize>, Query, description = "Per-request override for Pass 1 embedding scan cap (0 = unlimited)"),
+        ("hybrid_weight" = Option<f32>, Query, description = "Per-request override for RRF vector weight (0.0-1.0)"),
+        ("context_messages" = Option<usize>, Query, description = "Attach +/-N surrounding messages from the same chat inline (max 10)"),
         ("limit" = Option<usize>, Query, description = "Maximum number of messages to return (default 50)"),
         ("offset" = Option<usize>, Query, description = "Offset for pagination (default 0)"),
     ),
@@ -61,13 +75,26 @@ pub async fn search_unified_handler(
         )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
 
-        execute_hybrid_search(
-            db.conn(),
+        let search_cfg = effective_search_config(
             &state.config.search,
-            &compiled,
-            &get_params.query,
+            get_params.fts_candidate_limit,
+            get_params.vector_top_k,
+            get_params.vector_scan_limit,
+            get_params.hybrid_weight,
+        );
+        let (eff_fts, eff_vec) = resolve_search_mode(
+            get_params.mode.as_deref(),
             get_params.use_fts5,
             get_params.use_vector,
+        );
+
+        let mut results = execute_hybrid_search(
+            db.conn(),
+            &search_cfg,
+            &compiled,
+            &get_params.query,
+            eff_fts,
+            eff_vec,
             get_params.merge_results,
         )
         .map_err(|e| match e {
@@ -75,7 +102,12 @@ pub async fn search_unified_handler(
             SearchExecError::Internal(err) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, format!("Search failed: {}", err))
             }
-        })
+        })?;
+        if let Some(ctx) = get_params.context_messages.filter(|&n| n > 0) {
+            attach_context_windows(db.conn(), &mut results, ctx)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Context error: {}", e)))?;
+        }
+        Ok::<Vec<SearchResult>, (StatusCode, String)>(results)
     })
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Search task error: {}", e)))??;
