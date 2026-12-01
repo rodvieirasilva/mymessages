@@ -7,6 +7,7 @@ pub mod embeddings;
 pub mod fts;
 pub mod hasher;
 pub mod lucene;
+pub mod materialized;
 pub mod metadata;
 pub mod migrations;
 pub mod pca;

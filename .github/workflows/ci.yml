@@ -56,31 +56,66 @@ jobs:
       - name: Run Rust Coverage (Threshold >= 80%)
         run: cargo llvm-cov --fail-under-lines 80
 
-      - name: Build Rust Release Binary
-        run: cargo build --release
-
-      - name: Validate Anonymized Perf Scripts & Verify Production TestID Stripping
+      - name: Build Debug Web Assets & Debug-Tools Binary (for E2E & Debug API Tests)
         run: |
-          node --check tests/perf/profile_site.mjs
-          if grep -rq 'data-testid' web/dist/assets/*.js; then
-            echo "ERROR: data-testid leaked into production web bundle!"
-            exit 1
-          fi
+          VITE_KEEP_TESTIDS=1 npm --prefix web run build
+          cargo build --release --features debug-tools
 
-      - name: Run Hurl Anonymized API Smoke Suite Against Release Binary
+      - name: Run Hurl Anonymized API Suite & Debug SQL Plan Check (Debug Build)
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq libxml2
-          curl -sSL https://github.com/Orange-OpenSource/hurl/releases/download/6.1.1/hurl-6.1.1-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /tmp
-          export PATH="/tmp/hurl-6.1.1-x86_64-unknown-linux-gnu/bin:$PATH"
-          mkdir -p ./data
-          ./target/release/mymessages serve --port 18765 --data-dir ./data &
+          mkdir -p /tmp/ci_debug_data
+          cat <<'EOF' > /tmp/ci_debug.toml
+          [server]
+          host = "127.0.0.1"
+          port = 18765
+          cors_allowed_origins = ["*"]
+
+          [[storages]]
+          name = "sqlite"
+          type = "sqlite"
+          enabled = true
+          path = "/tmp/ci_debug_data/messages.sqlite3"
+
+          [observability]
+          prometheus_enabled = true
+          debug_sql_explain = true
+          slow_query_ms = 250
+          EOF
+          ./target/release/mymessages serve --config /tmp/ci_debug.toml --data-dir /tmp/ci_debug_data &
           SERVER_PID=$!
           trap "kill $SERVER_PID || true" EXIT
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:18765/v1/health | grep -q '"ok"'; then break; fi
             sleep 0.5
           done
-          hurl --test --variable base_url=http://127.0.0.1:18765 tests/perf/api_smoke.hurl
-          # Confirm debug SQL EXPLAIN is compiled out in release builds (must return 404)
+          docker run --rm --network host -v "$PWD/tests/perf:/tests:ro" ghcr.io/orange-opensource/hurl:latest \
+            --test --variable base_url=http://127.0.0.1:18765 /tests/api_smoke.hurl
+          # Debug build + debug_sql_explain=true MUST expose /v1/debug/sql-plans (HTTP 200)
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18765/v1/debug/sql-plans)
+          test "$STATUS" = "200"
+          kill $SERVER_PID || true
+          wait $SERVER_PID 2>/dev/null || true
+
+      - name: Build Production Web Assets & Release Binary (Stripped, No Debug Tools)
+        run: |
+          npm --prefix web run build
+          cargo build --release
+
+      - name: Validate Perf Scripts, Zero Prod TestIDs & Release 404 on Debug Endpoint
+        run: |
+          node --check tests/perf/profile_site.mjs
+          if grep -rq 'data-testid' web/dist/assets/*.js; then
+            echo "ERROR: data-testid leaked into production web bundle!"
+            exit 1
+          fi
+          mkdir -p ./data
+          ./target/release/mymessages serve --port 18766 --data-dir ./data &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18766/v1/health | grep -q '"ok"'; then break; fi
+            sleep 0.5
+          done
+          # Release build MUST compile out /v1/debug/sql-plans (HTTP 404)
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18766/v1/debug/sql-plans)
           test "$STATUS" = "404"

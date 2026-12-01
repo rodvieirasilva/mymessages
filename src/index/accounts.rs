@@ -60,8 +60,8 @@ pub fn list_accounts_with_aliases(
         WITH msg_stats AS (
             SELECT account_id,
                    GROUP_CONCAT(DISTINCT source_id) AS sources_csv,
-                   COUNT(*) AS msg_count
-            FROM messages
+                   SUM(msg_count) AS msg_count
+            FROM conversation_stats
             GROUP BY account_id
         ),
         chat_stats AS (

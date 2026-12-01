@@ -78,20 +78,21 @@ export interface MonthlyActivityPoint {
 
 export async function fetchStats(
   account?: string,
-  options?: { include_activity?: boolean; activity_limit?: number },
+  options?: { include_activity?: boolean; activity_limit?: number; signal?: AbortSignal },
 ): Promise<VaultStats> {
   const qs = new URLSearchParams();
   if (account) qs.set('account', account);
   if (options?.include_activity) qs.set('include_activity', 'true');
   if (options?.activity_limit !== undefined) qs.set('activity_limit', String(options.activity_limit));
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
-  return fetchJson<VaultStats>(`/stats${suffix}`, undefined, 'Failed to fetch stats');
+  return fetchJson<VaultStats>(`/stats${suffix}`, { signal: options?.signal }, 'Failed to fetch stats');
 }
 
 export async function fetchActivityStats(params?: {
   account?: string;
   source?: string;
   limit?: number;
+  signal?: AbortSignal;
 }): Promise<MonthlyActivityPoint[]> {
   const qs = new URLSearchParams();
   if (params?.account) qs.set('account', params.account);
@@ -100,7 +101,7 @@ export async function fetchActivityStats(params?: {
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return fetchJson<MonthlyActivityPoint[]>(
     `/stats/activity${suffix}`,
-    undefined,
+    { signal: params?.signal },
     'Failed to fetch activity stats',
   );
 }

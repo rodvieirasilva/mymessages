@@ -125,16 +125,28 @@ pub async fn list_people_handler(
         };
 
         let sql = format!(
-            "WITH grouped AS (
+            "WITH msg_agg AS (
+                 SELECT contact_id, SUM(msg_count) as total_messages
+                 FROM contact_stats
+                 WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))
+                   AND (?2 IS NULL OR source_id = ?2)
+                 GROUP BY contact_id
+             ),
+             chat_agg AS (
+                 SELECT contact_id, COUNT(*) as chat_count
+                 FROM contact_conv_pairs
+                 WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))
+                   AND (?2 IS NULL OR source_id = ?2)
+                 GROUP BY contact_id
+             ),
+             grouped AS (
                  SELECT ct.id, ct.display_name, ct.remote_id,
-                        COUNT(*) as total_messages,
-                        COUNT(DISTINCT m.conversation_id) as chat_count
+                        ma.total_messages,
+                        COALESCE(ca.chat_count, 0) as chat_count
                  FROM contacts ct
-                 JOIN messages m ON m.sender_id = ct.id
-                 WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
-                   AND (?2 IS NULL OR m.source_id = ?2)
-                   AND (?3 IS NULL OR ct.display_name LIKE ?3 OR ct.remote_id LIKE ?3)
-                 GROUP BY ct.id
+                 JOIN msg_agg ma ON ma.contact_id = ct.id
+                 LEFT JOIN chat_agg ca ON ca.contact_id = ct.id
+                 WHERE (?3 IS NULL OR ct.display_name LIKE ?3 OR ct.remote_id LIKE ?3)
              )
              SELECT id, display_name, remote_id, total_messages, chat_count,
                     COUNT(*) OVER() AS total_count
