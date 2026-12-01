@@ -20,10 +20,12 @@ export const queryKeys = {
   chatMessages: (chatId?: string, anchorTs?: number) =>
     ['chat-messages', chatId ?? '', anchorTs ?? null] as const,
   chatParticipants: (chatId?: string) => ['chat-participants', chatId ?? ''] as const,
+  chatInfo: (chatId?: string) => ['chat-info', chatId ?? ''] as const,
   search: (filters: SearchFilters) => ['search', filters] as const,
   searchGlobal: (filters: SearchFilters, limit = 8) => ['search-global', filters, limit] as const,
   searchFacets: (filters: SearchFilters) => ['search-facets', filters] as const,
-  people: (account?: string, query?: string) => ['people', account ?? 'all', query ?? ''] as const,
+  people: (account?: string, query?: string, sort = 'messages') =>
+    ['people', account ?? 'all', query ?? '', sort] as const,
   personProfile: (personId?: string, account?: string) =>
     ['person-profile', personId ?? '', account ?? 'all'] as const,
   personChats: (personId?: string, account?: string) =>

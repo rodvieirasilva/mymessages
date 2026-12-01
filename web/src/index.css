@@ -64,3 +64,16 @@ html, body, #app {
     @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap bg-blue-600 text-white hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500;
   }
 }
+
+@keyframes mm-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.animate-indeterminate {
+  animation: mm-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}

@@ -9,6 +9,14 @@ export interface AccountSwitcherProps {
   onSelect: (accountId: string | undefined) => void;
 }
 
+function countUniqueLeaves(nodes: AccountTreeNode[], seen = new Set<string>()): number {
+  for (const n of nodes) {
+    if (n.node_type !== 'group') seen.add(n.account_id ?? n.id);
+    if (n.children.length > 0) countUniqueLeaves(n.children, seen);
+  }
+  return seen.size;
+}
+
 function findNodeMeta(
   nodes: AccountTreeNode[],
   target?: string,
@@ -203,7 +211,9 @@ export function AccountSwitcher({ accounts, tree, selected, onSelect }: AccountS
                 }`}
               >
                 <span>All Accounts</span>
-                <span className="text-[11px] text-slate-400">{accounts.length}</span>
+                <span className="text-[11px] text-slate-400">
+                  {accounts.length || countUniqueLeaves(effectiveTree)}
+                </span>
               </button>
             </li>
             <TreeBranch

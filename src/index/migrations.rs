@@ -170,6 +170,22 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             [],
         )?;
     }
+
+    let v8_done: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 8)",
+        [],
+        |r| r.get(0),
+    )?;
+    if !v8_done {
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_messages_account_source ON messages(account_id, source_id);
+             CREATE INDEX IF NOT EXISTS idx_conversations_account ON conversations(account_id);",
+        )?;
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name) VALUES (8, '008_account_source_index')",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -186,7 +202,7 @@ mod tests {
             .conn()
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, (MIGRATIONS.len() + 2) as i64);
+        assert_eq!(count, (MIGRATIONS.len() + 3) as i64);
         for table in TIMESTAMP_TABLES {
             assert!(has_column(db.conn(), table, "created_at").unwrap(), "{table} missing created_at");
             assert!(has_column(db.conn(), table, "updated_at").unwrap(), "{table} missing updated_at");

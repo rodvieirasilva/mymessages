@@ -95,6 +95,24 @@ const server = http.createServer((req, res) => {
     const scope = resolveGroupScope(url.searchParams.get('account'));
     return json(200, scope ? CHATS.filter((c) => scope.includes(c.account_id)) : CHATS);
   }
+  if (p.endsWith('/info') && p.startsWith('/v1/chats/')) {
+    return json(200, {
+      id: 'chat_1', source_id: 'whatsapp', account_id: 'alex_phone', account_alias: 'Alex Phone',
+      remote_id: '123@s.whatsapp.net', name: 'Alice Smith', is_group: false,
+      created_at: '2024-01-10 12:00:00', first_message_at: 1710001000, last_message_at: 1710002400,
+      active_days: 5, span_days: 10, total_messages: 42, sent_messages: 20, received_messages: 22,
+      messages_with_media: 3, total_attachments: 4, avg_messages_per_active_day: 8.4,
+      busiest_day: { date: '2024-03-09', count: 14 },
+      participants: [
+        { id: 'p1', display_name: 'Alice Smith', remote_id: '5511', message_count: 22, percentage: 52.4, first_message_at: 1710001000, last_message_at: 1710002400 },
+        { id: 'p2', display_name: 'Carolina', remote_id: '5512', message_count: 20, percentage: 47.6, first_message_at: 1710001100, last_message_at: 1710002300 },
+      ],
+      media_types: [{ media_type: 'image', count: 4 }],
+      by_hour: Array.from({ length: 24 }, (_, hour) => ({ hour, count: hour === 14 ? 10 : 1 })),
+      by_weekday: Array.from({ length: 7 }, (_, weekday) => ({ weekday, count: 6 })),
+      monthly_activity: [{ month: '2024-03', sent: 20, received: 22, total: 42 }],
+    });
+  }
   if (p.endsWith('/participants')) return json(200, [{ id: 'p1', display_name: 'Alice Smith', remote_id: '5511', message_count: 42 }]);
   if (p.startsWith('/v1/chats/')) return json(200, MESSAGES.slice(0, 1));
   if (p === '/v1/search/facets') {
@@ -116,7 +134,10 @@ const server = http.createServer((req, res) => {
     const scope = resolveGroupScope(url.searchParams.get('account'));
     return json(200, scope ? MESSAGES.filter((m) => scope.includes(m.account)) : MESSAGES);
   }
-  if (p === '/v1/people') return json(200, PEOPLE);
+  if (p === '/v1/people') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'X-Total-Count': String(PEOPLE.length) });
+    return res.end(JSON.stringify(PEOPLE));
+  }
   if (p.endsWith('/chats') && p.startsWith('/v1/people/')) return json(200, [{ chat_id: 'chat_1', chat_name: 'Alice Smith', source: 'whatsapp', message_count: 42, last_message_at: 1710002400 }]);
   if (p.startsWith('/v1/people/')) return json(200, { ...PEOPLE[0], first_seen: 1710001000, last_seen: 1710002400, sources: ['whatsapp'] });
 
@@ -238,7 +259,17 @@ server.listen(PORT, async () => {
     await cdp.evalJs(`document.querySelector('[data-testid="facet-chat-chat_1"]').click()`);
     await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="active-filter-chip"]'))`));
 
-    // 4. Multi-viewport overflow & navigation drawer check (Mobile, Tablet, Desktop)
+    // 4. Chat Info / Properties panel + participant pie chart
+    await cdp.send('Page.navigate', { url: `http://localhost:${PORT}/chats/chat_1` });
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="chat-info-toggle"]'))`));
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-info-toggle"]').click()`);
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="chat-info-overview"]'))`));
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-info-tab-participants"]').click()`);
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="chat-participants-pie"]'))`));
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-info-tab-activity"]').click()`);
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="chat-info-activity"]'))`));
+
+    // 5. Multi-viewport overflow & navigation drawer check (Mobile, Tablet, Desktop)
     for (const vp of [
       { name: 'mobile', width: 390, height: 844, mobile: true },
       { name: 'tablet', width: 768, height: 1024, mobile: true },

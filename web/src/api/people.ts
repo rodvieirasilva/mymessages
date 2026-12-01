@@ -1,12 +1,20 @@
 import type { PersonChatStat, PersonProfile, PersonSummary } from '../types';
-import { fetchJson } from './client';
+import { fetchJson, fetchJsonWithTotal } from './client';
+
+export type PeopleSort = 'messages' | 'name' | 'chats';
 
 export interface PeopleParams {
   account?: string;
   source?: string;
   query?: string;
+  sort?: PeopleSort;
   limit?: number;
   offset?: number;
+}
+
+export interface PeoplePageResult {
+  items: PersonSummary[];
+  total: number | null;
 }
 
 function buildQs(params?: PeopleParams): string {
@@ -14,6 +22,7 @@ function buildQs(params?: PeopleParams): string {
   if (params?.account) qs.set('account', params.account);
   if (params?.source) qs.set('source', params.source);
   if (params?.query?.trim()) qs.set('query', params.query.trim());
+  if (params?.sort) qs.set('sort', params.sort);
   if (params?.limit !== undefined) qs.set('limit', String(params.limit));
   if (params?.offset !== undefined) qs.set('offset', String(params.offset));
   return qs.toString() ? `?${qs.toString()}` : '';
@@ -21,6 +30,15 @@ function buildQs(params?: PeopleParams): string {
 
 export async function fetchPeople(params?: PeopleParams): Promise<PersonSummary[]> {
   return fetchJson<PersonSummary[]>(`/people${buildQs(params)}`, undefined, 'Failed to fetch people');
+}
+
+export async function fetchPeoplePage(params?: PeopleParams): Promise<PeoplePageResult> {
+  const { data, total } = await fetchJsonWithTotal<PersonSummary[]>(
+    `/people${buildQs(params)}`,
+    undefined,
+    'Failed to fetch people',
+  );
+  return { items: data, total };
 }
 
 export async function fetchPersonProfile(

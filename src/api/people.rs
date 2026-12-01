@@ -14,6 +14,7 @@ pub struct PeopleQuery {
     pub account: Option<String>,
     pub source: Option<String>,
     pub query: Option<String>,
+    pub sort: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -86,21 +87,43 @@ pub async fn list_people_handler(
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
     let acct_json = crate::index::account_ids_json(scope_ids.as_deref());
 
-    let mut stmt = db
+    let total: i64 = db
         .conn()
-        .prepare(
-            "SELECT ct.id, ct.display_name, ct.remote_id,
-                    COUNT(m.id) as total_messages,
-                    COUNT(DISTINCT m.conversation_id) as chat_count
+        .query_row(
+            "SELECT COUNT(DISTINCT ct.id)
              FROM contacts ct
              JOIN messages m ON m.sender_id = ct.id
              WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
                AND (?2 IS NULL OR m.source_id = ?2)
-               AND (?3 IS NULL OR ct.display_name LIKE ?3 OR ct.remote_id LIKE ?3)
-             GROUP BY ct.id
-             ORDER BY total_messages DESC
-             LIMIT ?4 OFFSET ?5",
+               AND (?3 IS NULL OR ct.display_name LIKE ?3 OR ct.remote_id LIKE ?3)",
+            rusqlite::params![acct_json.as_deref(), params.source, q_pat],
+            |r| r.get(0),
         )
+        .unwrap_or(0);
+
+    let order_by = match params.sort.as_deref().unwrap_or("messages") {
+        "name" => "COALESCE(NULLIF(ct.display_name, ''), ct.remote_id) COLLATE NOCASE ASC",
+        "chats" => "chat_count DESC, total_messages DESC",
+        _ => "total_messages DESC",
+    };
+
+    let sql = format!(
+        "SELECT ct.id, ct.display_name, ct.remote_id,
+                COUNT(m.id) as total_messages,
+                COUNT(DISTINCT m.conversation_id) as chat_count
+         FROM contacts ct
+         JOIN messages m ON m.sender_id = ct.id
+         WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
+           AND (?2 IS NULL OR m.source_id = ?2)
+           AND (?3 IS NULL OR ct.display_name LIKE ?3 OR ct.remote_id LIKE ?3)
+         GROUP BY ct.id
+         ORDER BY {order_by}
+         LIMIT ?4 OFFSET ?5"
+    );
+
+    let mut stmt = db
+        .conn()
+        .prepare(&sql)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query prepare error: {}", e)))?;
 
     let rows = stmt
@@ -122,7 +145,13 @@ pub async fn list_people_handler(
     for row in rows.flatten() {
         people.push(row);
     }
-    Ok(Json(people))
+    Ok((
+        [(
+            axum::http::header::HeaderName::from_static("x-total-count"),
+            total.to_string(),
+        )],
+        Json(people),
+    ))
 }
 
 #[utoipa::path(
@@ -298,10 +327,11 @@ mod tests {
             )
             .unwrap();
         let state = AppState::new(db, ":memory:".into(), AppConfig::default());
-        let q = PeopleQuery { limit: Some(10), offset: Some(0), account: Some("acc1".into()), source: Some("whatsapp".into()), query: Some("Alice".into()) };
+        let q = PeopleQuery { limit: Some(10), offset: Some(0), account: Some("acc1".into()), source: Some("whatsapp".into()), query: Some("Alice".into()), sort: Some("name".into()) };
         let resp = list_people_handler(State(state.clone()), Query(q)).await.unwrap().into_response();
         assert_eq!(resp.status(), StatusCode::OK);
-        let q2 = PeopleQuery { limit: Some(10), offset: Some(0), account: None, source: None, query: None };
+        assert_eq!(resp.headers().get("x-total-count").and_then(|v| v.to_str().ok()), Some("1"));
+        let q2 = PeopleQuery { limit: Some(10), offset: Some(0), account: None, source: None, query: None, sort: None };
         let resp2 = get_person_chats_handler(State(state.clone()), Path("ct1".to_string()), Query(q2))
             .await
             .unwrap()

@@ -3,6 +3,7 @@ import {
   fetchAccounts,
   fetchAccountTree,
   fetchActivityStats,
+  fetchChatInfo,
   fetchChatMessages,
   fetchChatParticipants,
   fetchChats,
@@ -11,6 +12,7 @@ import {
   fetchHealth,
   fetchIngestionStatus,
   fetchPeople,
+  fetchPeoplePage,
   fetchPersonChats,
   fetchPersonProfile,
   fetchSearchFacets,
@@ -107,11 +109,24 @@ describe('api module', () => {
 
     (globalThis.fetch as any).mockResolvedValueOnce({ ok: true, json: async () => [{ id: 'p1' }] });
     expect(await fetchChatParticipants('c1')).toEqual([{ id: 'p1' }]);
+
+    (globalThis.fetch as any).mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'c1', total_messages: 42 }) });
+    expect((await fetchChatInfo('c1')).total_messages).toBe(42);
   });
 
   it('fetches people, stats, and embeddings', async () => {
     (globalThis.fetch as any).mockResolvedValueOnce({ ok: true, json: async () => [{ id: 'p1' }] });
     expect(await fetchPeople({ account: 'alex', query: 'Alice' })).toEqual([{ id: 'p1' }]);
+
+    (globalThis.fetch as any).mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ 'x-total-count': '12' }),
+      json: async () => [{ id: 'p1' }],
+    });
+    expect(await fetchPeoplePage({ account: 'alex', sort: 'name', limit: 1, offset: 0 })).toEqual({
+      items: [{ id: 'p1' }],
+      total: 12,
+    });
 
     (globalThis.fetch as any).mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'p1', sources: ['whatsapp'] }) });
     expect((await fetchPersonProfile('p1', { account: 'alex' })).id).toBe('p1');
