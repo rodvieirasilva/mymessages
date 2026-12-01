@@ -27,6 +27,18 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b.iter()).map(|(x, y)| x * y).sum()
 }
 
+/// Zero-allocation cosine similarity between a query vector and a little-endian f32 SQLite BLOB.
+pub fn cosine_similarity_blob(query_vec: &[f32], blob: &[u8]) -> f32 {
+    if query_vec.is_empty() || blob.len() != query_vec.len() * 4 {
+        return 0.0;
+    }
+    query_vec
+        .iter()
+        .zip(blob.chunks_exact(4))
+        .map(|(&q, c)| q * f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .sum()
+}
+
 pub fn upsert_embedding(
     conn: &Connection,
     message_id: &str,
@@ -120,52 +132,74 @@ pub fn vector_search(
     model: &str,
     limit: usize,
 ) -> Result<Vec<SearchResult>> {
-    let mut stmt = conn.prepare(
+    if limit == 0 || query_vec.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Pass 1: scan only (message_id, vector) without joining messages/conversations/contacts
+    // or querying attachments, and score zero-allocation from the raw f32 blob.
+    let mut scan_stmt = conn.prepare(
+        "SELECT message_id, vector FROM message_embeddings WHERE model = ?1",
+    )?;
+    let mut scored_ids: Vec<(f32, String)> = Vec::new();
+    let mut rows = scan_stmt.query([model])?;
+    while let Some(row) = rows.next()? {
+        let msg_id: String = row.get(0)?;
+        let blob = row.get_ref(1)?.as_blob_or_null()?.unwrap_or(&[]);
+        let score = cosine_similarity_blob(query_vec, blob);
+        scored_ids.push((score, msg_id));
+    }
+
+    scored_ids.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    scored_ids.truncate(limit);
+    if scored_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Pass 2: hydrate full SearchResult + attachments ONLY for the top-K message IDs.
+    let top_ids: Vec<&str> = scored_ids.iter().map(|(_, id)| id.as_str()).collect();
+    let ids_json = serde_json::to_string(&top_ids)?;
+    let mut hydrate_stmt = conn.prepare(
         "SELECT m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
-                m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me, e.vector, m.sender_id
-         FROM message_embeddings e
-         JOIN messages m ON m.id = e.message_id
+                m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me, m.sender_id
+         FROM messages m
          JOIN conversations c ON c.id = m.conversation_id
          JOIN contacts ct ON ct.id = m.sender_id
-         WHERE e.model = ?1",
+         WHERE m.id IN (SELECT value FROM json_each(?1))",
     )?;
-    let mut scored: Vec<(f32, SearchResult)> = Vec::new();
-    let rows = stmt.query_map([model], |row| {
-        let blob: Vec<u8> = row.get(11)?;
-        Ok((
-            blob,
-            SearchResult {
-                id: row.get(0)?,
-                source: row.get(1)?,
-                account: row.get(2)?,
-                conversation_id: row.get(3)?,
-                conversation_name: row.get(4)?,
-                sender_id: row.get(12)?,
-                sender_name: row.get(5)?,
-                timestamp: row.get(6)?,
-                body: row.get(7)?,
-                eml_path: row.get(8)?,
-                has_attachments: row.get(9)?,
-                is_from_me: row.get(10)?,
-                snippet: None,
-                attachments: Vec::new(),
-            },
-        ))
+    let mut hydrated: HashMap<String, SearchResult> = HashMap::with_capacity(top_ids.len());
+    let hydrated_rows = hydrate_stmt.query_map([&ids_json], |row| {
+        Ok(SearchResult {
+            id: row.get(0)?,
+            source: row.get(1)?,
+            account: row.get(2)?,
+            conversation_id: row.get(3)?,
+            conversation_name: row.get(4)?,
+            sender_id: row.get(11)?,
+            sender_name: row.get(5)?,
+            timestamp: row.get(6)?,
+            body: row.get(7)?,
+            eml_path: row.get(8)?,
+            has_attachments: row.get(9)?,
+            is_from_me: row.get(10)?,
+            snippet: None,
+            attachments: Vec::new(),
+        })
     })?;
-
-    for item in rows.flatten() {
-        let (blob, mut res) = item;
-        let vec = decode_f32_blob(&blob);
-        let score = cosine_similarity(query_vec, &vec);
+    for mut res in hydrated_rows.flatten() {
         if res.has_attachments {
             res.attachments = get_message_attachments(conn, &res.id)?;
         }
-        scored.push((score, res));
+        hydrated.insert(res.id.clone(), res);
     }
 
-    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    scored.truncate(limit);
-    Ok(scored.into_iter().map(|(_, r)| r).collect())
+    let mut out = Vec::with_capacity(scored_ids.len());
+    for (_, id) in scored_ids {
+        if let Some(res) = hydrated.remove(&id) {
+            out.push(res);
+        }
+    }
+    Ok(out)
 }
 
 /// Merge FTS5 and Vector rankings using Reciprocal Rank Fusion (RRF).

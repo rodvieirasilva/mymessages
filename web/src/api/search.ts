@@ -6,8 +6,13 @@ import type {
 } from '../types';
 import { fetchJson } from './client';
 
-function buildSearchParams(filters: SearchFilters, limit = 100): URLSearchParams {
+function buildSearchParams(
+  filters: SearchFilters,
+  limit = 100,
+  offset = 0,
+): URLSearchParams {
   const params = new URLSearchParams({ limit: String(limit) });
+  if (offset > 0) params.set('offset', String(offset));
   if (filters.query.trim()) params.set('query', filters.query.trim());
   if (filters.source) params.set('source', filters.source);
   if (filters.account) params.set('account', filters.account);
@@ -23,8 +28,10 @@ function buildSearchParams(filters: SearchFilters, limit = 100): URLSearchParams
 export async function searchMessages(
   filters: SearchFilters,
   signal?: AbortSignal,
+  limit = 100,
+  offset = 0,
 ): Promise<SearchResult[]> {
-  const params = buildSearchParams(filters, 100);
+  const params = buildSearchParams(filters, limit, offset);
   return fetchJson<SearchResult[]>(
     `/search?${params.toString()}`,
     { signal },

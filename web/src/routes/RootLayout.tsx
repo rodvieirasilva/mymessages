@@ -70,6 +70,7 @@ function RootShell() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isMessagesHome = pathname === '/' || pathname === '/messages';
+  const showChatSidebar = pathname === '/';
 
   const [theme, setTheme] = useState<'dark' | 'light'>(() => initTheme());
   const [navOpen, setNavOpen] = useState(false);
@@ -116,8 +117,8 @@ function RootShell() {
   });
 
   const CHATS_PAGE_SIZE = 50;
-  const needsChats = isMessagesHome || pathname.startsWith('/chats');
-  const effectiveChatQuery = debouncedChatFilter || (isMessagesHome ? filters.query.trim() : '') || undefined;
+  const needsChats = showChatSidebar || pathname.startsWith('/chats');
+  const effectiveChatQuery = debouncedChatFilter || (showChatSidebar ? filters.query.trim() : '') || undefined;
   const chatsQuery = useInfiniteQuery({
     queryKey: queryKeys.chats(filters, effectiveChatQuery),
     initialPageParam: 0,
@@ -210,7 +211,7 @@ function RootShell() {
         <NavDrawer open={navOpen} onClose={() => setNavOpen(false)} account={filters.account} />
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {isMessagesHome && (
+          {showChatSidebar && (
             <ChatSidebar
               chats={chatsList}
               totalChats={chatsTotal}
