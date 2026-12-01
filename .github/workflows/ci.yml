@@ -63,33 +63,10 @@ jobs:
 
       - name: Run Hurl Anonymized API Suite & Debug SQL Plan Check (Debug Build)
         run: |
-          mkdir -p /tmp/ci_debug_data
-          cat <<'EOF' > /tmp/ci_debug.toml
-          [server]
-          host = "127.0.0.1"
-          port = 18765
-          cors_allowed_origins = ["*"]
-
-          [[storages]]
-          name = "sqlite"
-          type = "sqlite"
-          enabled = true
-          path = "/tmp/ci_debug_data/messages.sqlite3"
-
-          [adapters.evolution]
-          enabled = false
-          webhook_path = "/v1/webhook/evolution"
-
-          [adapters.waha]
-          enabled = false
-          webhook_path = "/v1/webhook/waha"
-
-          [observability]
-          prometheus_enabled = true
-          debug_sql_explain = true
-          slow_query_ms = 250
-          EOF
-          ./target/release/mymessages serve --config /tmp/ci_debug.toml --port 18765 --data-dir /tmp/ci_debug_data &
+          mkdir -p ./data
+          cp mymessages.toml /tmp/ci_debug.toml
+          printf '\n[observability]\nprometheus_enabled = true\ndebug_sql_explain = true\nslow_query_ms = 250\n' >> /tmp/ci_debug.toml
+          ./target/release/mymessages serve --config /tmp/ci_debug.toml --port 18765 --data-dir ./data &
           SERVER_PID=$!
           trap "kill $SERVER_PID || true" EXIT
           for i in $(seq 1 30); do
