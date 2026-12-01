@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 use utoipa::ToSchema;
 
+use crate::api::metrics::MetricsRegistry;
 use crate::config::AppConfig;
 use crate::index::Database;
 use crate::storage::{MaildirStorage, StoragePipeline};
@@ -64,6 +65,7 @@ pub struct AppState {
     pub config: AppConfig,
     pub ingestion: Arc<Mutex<IngestionStatus>>,
     pub db_dirty: Arc<AtomicBool>,
+    pub metrics: Arc<MetricsRegistry>,
 }
 
 impl AppState {
@@ -88,6 +90,8 @@ impl AppState {
         }
         let read_db = read_pool.first().cloned();
 
+        let metrics = Arc::new(MetricsRegistry::new(config.observability.prometheus_enabled));
+
         Self {
             db: db_arc,
             read_db,
@@ -105,6 +109,7 @@ impl AppState {
                 ..Default::default()
             })),
             db_dirty: Arc::new(AtomicBool::new(false)),
+            metrics,
         }
     }
 
@@ -124,18 +129,26 @@ impl AppState {
     }
 
     pub fn cache_get(&self, key: &str) -> Option<(String, Option<String>)> {
-        self.response_cache.lock().ok().and_then(|c| c.get(key))
+        let res = self.response_cache.lock().ok().and_then(|c| c.get(key));
+        if res.is_some() {
+            self.metrics.record_cache_hit();
+        } else {
+            self.metrics.record_cache_miss();
+        }
+        res
     }
 
     pub fn cache_put(&self, key: String, body: String, total: Option<String>) {
         if let Ok(mut c) = self.response_cache.lock() {
             c.put(key, body, total);
+            self.metrics.set_cache_entries(c.entries.len());
         }
     }
 
     pub fn invalidate_cache(&self) {
         if let Ok(mut c) = self.response_cache.lock() {
             c.clear();
+            self.metrics.set_cache_entries(0);
         }
     }
 }
