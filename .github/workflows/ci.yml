@@ -76,12 +76,20 @@ jobs:
           enabled = true
           path = "/tmp/ci_debug_data/messages.sqlite3"
 
+          [adapters.evolution]
+          enabled = false
+          webhook_path = "/v1/webhook/evolution"
+
+          [adapters.waha]
+          enabled = false
+          webhook_path = "/v1/webhook/waha"
+
           [observability]
           prometheus_enabled = true
           debug_sql_explain = true
           slow_query_ms = 250
           EOF
-          ./target/release/mymessages serve --config /tmp/ci_debug.toml --data-dir /tmp/ci_debug_data &
+          ./target/release/mymessages serve --config /tmp/ci_debug.toml --port 18765 --data-dir /tmp/ci_debug_data &
           SERVER_PID=$!
           trap "kill $SERVER_PID || true" EXIT
           for i in $(seq 1 30); do
