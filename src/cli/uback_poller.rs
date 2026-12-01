@@ -134,22 +134,6 @@ fn run_uback_pass_cached(
         ing.newly_indexed = 0;
     }
 
-    let t_pass = Instant::now();
-    let creds = CredentialsStore::load(cfg.credentials_file.as_deref());
-    let adapter = UbackAdapter::new(root, creds, cfg.accounts, cfg.index_media_without_db);
-    let summary = adapter.scan_all()?;
-    let scan_ms = t_pass.elapsed().as_millis();
-    for w in &summary.warnings {
-        warn!("UBack poller warning: {}", w);
-    }
-
-    let messages = Arc::new(summary.messages);
-    let total = messages.len();
-    if let Ok(mut ing) = st.ingestion.lock() {
-        ing.phase = "indexing".to_string();
-        ing.scanned_total = total;
-    }
-
     let t_hashes = Instant::now();
     let mut cached_set = hash_cache
         .and_then(|c| c.lock().ok())
@@ -160,6 +144,22 @@ fn run_uback_pass_cached(
     }
     let mut existing_hashes = cached_set.unwrap_or_default();
     let load_hashes_ms = t_hashes.elapsed().as_millis();
+
+    let t_pass = Instant::now();
+    let creds = CredentialsStore::load(cfg.credentials_file.as_deref());
+    let adapter = UbackAdapter::new(root, creds, cfg.accounts, cfg.index_media_without_db);
+    let summary = adapter.scan_all_filtered(&existing_hashes)?;
+    let scan_ms = t_pass.elapsed().as_millis();
+    for w in &summary.warnings {
+        warn!("UBack poller warning: {}", w);
+    }
+
+    let total = summary.total_scanned;
+    let messages = Arc::new(summary.messages);
+    if let Ok(mut ing) = st.ingestion.lock() {
+        ing.phase = "indexing".to_string();
+        ing.scanned_total = total;
+    }
 
     let t_filter = Instant::now();
     let mut pending: Vec<(usize, String)> = Vec::new();

@@ -46,17 +46,9 @@ pub fn get_vault_stats_for_accounts(
         .unwrap_or(&raw_path);
     let fs_path_str = fs_path_str.split('?').next().unwrap_or(fs_path_str);
     let db_size_bytes = std::fs::metadata(fs_path_str).map(|m| m.len()).unwrap_or(0);
-    let total_messages: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM messages WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))",
-        rusqlite::params![acct_json.as_deref()],
-        |r| r.get(0),
-    )?;
-    let total_chats: i64 = conn.query_row(
-        "SELECT COUNT(DISTINCT conversation_id) FROM messages WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))",
-        rusqlite::params![acct_json.as_deref()],
-        |r| r.get(0),
-    )?;
 
+    // Single-pass aggregation by source_id (uses idx_messages_account_source_conv).
+    // Each conversation belongs to one source_id, so summing per-source counts avoids 2 extra table scans.
     let mut stmt = conn.prepare(
         "SELECT source_id, COUNT(*) as msg_cnt, COUNT(DISTINCT conversation_id) as chat_cnt
          FROM messages
@@ -73,6 +65,9 @@ pub fn get_vault_stats_for_accounts(
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
+
+    let total_messages: i64 = sources.iter().map(|s| s.message_count).sum();
+    let total_chats: i64 = sources.iter().map(|s| s.chat_count).sum();
 
     Ok(VaultStats {
         db_path: db_path.display().to_string(),

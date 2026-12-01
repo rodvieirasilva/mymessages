@@ -6,11 +6,13 @@ pub mod sms;
 pub mod telegram;
 pub mod wa_contacts;
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use anyhow::Result;
 
 use crate::config::CredentialsStore;
+use crate::index::hash_to_u64_prefix;
 use crate::models::CanonicalMessage;
 use db_loader::{find_all_delta_dbs, find_latest_db, media_entries_to_messages, open_or_decrypt_db};
 use media_index::UbackMediaIndex;
@@ -27,6 +29,7 @@ pub struct UbackScanSummary {
     pub accounts_scanned: Vec<String>,
     pub messages: Vec<CanonicalMessage>,
     pub warnings: Vec<String>,
+    pub total_scanned: usize,
 }
 
 pub struct UbackAdapter {
@@ -118,6 +121,17 @@ impl UbackAdapter {
     }
 
     pub fn scan_all(&self) -> Result<UbackScanSummary> {
+        self.scan_all_inner(None)
+    }
+
+    /// Low-memory streaming scan: filters out messages whose content-hash prefix is already in
+    /// `known_hashes` immediately after each delta/snapshot read so steady-state polls never
+    /// accumulate millions of `CanonicalMessage`s in RAM.
+    pub fn scan_all_filtered(&self, known_hashes: &HashSet<u64>) -> Result<UbackScanSummary> {
+        self.scan_all_inner(Some(known_hashes))
+    }
+
+    fn scan_all_inner(&self, known_hashes: Option<&HashSet<u64>>) -> Result<UbackScanSummary> {
         let targets = self.discover_targets()?;
         let mut summary = UbackScanSummary::default();
 
@@ -125,8 +139,9 @@ impl UbackAdapter {
             if !summary.accounts_scanned.contains(&target.account) {
                 summary.accounts_scanned.push(target.account.clone());
             }
-            match self.scan_target(&target) {
-                Ok((msgs, warns)) => {
+            match self.scan_target(&target, known_hashes) {
+                Ok((msgs, warns, scanned)) => {
+                    summary.total_scanned += scanned;
                     summary.messages.extend(msgs);
                     summary.warnings.extend(warns);
                 }
@@ -150,7 +165,7 @@ impl UbackAdapter {
             (tier, std::cmp::Reverse(m.timestamp))
         });
 
-        let mut seen_ids = std::collections::HashSet::new();
+        let mut seen_ids = HashSet::new();
         summary.messages.retain(|m| {
             seen_ids.insert((m.source.clone(), m.account.clone(), m.id.clone()))
         });
@@ -163,7 +178,22 @@ impl UbackAdapter {
             || self.account_filter.iter().any(|f| f.eq_ignore_ascii_case(account))
     }
 
-    fn scan_target(&self, target: &UbackAccountTarget) -> Result<(Vec<CanonicalMessage>, Vec<String>)> {
+    fn retain_unseen(
+        mut msgs: Vec<CanonicalMessage>,
+        known_hashes: Option<&HashSet<u64>>,
+    ) -> (Vec<CanonicalMessage>, usize) {
+        let scanned = msgs.len();
+        if let Some(known) = known_hashes {
+            msgs.retain(|m| !known.contains(&hash_to_u64_prefix(&m.compute_content_hash())));
+        }
+        (msgs, scanned)
+    }
+
+    fn scan_target(
+        &self,
+        target: &UbackAccountTarget,
+        known_hashes: Option<&HashSet<u64>>,
+    ) -> Result<(Vec<CanonicalMessage>, Vec<String>, usize)> {
         let mut warnings = Vec::new();
         let account_root = if target.source == "sms" {
             target.wa_dir.parent().and_then(|p| p.parent())
@@ -175,12 +205,18 @@ impl UbackAdapter {
             .unwrap_or_default();
 
         if target.source == "sms" {
-            let msgs = sms::read_sms_snapshots(&target.wa_dir, &target.account, &vcf_contacts)?;
-            return Ok((msgs, warnings));
+            let (msgs, scanned) = Self::retain_unseen(
+                sms::read_sms_snapshots(&target.wa_dir, &target.account, &vcf_contacts)?,
+                known_hashes,
+            );
+            return Ok((msgs, warnings, scanned));
         }
         if target.source == "telegram" {
-            let msgs = telegram::read_telegram_dir(&target.wa_dir, &target.account)?;
-            return Ok((msgs, warnings));
+            let (msgs, scanned) = Self::retain_unseen(
+                telegram::read_telegram_dir(&target.wa_dir, &target.account)?,
+                known_hashes,
+            );
+            return Ok((msgs, warnings, scanned));
         }
 
         let media_index = UbackMediaIndex::scan(&target.wa_dir)?;
@@ -193,14 +229,18 @@ impl UbackAdapter {
 
         if delta_dbs.is_empty() && msgstore_file.is_none() {
             if self.index_media_without_db && !media_index.is_empty() {
-                return Ok((media_entries_to_messages(&target.account, &target.source, &media_index), warnings));
+                let (msgs, scanned) = Self::retain_unseen(
+                    media_entries_to_messages(&target.account, &target.source, &media_index),
+                    known_hashes,
+                );
+                return Ok((msgs, warnings, scanned));
             }
             warnings.push(format!(
                 "No msgstore deltas or databases found in {:?} ({} media files indexed ready to link)",
                 target.wa_dir,
                 media_index.len()
             ));
-            return Ok((Vec::new(), warnings));
+            return Ok((Vec::new(), warnings, 0));
         }
 
         let mut contacts = vcf_contacts;
@@ -235,6 +275,7 @@ impl UbackAdapter {
         }
 
         let mut all_messages = Vec::new();
+        let mut total_scanned = 0usize;
         for delta_path in &delta_dbs {
             match msgstore::read_msgstore_with_lids(
                 delta_path,
@@ -244,7 +285,11 @@ impl UbackAdapter {
                 &media_index,
                 &lid_map,
             ) {
-                Ok(msgs) => all_messages.extend(msgs),
+                Ok(msgs) => {
+                    let (kept, scanned) = Self::retain_unseen(msgs, known_hashes);
+                    total_scanned += scanned;
+                    all_messages.extend(kept);
+                }
                 Err(e) => warnings.push(format!("Failed reading delta {:?}: {}", delta_path, e)),
             }
         }
@@ -258,13 +303,15 @@ impl UbackAdapter {
                 &media_index,
                 &lid_map,
             )?;
-            all_messages.extend(msgs);
+            let (kept, scanned) = Self::retain_unseen(msgs, known_hashes);
+            total_scanned += scanned;
+            all_messages.extend(kept);
         } else if let Some((db_file, e)) = msgstore_open_err {
-            if !all_messages.is_empty() {
+            if total_scanned > 0 {
                 warnings.push(format!(
-                    "Skipped encrypted DB {:?} (already loaded {} delta msgs): {}",
+                    "Skipped encrypted DB {:?} (already scanned {} delta msgs): {}",
                     db_file,
-                    all_messages.len(),
+                    total_scanned,
                     e
                 ));
             } else {
@@ -272,7 +319,7 @@ impl UbackAdapter {
             }
         }
 
-        Ok((all_messages, warnings))
+        Ok((all_messages, warnings, total_scanned))
     }
 }
 

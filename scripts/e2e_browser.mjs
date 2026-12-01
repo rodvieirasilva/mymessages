@@ -125,6 +125,35 @@ const server = http.createServer((req, res) => {
     });
   }
   if (p.endsWith('/participants')) return json(200, [{ id: 'p1', display_name: 'Alice Smith', remote_id: '5511', message_count: 42 }]);
+  if (p.startsWith('/v1/chats/') && p.endsWith('/messages')) {
+    const limit = Number(url.searchParams.get('limit') || '50');
+    const before = url.searchParams.get('before') ? Number(url.searchParams.get('before')) : null;
+    const after = url.searchParams.get('after') ? Number(url.searchParams.get('after')) : null;
+    // 70 messages newest-first (ts 1710007000 down to 1710000100)
+    const all = Array.from({ length: 70 }, (_, idx) => {
+      const n = 70 - idx;
+      return {
+        id: `cmsg_${n}`,
+        source: 'whatsapp',
+        account: 'alex_phone',
+        conversation_id: 'chat_1',
+        conversation_name: 'Alice Smith',
+        sender_id: n % 2 === 0 ? 'p1' : 'me',
+        sender_name: n % 2 === 0 ? 'Alice Smith' : 'Me',
+        timestamp: 1710000000 + n * 100,
+        is_from_me: n % 2 === 1,
+        body: `Message #${n} in Alice conversation`,
+        snippet: null,
+        has_attachments: false,
+        eml_path: `${n}.eml`,
+        attachments: [],
+      };
+    });
+    let filtered = all;
+    if (before !== null) filtered = filtered.filter((m) => m.timestamp < before);
+    if (after !== null) filtered = filtered.filter((m) => m.timestamp > after);
+    return json(200, filtered.slice(0, limit));
+  }
   if (p.startsWith('/v1/chats/')) return json(200, MESSAGES.slice(0, 1));
   if (p === '/v1/search/facets') {
     return json(200, {
@@ -302,8 +331,71 @@ server.listen(PORT, async () => {
       throw new Error(`Invalid header DOM tab order: ${JSON.stringify(tabIds)}`);
     }
 
+    // 6. Multi-page SPA navigation + chat scroll + return-to-chat cache integrity check
+    const openNavAndClick = async (testId) => {
+      await cdp.evalJs(`document.querySelector('[data-testid="nav-menu-button"]').click()`);
+      await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="${testId}"]'))`));
+      await cdp.evalJs(`document.querySelector('[data-testid="${testId}"]').click()`);
+    };
+
+    // Start in chat_1, verify 50 messages loaded and NEVER empty
+    await waitFor(() => cdp.evalJs(`document.querySelectorAll('[data-msg-id]').length >= 50`));
+    // Scroll to top to load older page -> expect 70 messages
+    await cdp.evalJs(`(() => {
+      const c = document.querySelector('[data-testid="messages-container"]');
+      c.scrollTop = 0;
+      c.dispatchEvent(new Event('scroll'));
+    })()`);
+    await waitFor(() => cdp.evalJs(`document.querySelectorAll('[data-msg-id]').length === 70`));
+
+    // Navigate through Dashboard -> People -> Search via SPA drawer
+    await openNavAndClick('nav-link-dashboard');
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="dashboard-view"]'))`));
+    await openNavAndClick('nav-link-people');
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="people-page"]'))`));
+    await openNavAndClick('nav-link-search');
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="global-search-page"]'))`));
+
+    // Return to Chats -> open chat_1 again (first return) -> messages must NOT be empty!
+    await openNavAndClick('nav-link-chats');
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="chat-item"][href*="/chats/chat_1"]'))`));
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-item"][href*="/chats/chat_1"]').click()`);
+    await waitFor(() => cdp.evalJs(`document.querySelectorAll('[data-msg-id]').length >= 50`));
+    const emptyAfterReturn1 = await cdp.evalJs(`Boolean(document.querySelector('[data-testid="empty-state"]'))`);
+    if (emptyAfterReturn1) throw new Error('Chat showed empty state after returning from other pages (round 1)');
+    // Scroll down and up
+    await cdp.evalJs(`(() => {
+      const c = document.querySelector('[data-testid="messages-container"]');
+      c.scrollTop = c.scrollHeight;
+      c.dispatchEvent(new Event('scroll'));
+      c.scrollTop = 100;
+      c.dispatchEvent(new Event('scroll'));
+    })()`);
+
+    // Navigate away to Dashboard again, then return to chat_1 a second time and scroll again
+    await openNavAndClick('nav-link-dashboard');
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="dashboard-view"]'))`));
+    await openNavAndClick('nav-link-chats');
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="chat-item"][href*="/chats/chat_1"]'))`));
+    await cdp.evalJs(`document.querySelector('[data-testid="chat-item"][href*="/chats/chat_1"]').click()`);
+    await waitFor(() => cdp.evalJs(`document.querySelectorAll('[data-msg-id]').length >= 50`));
+    const emptyAfterReturn2 = await cdp.evalJs(`Boolean(document.querySelector('[data-testid="empty-state"]'))`);
+    if (emptyAfterReturn2) throw new Error('Chat showed empty state after returning from other pages (round 2)');
+
+    // 7. Pointer & touch-action coherence check on buttons
+    const btnStyles = await cdp.evalJs(`
+      (() => {
+        const b = document.querySelector('[data-testid="chat-info-toggle"]');
+        const cs = getComputedStyle(b);
+        return { cursor: cs.cursor, touchAction: cs.touchAction };
+      })()
+    `);
+    if (btnStyles.cursor !== 'pointer' || btnStyles.touchAction !== 'manipulation') {
+      throw new Error(`Expected button cursor:pointer & touch-action:manipulation, got ${JSON.stringify(btnStyles)}`);
+    }
+
     if (errors.length > 0) throw new Error(`Browser console/runtime errors: ${errors.join('; ')}`);
-    console.log('Browser E2E passed (splash, account aliases, global search, rapid facets, tab order, mobile/tablet/desktop overflow).');
+    console.log('Browser E2E passed (splash, account aliases, global search, rapid facets, multi-page chat cache/scroll, pointer/touch, tab order, mobile/tablet/desktop overflow).');
   } finally {
     cdp.close();
     chrome.kill('SIGTERM');
