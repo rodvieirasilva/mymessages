@@ -36,10 +36,18 @@ export function AccountTable({
               return (
                 <tr
                   key={`${a.account}:${a.source}`}
+                  role={onSelectAccount ? 'button' : undefined}
+                  tabIndex={onSelectAccount ? 0 : undefined}
                   onClick={() => onSelectAccount?.(a.account)}
+                  onKeyDown={(e) => {
+                    if (onSelectAccount && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      onSelectAccount(a.account);
+                    }
+                  }}
                   className={
                     onSelectAccount
-                      ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                      ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 active:bg-slate-100 dark:active:bg-slate-800/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500'
                       : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                   }
                 >

@@ -39,19 +39,26 @@ export function ChatThread({
     queryKey: queryKeys.chatMessages(chatId, anchorTs),
     queryFn: ({ pageParam }) => fetchChatMessages(chatId, 50, pageParam),
     initialPageParam: (anchorTs !== undefined ? { around: anchorTs } : {}) as ChatMessagesParams,
+    staleTime: 60_000,
     getNextPageParam: (lastPage) => {
       if (lastPage.length === 0) return undefined;
       if (anchorTs === undefined && lastPage.length < 50) return undefined;
       const oldest = lastPage[lastPage.length - 1];
       return oldest ? { before: oldest.timestamp } : undefined;
     },
-    getPreviousPageParam: (firstPage) => {
+    getPreviousPageParam: (firstPage, _allPages, firstPageParam) => {
+      if (anchorTs === undefined) return undefined;
       if (firstPage.length === 0) return undefined;
+      if (firstPageParam?.after !== undefined && firstPage.length < 50) return undefined;
       const newest = firstPage[0];
       return newest ? { after: newest.timestamp } : undefined;
     },
     retry: 2,
   });
+
+  useEffect(() => {
+    setShowParticipants(false);
+  }, [chatId]);
 
   const participantsQuery = useQuery({
     queryKey: queryKeys.chatParticipants(chatId),
