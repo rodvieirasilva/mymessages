@@ -266,6 +266,31 @@ pub struct AccountsConfig {
     pub groups: Vec<AccountGroupConfig>,
 }
 
+fn default_slow_query_ms() -> u64 { 250 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ObservabilityConfig {
+    /// Expose Prometheus metrics at `GET /metrics` (default: true).
+    #[serde(default = "default_true")]
+    pub prometheus_enabled: bool,
+    /// Enable SQL `EXPLAIN QUERY PLAN` debug endpoint at `GET /v1/debug/sql-plans` (default: false).
+    #[serde(default)]
+    pub debug_sql_explain: bool,
+    /// Threshold in milliseconds to log slow HTTP API requests as `WARN` (default: 250).
+    #[serde(default = "default_slow_query_ms")]
+    pub slow_query_ms: u64,
+}
+
+impl Default for ObservabilityConfig {
+    fn default() -> Self {
+        Self {
+            prometheus_enabled: true,
+            debug_sql_explain: false,
+            slow_query_ms: default_slow_query_ms(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppConfig {
     pub server: ServerConfig,
@@ -277,6 +302,8 @@ pub struct AppConfig {
     pub ingestion: IngestionConfig,
     #[serde(default)]
     pub search: SearchConfig,
+    #[serde(default)]
+    pub observability: ObservabilityConfig,
     #[serde(default)]
     pub external_media_roots: Vec<PathBuf>,
     /// Rewrite indexed `external_path` prefixes when the runner (e.g. Docker) mounts
@@ -297,6 +324,7 @@ impl Default for AppConfig {
             accounts: AccountsConfig::default(),
             ingestion: IngestionConfig::default(),
             search: SearchConfig::default(),
+            observability: ObservabilityConfig::default(),
             external_media_roots: Vec::new(),
             external_media_path_mappings: BTreeMap::new(),
         }

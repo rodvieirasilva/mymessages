@@ -400,6 +400,14 @@ pub async fn stats_handler(
     }
 
     let total_ms = t_total.elapsed().as_millis();
+    state.metrics.observe_db_query("stats_acct_scan", acct_ms as u64);
+    state.metrics.observe_db_query("stats_conv_types", conv_ms as u64);
+    state.metrics.observe_db_query("stats_chat_ranks", chats_ms as u64);
+    state.metrics.observe_db_query("stats_attachments", att_ms as u64);
+    state.metrics.observe_db_query("stats_embeddings", emb_ms as u64);
+    if include_activity {
+        state.metrics.observe_db_query("stats_activity", act_ms as u64);
+    }
     tracing::info!(
         "GET /v1/stats breakdown (account={:?}, activity={}): acct_scan={}ms conv={}ms chat_ranks={}ms att={}ms emb={}ms activity={}ms total={}ms",
         query.account, include_activity, acct_ms, conv_ms, chats_ms, att_ms, emb_ms, act_ms, total_ms

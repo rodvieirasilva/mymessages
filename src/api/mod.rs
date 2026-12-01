@@ -3,11 +3,13 @@ pub mod attachments;
 pub mod bootstrap;
 pub mod chat_info;
 pub mod chats;
+pub mod debug_sql;
 pub mod embeddings;
 pub mod fields;
 pub mod global_search;
 pub mod health;
 pub mod mcp;
+pub mod metrics;
 pub mod openapi;
 pub mod people;
 pub mod search;
@@ -73,6 +75,7 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .route("/people/{id}", get(people::get_person_profile_handler))
         .route("/people/{id}/chats", get(people::get_person_chats_handler))
         .route("/attachments/{id}", get(attachments::get_attachment_handler))
+        .route("/debug/sql-plans", get(debug_sql::debug_sql_plans_handler))
         .route("/mcp", post(mcp::mcp_http_handler))
         .route("/webhook/evolution", post(webhook::evolution_webhook_handler))
         .route("/webhook/waha", post(webhook::waha_webhook_handler));
@@ -80,11 +83,15 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
     let app = Router::new()
         .route("/health", get(health::health_handler))
         .route("/bootstrap", get(bootstrap::bootstrap_handler))
+        .route("/metrics", get(metrics::prometheus_metrics_handler))
         .nest("/v1", api_routes.clone())
         .nest("/api/v1", api_routes)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            timing::api_timing_middleware,
+        ))
         .with_state(state)
         .merge(openapi::swagger_ui())
-        .layer(axum::middleware::from_fn(timing::api_timing_middleware))
         .layer(cors);
 
     if let Some(dir) = static_dir {
