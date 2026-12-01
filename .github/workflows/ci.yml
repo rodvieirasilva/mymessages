@@ -64,8 +64,9 @@ jobs:
       - name: Run Hurl Anonymized API Suite & Debug SQL Plan Check (Debug Build)
         run: |
           mkdir -p ./data
-          cp mymessages.toml /tmp/ci_debug.toml
-          printf '\n[observability]\nprometheus_enabled = true\ndebug_sql_explain = true\nslow_query_ms = 250\n' >> /tmp/ci_debug.toml
+          sed -e 's/prometheus_enabled = false/prometheus_enabled = true/' \
+              -e 's/debug_sql_explain = false/debug_sql_explain = true/' \
+              mymessages.toml > /tmp/ci_debug.toml
           ./target/release/mymessages serve --config /tmp/ci_debug.toml --port 18765 --data-dir ./data &
           SERVER_PID=$!
           trap "kill $SERVER_PID || true" EXIT
