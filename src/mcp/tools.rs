@@ -1,9 +1,13 @@
 use serde_json::{json, Value};
-use crate::index::{get_chat_messages, list_accounts, list_chats, Database, SearchRequest};
+use crate::index::{
+    apply_account_scope_to_query, get_chat_messages_window, list_accounts, list_chats_paginated,
+    resolve_account_scope, Database, SearchRequest,
+};
 use super::protocol::{McpCallToolResult, McpTool};
+use super::tools_extra::{execute_extra_tool, get_extra_tools};
 
 pub fn get_available_tools() -> Vec<McpTool> {
-    vec![
+    let mut tools = vec![
         McpTool {
             name: "search_messages".into(),
             description: "Search messages across accounts in the vault using SQLite FTS5, Lucene query syntax, or Elasticsearch JSON Query DSL.".into(),
@@ -38,8 +42,11 @@ pub fn get_available_tools() -> Vec<McpTool> {
                 "type": "object",
                 "properties": {
                     "source": { "type": "string", "description": "Optional source filter (e.g. 'whatsapp')" },
-                    "account": { "type": "string", "description": "Optional account filter" },
-                    "query": { "type": "string", "description": "Optional query filter matching contact name, ID, or message text" }
+                    "account": { "type": "string", "description": "Optional account or group filter" },
+                    "query": { "type": "string", "description": "Optional query filter matching contact name, ID, or message text" },
+                    "limit": { "type": "integer", "description": "Optional max conversations to return (max 500)" },
+                    "offset": { "type": "integer", "description": "Optional pagination offset" },
+                    "include_last_message": { "type": "boolean", "description": "Include last message body preview (default: true; set false for faster index-only listing)" }
                 }
             }),
         },
@@ -51,7 +58,9 @@ pub fn get_available_tools() -> Vec<McpTool> {
                 "properties": {
                     "chat_id": { "type": "string", "description": "Conversation unique ID" },
                     "limit": { "type": "integer", "description": "Max messages to retrieve (default 30)" },
-                    "before": { "type": "integer", "description": "Timestamp cursor to paginate backwards" }
+                    "before": { "type": "integer", "description": "Timestamp cursor to paginate backwards" },
+                    "after": { "type": "integer", "description": "Timestamp cursor to paginate forwards" },
+                    "around": { "type": "integer", "description": "Timestamp cursor to fetch context centered around" }
                 },
                 "required": ["chat_id"]
             }),
@@ -67,7 +76,9 @@ pub fn get_available_tools() -> Vec<McpTool> {
                 "required": ["attachment_id"]
             }),
         },
-    ]
+    ];
+    tools.extend(get_extra_tools());
+    tools
 }
 
 pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResult {
@@ -105,7 +116,10 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             let use_vector = args.get("use_vector").and_then(|v| v.as_bool());
             let merge_results = args.get("merge_results").and_then(|v| v.as_bool());
             let raw_q = args.get("query").and_then(|q| q.as_str()).unwrap_or("");
-            let compiled = req.compile();
+            let mut compiled = req.compile();
+            if let Err(e) = apply_account_scope_to_query(db.conn(), &[], &mut compiled) {
+                return McpCallToolResult::error(format!("Account scope error: {}", e));
+            }
             let cfg = crate::config::SearchConfig::default();
             match crate::index::vector::execute_hybrid_search(
                 db.conn(),
@@ -153,10 +167,17 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             let source = args.get("source").and_then(|s| s.as_str());
             let account = args.get("account").and_then(|a| a.as_str());
             let query = args.get("query").and_then(|q| q.as_str());
-            match list_chats(db.conn(), source, account, query, None, None, None) {
-                Ok(chats) => {
+            let limit = args.get("limit").and_then(|v| v.as_u64()).map(|v| v as usize);
+            let offset = args.get("offset").and_then(|v| v.as_u64()).map(|v| v as usize);
+            let include_last = args.get("include_last_message").and_then(|v| v.as_bool()).unwrap_or(true);
+            let scope = match resolve_account_scope(db.conn(), &[], account) {
+                Ok(s) => s,
+                Err(e) => return McpCallToolResult::error(format!("Account scope error: {}", e)),
+            };
+            match list_chats_paginated(db.conn(), source, None, scope.as_deref(), query, None, None, None, limit, offset, include_last) {
+                Ok((chats, total)) => {
                     let json_text = serde_json::to_string_pretty(&chats).unwrap_or_default();
-                    McpCallToolResult::text(format!("Retrieved {} conversations:\n{}", chats.len(), json_text))
+                    McpCallToolResult::text(format!("Retrieved {} conversations (total: {}):\n{}", chats.len(), total, json_text))
                 }
                 Err(e) => McpCallToolResult::error(format!("Failed to list chats: {}", e)),
             }
@@ -169,8 +190,10 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             };
             let limit = args.get("limit").and_then(|l| l.as_u64()).map(|u| u as usize).unwrap_or(30);
             let before = args.get("before").and_then(|b| b.as_i64());
+            let after = args.get("after").and_then(|b| b.as_i64());
+            let around = args.get("around").and_then(|b| b.as_i64());
 
-            match get_chat_messages(db.conn(), chat_id, limit, before) {
+            match get_chat_messages_window(db.conn(), chat_id, limit, before, after, around) {
                 Ok(messages) => {
                     let json_text = serde_json::to_string_pretty(&messages).unwrap_or_default();
                     McpCallToolResult::text(format!("Retrieved {} messages for chat '{}':\n{}", messages.len(), chat_id, json_text))
@@ -216,7 +239,7 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             }
         }
 
-        _ => McpCallToolResult::error(format!("Unknown tool: {}", name)),
+        _ => execute_extra_tool(db, name, args),
     }
 }
 

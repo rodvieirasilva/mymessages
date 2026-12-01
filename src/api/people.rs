@@ -15,6 +15,8 @@ pub struct PeopleQuery {
     pub source: Option<String>,
     pub query: Option<String>,
     pub sort: Option<String>,
+    pub include_chats: Option<bool>,
+    pub chats_limit: Option<usize>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -36,6 +38,8 @@ pub struct PersonProfile {
     pub first_seen: Option<i64>,
     pub last_seen: Option<i64>,
     pub sources: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chats: Option<Vec<PersonChatStat>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -321,6 +325,41 @@ pub async fn get_person_profile_handler(
         })
         .unwrap_or_default();
 
+    let chats = if params.include_chats.unwrap_or(false) {
+        let c_limit = params.chats_limit.unwrap_or(50).min(200) as i64;
+        let list: Vec<PersonChatStat> = conn
+            .prepare(
+                "SELECT c.id, c.name, c.source_id, COUNT(m.id) as cnt, MAX(m.timestamp) as last_ts
+                 FROM messages m
+                 JOIN conversations c ON c.id = m.conversation_id
+                 WHERE m.sender_id = ?1
+                   AND (?2 IS NULL OR m.account_id IN (SELECT value FROM json_each(?2)))
+                   AND (?3 IS NULL OR m.source_id = ?3)
+                 GROUP BY c.id
+                 ORDER BY cnt DESC
+                 LIMIT ?4",
+            )
+            .and_then(|mut s| {
+                let rows = s.query_map(
+                    rusqlite::params![&person_id, acct_json.as_deref(), params.source, c_limit],
+                    |r| {
+                        Ok(PersonChatStat {
+                            chat_id: r.get(0)?,
+                            chat_name: r.get(1)?,
+                            source: r.get(2)?,
+                            message_count: r.get(3)?,
+                            last_message_at: r.get(4)?,
+                        })
+                    },
+                )?;
+                Ok(rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        Some(list)
+    } else {
+        None
+    };
+
     Ok(Json(PersonProfile {
         id,
         display_name,
@@ -330,6 +369,7 @@ pub async fn get_person_profile_handler(
         first_seen,
         last_seen,
         sources,
+        chats,
     }))
 }
 
@@ -352,17 +392,21 @@ mod tests {
             )
             .unwrap();
         let state = AppState::new(db, ":memory:".into(), AppConfig::default());
-        let q = PeopleQuery { limit: Some(10), offset: Some(0), account: Some("acc1".into()), source: Some("whatsapp".into()), query: Some("Alice".into()), sort: Some("name".into()) };
+        let q = PeopleQuery { limit: Some(10), offset: Some(0), account: Some("acc1".into()), source: Some("whatsapp".into()), query: Some("Alice".into()), sort: Some("name".into()), ..Default::default() };
         let resp = list_people_handler(State(state.clone()), Query(q)).await.unwrap().into_response();
         assert_eq!(resp.status(), StatusCode::OK);
         assert_eq!(resp.headers().get("x-total-count").and_then(|v| v.to_str().ok()), Some("1"));
-        let q2 = PeopleQuery { limit: Some(10), offset: Some(0), account: None, source: None, query: None, sort: None };
+        let q2 = PeopleQuery { limit: Some(10), offset: Some(0), ..Default::default() };
         let resp2 = get_person_chats_handler(State(state.clone()), Path("ct1".to_string()), Query(q2))
             .await
             .unwrap()
             .into_response();
         assert_eq!(resp2.status(), StatusCode::OK);
-        let resp3 = get_person_profile_handler(State(state), Path("ct1".to_string()), Query(PeopleQuery::default()))
+        let resp3 = get_person_profile_handler(
+            State(state),
+            Path("ct1".to_string()),
+            Query(PeopleQuery { include_chats: Some(true), ..Default::default() }),
+        )
             .await
             .unwrap()
             .into_response();

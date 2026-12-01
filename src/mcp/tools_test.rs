@@ -151,3 +151,59 @@ fn test_mcp_vector_projection_and_validation() {
     );
     assert!(res_err.is_error);
 }
+
+#[test]
+fn test_mcp_extra_tools_and_parity() {
+    let db = setup_test_db();
+    let tools = get_available_tools();
+    let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
+    for expected in [
+        "get_account_tree",
+        "get_chat_info",
+        "list_people",
+        "get_person_profile",
+        "get_vault_stats",
+    ] {
+        assert!(names.contains(&expected), "missing MCP tool {}", expected);
+    }
+
+    let tree = execute_tool(&db, "get_account_tree", &json!({}));
+    assert!(!tree.is_error);
+    assert!(tree.content[0].text.contains("default"));
+
+    let info = execute_tool(&db, "get_chat_info", &json!({ "chat_id": "whatsapp:chat_mcp_1" }));
+    assert!(!info.is_error);
+    assert!(info.content[0].text.contains("Project MCP"));
+    assert!(execute_tool(&db, "get_chat_info", &json!({})).is_error);
+    assert!(execute_tool(&db, "get_chat_info", &json!({ "chat_id": "missing" })).is_error);
+
+    let people = execute_tool(&db, "list_people", &json!({ "sort": "name", "limit": 10 }));
+    assert!(!people.is_error);
+    assert!(people.content[0].text.contains("Dave"));
+
+    let person_id: String = db
+        .conn()
+        .query_row("SELECT id FROM contacts LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+    let prof = execute_tool(
+        &db,
+        "get_person_profile",
+        &json!({ "person_id": person_id, "include_chats": true }),
+    );
+    assert!(!prof.is_error);
+    assert!(prof.content[0].text.contains("Project MCP"));
+    assert!(execute_tool(&db, "get_person_profile", &json!({})).is_error);
+    assert!(execute_tool(&db, "get_person_profile", &json!({ "person_id": "missing" })).is_error);
+
+    let stats = execute_tool(&db, "get_vault_stats", &json!({ "account": "default" }));
+    assert!(!stats.is_error);
+    assert!(stats.content[0].text.contains("total_messages"));
+
+    let chats_fast = execute_tool(
+        &db,
+        "list_chats",
+        &json!({ "limit": 10, "offset": 0, "include_last_message": false }),
+    );
+    assert!(!chats_fast.is_error);
+    assert!(chats_fast.content[0].text.contains("Retrieved 1 conversations"));
+}

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::api::people::PersonSummary;
+use crate::api::search_facets::{compute_search_facets, SearchFacetsResponse};
 use crate::api::state::AppState;
 use crate::index::vector::execute_hybrid_search;
 use crate::index::{ChatSummary, SearchQuery, SearchResult};
@@ -22,6 +23,7 @@ pub struct GlobalSearchQuery {
     pub media_type: Option<String>,
     pub is_from_me: Option<bool>,
     pub limit: Option<usize>,
+    pub include_facets: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -29,6 +31,8 @@ pub struct GlobalSearchResponse {
     pub messages: Vec<SearchResult>,
     pub chats: Vec<ChatSummary>,
     pub people: Vec<PersonSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub facets: Option<SearchFacetsResponse>,
 }
 
 #[utoipa::path(
@@ -40,6 +44,7 @@ pub struct GlobalSearchResponse {
         ("account" = Option<String>, Query, description = "Filter by account ID"),
         ("source" = Option<String>, Query, description = "Filter by source ID"),
         ("limit" = Option<usize>, Query, description = "Items per entity group (default 8)"),
+        ("include_facets" = Option<bool>, Query, description = "Include contextual search facets in the response (default false)"),
     ),
     responses(
         (status = 200, description = "Unified results across messages, chats, and people", body = GlobalSearchResponse),
@@ -134,10 +139,17 @@ pub async fn global_search_handler(
         })
         .unwrap_or_default();
 
+    let facets = if q.include_facets.unwrap_or(false) {
+        compute_search_facets(conn, &compiled).ok()
+    } else {
+        None
+    };
+
     Ok(Json(GlobalSearchResponse {
         messages,
         chats,
         people,
+        facets,
     }))
 }
 
@@ -173,7 +185,11 @@ mod tests {
         let state = AppState::new(db, std::env::temp_dir(), AppConfig::default());
         let resp = global_search_handler(
             State(state),
-            Query(GlobalSearchQuery { query: "Alice".into(), ..Default::default() }),
+            Query(GlobalSearchQuery {
+                query: "Alice".into(),
+                include_facets: Some(true),
+                ..Default::default()
+            }),
         )
         .await
         .unwrap()

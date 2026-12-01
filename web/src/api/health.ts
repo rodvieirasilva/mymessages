@@ -1,6 +1,24 @@
-import type { HealthStatus } from '../types';
+import type { AccountSummary, AccountTreeNode, HealthStatus } from '../types';
 import { BASE_URL } from './client';
 import type { IngestionStatus } from './stats';
+
+export interface BootstrapResponse {
+  status: string;
+  version: string;
+  build_time: string;
+  commit: string;
+  accounts: AccountSummary[];
+  tree: AccountTreeNode[];
+  ingestion: IngestionStatus;
+}
+
+export async function fetchBootstrap(): Promise<BootstrapResponse | null> {
+  const res = await fetch(`${BASE_URL}/bootstrap`);
+  if (!res.ok) return null;
+  const ct = res.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) return null;
+  return res.json();
+}
 
 export async function fetchHealth(): Promise<HealthStatus> {
   const res = await fetch(`${BASE_URL}/health`);

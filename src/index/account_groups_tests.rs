@@ -176,7 +176,7 @@ async fn test_recursive_group_queries_across_all_api_handlers() {
     // 1. /v1/stats?account=alex -> 3 + 2 = 5 messages across 2 chats
     let stats_resp = stats_handler(
         State(state.clone()),
-        Query(StatsQuery { account: Some("alex".into()) }),
+        Query(StatsQuery { account: Some("alex".into()), ..Default::default() }),
     )
     .await
     .into_response();

@@ -26,22 +26,24 @@ export function GlobalSearchPage({
 }: GlobalSearchPageProps) {
   const globalQuery = useQuery({
     queryKey: queryKeys.searchGlobal(filters, tab === 'all' ? 8 : 40),
-    queryFn: ({ signal }) => fetchGlobalSearch(filters, tab === 'all' ? 8 : 40, signal),
+    queryFn: ({ signal }) => fetchGlobalSearch(filters, tab === 'all' ? 8 : 40, signal, true),
   });
 
   const facetsQuery = useQuery({
     queryKey: queryKeys.searchFacets(filters),
     queryFn: ({ signal }) => fetchSearchFacets(filters, signal),
+    enabled: Boolean(globalQuery.data) && globalQuery.data?.facets === undefined,
   });
 
   const data = globalQuery.data;
-  const activeChatLabel = facetsQuery.data?.chats.find((c) => c.id === filters.chat_id)?.name ?? undefined;
+  const facets = data?.facets ?? facetsQuery.data;
+  const activeChatLabel = facets?.chats.find((c) => c.id === filters.chat_id)?.name ?? undefined;
   const activeSenderLabel =
-    facetsQuery.data?.senders.find((s) => s.id === filters.sender_id)?.name ?? undefined;
+    facets?.senders.find((s) => s.id === filters.sender_id)?.name ?? undefined;
 
   const tabs: Array<{ id: SearchTab; label: string; count?: number }> = [
     { id: 'all', label: 'All' },
-    { id: 'messages', label: 'Messages', count: facetsQuery.data?.total_matches },
+    { id: 'messages', label: 'Messages', count: facets?.total_matches },
     { id: 'chats', label: 'Chats', count: data?.chats.length },
     { id: 'people', label: 'People', count: data?.people.length },
   ];
@@ -67,7 +69,7 @@ export function GlobalSearchPage({
         ))}
       </div>
 
-      <DynamicFacets facets={facetsQuery.data} filters={filters} onChange={onFiltersChange} />
+      <DynamicFacets facets={facets} filters={filters} onChange={onFiltersChange} />
 
       <div className="px-3 sm:px-4 pt-2.5">
         <ActiveFilters

@@ -70,6 +70,7 @@ pub fn list_chats_for_accounts(
         is_from_me,
         None,
         None,
+        true,
     )?;
     Ok(list)
 }
@@ -86,6 +87,7 @@ pub fn list_chats_paginated(
     is_from_me: Option<bool>,
     limit: Option<usize>,
     offset: Option<usize>,
+    include_last_message: bool,
 ) -> Result<(Vec<ChatSummary>, i64)> {
     let clean_query = query_filter.unwrap_or("").trim();
     let (effective_source, effective_account, query_term) = if clean_query.is_empty() {
@@ -114,7 +116,13 @@ pub fn list_chats_paginated(
     let limit_i64 = limit.map(|l| l.min(500) as i64).unwrap_or(-1);
     let offset_i64 = offset.unwrap_or(0) as i64;
 
-    let sql = "
+    let last_msg_col = if include_last_message {
+        "(SELECT body FROM messages WHERE conversation_id = p.id ORDER BY timestamp DESC LIMIT 1)"
+    } else {
+        "NULL"
+    };
+
+    let sql = format!("
         WITH ranked AS (
             SELECT
                 c.id, c.source_id, c.account_id, c.remote_id, c.name, c.is_group,
@@ -146,11 +154,11 @@ pub fn list_chats_paginated(
         SELECT
             p.id, p.source_id, p.account_id, p.remote_id, p.name, p.is_group,
             p.msg_count,
-            NULL AS last_msg,
+            {last_msg_col} AS last_msg,
             p.last_ts,
             p.total_count
         FROM paged p
-    ";
+    ");
 
     let src_pat = effective_source.as_deref().map(to_like_pattern);
     let acct_pat = effective_account.as_deref().map(to_like_pattern);
@@ -158,7 +166,7 @@ pub fn list_chats_paginated(
     let term_pat = query_term.as_deref().map(to_like_pattern);
     let media_pat = media_type.map(to_like_pattern);
 
-    let mut stmt = conn.prepare(sql)?;
+    let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(
         rusqlite::params![
             src_pat.as_deref(),

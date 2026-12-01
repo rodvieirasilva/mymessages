@@ -11,6 +11,8 @@ use crate::index::SourceStats;
 #[derive(Debug, Deserialize, Default)]
 pub struct StatsQuery {
     pub account: Option<String>,
+    pub include_activity: Option<bool>,
+    pub activity_limit: Option<usize>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -80,6 +82,8 @@ pub struct StatsResponse {
     pub sources: Vec<SourceStats>,
     pub ingestion: IngestionStatus,
     pub embeddings: EmbeddingStats,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub monthly_activity: Option<Vec<MonthlyActivityPoint>>,
 }
 
 #[utoipa::path(
@@ -114,7 +118,14 @@ pub async fn stats_handler(
     State(state): State<AppState>,
     Query(query): Query<StatsQuery>,
 ) -> impl IntoResponse {
-    let cache_key = format!("stats:{}", query.account.as_deref().unwrap_or(""));
+    let include_activity = query.include_activity.unwrap_or(false);
+    let activity_limit = query.activity_limit.unwrap_or(12).min(60) as i64;
+    let cache_key = format!(
+        "stats:{}:{}:{}",
+        query.account.as_deref().unwrap_or(""),
+        include_activity,
+        activity_limit
+    );
     if let Some((body, _)) = state.cache_get(&cache_key) {
         return ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response();
     }
@@ -308,6 +319,37 @@ pub async fn stats_handler(
                     .unwrap_or(0);
                 (page_count.max(0) as u64) * (page_size.max(0) as u64)
             };
+            let monthly_activity = if include_activity {
+                let mut pts: Vec<MonthlyActivityPoint> = guard
+                    .conn()
+                    .prepare(
+                        "SELECT strftime('%Y-%m', timestamp, 'unixepoch') as month,
+                                COALESCE(SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), 0) as sent,
+                                COALESCE(SUM(CASE WHEN is_from_me = 0 THEN 1 ELSE 0 END), 0) as received,
+                                COUNT(*) as total
+                         FROM messages
+                         WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))
+                         GROUP BY month
+                         ORDER BY month DESC
+                         LIMIT ?2",
+                    )
+                    .and_then(|mut s| {
+                        let rows = s.query_map(rusqlite::params![acct, activity_limit], |r| {
+                            Ok(MonthlyActivityPoint {
+                                month: r.get(0)?,
+                                sent: r.get(1)?,
+                                received: r.get(2)?,
+                                total: r.get(3)?,
+                            })
+                        })?;
+                        Ok(rows.flatten().collect())
+                    })
+                    .unwrap_or_default();
+                pts.reverse();
+                Some(pts)
+            } else {
+                None
+            };
             let vec_cfg = &state.config.search.vector;
             let resp_payload = StatsResponse {
                 version: env!("CARGO_PKG_VERSION"),
@@ -338,6 +380,7 @@ pub async fn stats_handler(
                     dimensions: vec_cfg.dimensions,
                     embedded_messages,
                 },
+                monthly_activity,
             };
             if let Ok(body) = serde_json::to_string(&resp_payload) {
                 state.cache_put(cache_key, body.clone(), None);

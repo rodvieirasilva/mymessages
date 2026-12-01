@@ -51,15 +51,18 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
 
   const personProfileQuery = useQuery({
     queryKey: queryKeys.personProfile(selectedId ?? undefined, account),
-    queryFn: () => fetchPersonProfile(selectedId!, { account }),
+    queryFn: () => fetchPersonProfile(selectedId!, { account, include_chats: true }),
     enabled: Boolean(selectedId),
   });
 
   const personChatsQuery = useQuery({
     queryKey: queryKeys.personChats(selectedId ?? undefined, account),
     queryFn: () => fetchPersonChats(selectedId!, { account }),
-    enabled: Boolean(selectedId),
+    enabled: Boolean(selectedId) && Boolean(personProfileQuery.data) && personProfileQuery.data?.chats === undefined,
   });
+
+  const personChats = personProfileQuery.data?.chats ?? personChatsQuery.data ?? [];
+  const personChatsLoading = personProfileQuery.isLoading || (personProfileQuery.data?.chats === undefined && personChatsQuery.isLoading);
 
   const pages = peopleQuery.data?.pages ?? [];
   const people = pages.flatMap((p) => p.items);
@@ -129,8 +132,8 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
                 <PersonProfileCard
                   person={selectedPerson}
                   profile={personProfileQuery.data}
-                  chats={personChatsQuery.data ?? []}
-                  chatsLoading={personChatsQuery.isLoading}
+                  chats={personChats}
+                  chatsLoading={personChatsLoading}
                   account={account}
                   onBack={() => setSelectedId(null)}
                 />

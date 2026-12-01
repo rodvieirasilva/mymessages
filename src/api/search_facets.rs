@@ -46,40 +46,11 @@ pub struct SearchFacetsResponse {
     pub directions: DirectionCounts,
 }
 
-#[utoipa::path(
-    get,
-    path = "/v1/search/facets",
-    tag = "search",
-    params(
-        ("query" = Option<String>, Query, description = "Search query string"),
-        ("source" = Option<String>, Query, description = "Filter by source"),
-        ("account" = Option<String>, Query, description = "Filter by account ID"),
-        ("chat_id" = Option<String>, Query, description = "Filter by chat ID"),
-        ("sender_id" = Option<String>, Query, description = "Filter by sender contact ID"),
-        ("media_type" = Option<String>, Query, description = "Filter by media type"),
-        ("is_from_me" = Option<bool>, Query, description = "Filter by direction"),
-    ),
-    responses(
-        (status = 200, description = "Contextual facet buckets for the active search", body = SearchFacetsResponse),
-        (status = 500, description = "Database error")
-    )
-)]
-pub async fn search_facets_handler(
-    State(state): State<AppState>,
-    Query(q): Query<SearchQuery>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
-    })?;
-    let conn = db.conn();
-    let mut compiled = q.to_compiled();
-    crate::index::apply_account_scope_to_query(
-        conn,
-        &state.config.accounts.groups,
-        &mut compiled,
-    )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
-    let (from_joins, where_sql, params, _) = build_search_from_and_where(&compiled);
+pub fn compute_search_facets(
+    conn: &rusqlite::Connection,
+    compiled: &crate::index::CompiledQuery,
+) -> Result<SearchFacetsResponse, String> {
+    let (from_joins, where_sql, params, _) = build_search_from_and_where(compiled);
     let param_refs: Vec<&dyn rusqlite::ToSql> = params.iter().map(|b| &**b).collect();
 
     let cte = format!(
@@ -101,7 +72,7 @@ pub async fn search_facets_handler(
              FROM matched"
         ))
         .and_then(|mut s| s.query_row(&param_refs[..], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))))
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Facet query failed: {}", e)))?;
+        .map_err(|e| format!("Facet query failed: {}", e))?;
 
     let chats = conn
         .prepare(&format!(
@@ -160,14 +131,52 @@ pub async fn search_facets_handler(
         })
         .unwrap_or_default();
 
-    Ok(Json(SearchFacetsResponse {
+    Ok(SearchFacetsResponse {
         total_matches,
         chats,
         senders,
         sources,
         media_types,
         directions: DirectionCounts { sent, received },
-    }))
+    })
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/search/facets",
+    tag = "search",
+    params(
+        ("query" = Option<String>, Query, description = "Search query string"),
+        ("source" = Option<String>, Query, description = "Filter by source"),
+        ("account" = Option<String>, Query, description = "Filter by account ID"),
+        ("chat_id" = Option<String>, Query, description = "Filter by chat ID"),
+        ("sender_id" = Option<String>, Query, description = "Filter by sender contact ID"),
+        ("media_type" = Option<String>, Query, description = "Filter by media type"),
+        ("is_from_me" = Option<bool>, Query, description = "Filter by direction"),
+    ),
+    responses(
+        (status = 200, description = "Contextual facet buckets for the active search", body = SearchFacetsResponse),
+        (status = 500, description = "Database error")
+    )
+)]
+pub async fn search_facets_handler(
+    State(state): State<AppState>,
+    Query(q): Query<SearchQuery>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let db = state.reader_db().lock().map_err(|e| {
+        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+    })?;
+    let conn = db.conn();
+    let mut compiled = q.to_compiled();
+    crate::index::apply_account_scope_to_query(
+        conn,
+        &state.config.accounts.groups,
+        &mut compiled,
+    )
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+    let facets = compute_search_facets(conn, &compiled)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(facets))
 }
 
 #[cfg(test)]

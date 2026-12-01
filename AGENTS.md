@@ -2,10 +2,6 @@
 
 This guide defines the engineering standards, architecture, and quality gates for autonomous AI agents (Antigravity, Claude Code, Cursor, Cline, Copilot, Goose) developing and modifying the `mymessages` codebase.
 
-### Rule 10: Incremental Database Migrations (Never Delete the Vault DB)
-- **Never delete or reset** the user's SQLite database when adding tables, columns, or indexes.
-- All schema changes MUST be **incremental and idempotent** via `MIGRATIONS` in [src/index/migrations.rs](src/index/migrations.rs) (`schema_migrations` table).
-
 ---
 
 ## 1. Core Architecture & Philosophy
@@ -48,10 +44,6 @@ flowchart TD
 3. **Dual Agent Integration**: Users can choose how AI assistants query `mymessages`:
    - **MCP Server** (`mymessages mcp` over `stdio`) — documented in [docs/MCP.md](docs/MCP.md).
    - **CLI / HTTP Skill** (`mymessages search` or `/v1/*`) — documented in [skills/mymessages/SKILL.md](skills/mymessages/SKILL.md).
-
-### Rule 10: Incremental Database Migrations (Never Delete the Vault DB)
-- **Never delete or reset** the user's SQLite database when adding tables, columns, or indexes.
-- All schema changes MUST be **incremental and idempotent** via `MIGRATIONS` in [src/index/migrations.rs](src/index/migrations.rs) (`schema_migrations` table).
 
 ---
 
@@ -124,6 +116,11 @@ mise run web:dev     # Run frontend Vite dev server
 - **Never delete or reset** the user's SQLite database when adding tables, columns, or indexes.
 - All schema changes MUST be **incremental and idempotent** via `MIGRATIONS` in [src/index/migrations.rs](src/index/migrations.rs) (`schema_migrations` table).
 
+### Rule 11: BFF, REST API, MCP & CLI Coherence
+- `/v1/*` serves as both the **Backend-for-Frontend (BFF)** for the Web UI and the public REST API alongside **MCP** (`src/mcp/`) and **CLI** (`src/cli/`).
+- Whenever adding or changing queries, filters, pagination, or recursive account-group scoping, keep **REST API, MCP tools, CLI, and Web UI coherent** by sharing core index functions in `src/index/`.
+- Optimize for the frontend using **opt-in BFF query parameters or aggregate endpoints** (e.g. `GET /v1/bootstrap`, `?include_last_message=false`, `?include_activity=true`, `?include_facets=true`, `?include_chats=true`) so the Web UI minimizes round-trips and DB scans while preserving sensible defaults for external API and MCP callers.
+
 ---
 
 ## 3. Directory Layout
@@ -157,10 +154,6 @@ mise run web:dev     # Run frontend Vite dev server
 ├── tests/               # E2E integration tests & sample messages
 └── web/                 # Static TypeScript frontend (Vite + Vitest)
 ```
-
-### Rule 10: Incremental Database Migrations (Never Delete the Vault DB)
-- **Never delete or reset** the user's SQLite database when adding tables, columns, or indexes.
-- All schema changes MUST be **incremental and idempotent** via `MIGRATIONS` in [src/index/migrations.rs](src/index/migrations.rs) (`schema_migrations` table).
 
 ---
 

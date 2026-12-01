@@ -47,8 +47,10 @@ export async function fetchGlobalSearch(
   filters: SearchFilters,
   limit = 8,
   signal?: AbortSignal,
+  includeFacets = false,
 ): Promise<GlobalSearchResponse> {
   const params = buildSearchParams(filters, limit);
+  if (includeFacets) params.set('include_facets', 'true');
   return fetchJson<GlobalSearchResponse>(
     `/search/global?${params.toString()}`,
     { signal },

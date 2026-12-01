@@ -134,6 +134,7 @@ function RootShell() {
           is_from_me: filters.is_from_me,
           limit: CHATS_PAGE_SIZE,
           offset: pageParam,
+          include_last_message: false,
         },
         signal,
       ),

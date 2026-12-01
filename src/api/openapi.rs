@@ -32,6 +32,7 @@ use crate::mcp::protocol::{JsonRpcError, JsonRpcRequest, JsonRpcResponse};
         crate::api::webhook::evolution_webhook_handler,
         crate::api::webhook::waha_webhook_handler,
         crate::api::health::health_handler,
+        crate::api::bootstrap::bootstrap_handler,
         crate::api::stats::stats_handler,
         crate::api::stats::stats_activity_handler,
         crate::api::stats::ingestion_status_handler,
