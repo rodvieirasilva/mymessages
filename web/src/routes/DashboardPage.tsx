@@ -64,10 +64,7 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
       : 0;
 
   return (
-    <div
-      data-testid="dashboard-view"
-      className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950"
-    >
+    <div data-testid="dashboard-view" className="ui-page">
       <PageHeader
         icon={<BarChart3 className="h-4 w-4" />}
         title="Vault Dashboard"

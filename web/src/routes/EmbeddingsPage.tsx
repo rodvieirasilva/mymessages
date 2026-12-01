@@ -13,15 +13,19 @@ const SOURCE_COLORS: Record<string, string> = {
   sms: '#f59e0b',
 };
 
-export function EmbeddingsPage() {
+export interface EmbeddingsPageProps {
+  account?: string;
+}
+
+export function EmbeddingsPage({ account }: EmbeddingsPageProps) {
   const navigate = useNavigate();
   const [sourceFilter, setSourceFilter] = useState<string>('');
   const [limit, setLimit] = useState<number>(500);
   const [hovered, setHovered] = useState<EmbeddingPoint | null>(null);
 
   const { data: points = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['embeddings-projection', sourceFilter, limit],
-    queryFn: () => fetchEmbeddingsProjection(sourceFilter || undefined, limit),
+    queryKey: ['embeddings-projection', sourceFilter, limit, account ?? null],
+    queryFn: ({ signal }) => fetchEmbeddingsProjection(sourceFilter || undefined, limit, account, signal),
   });
 
   const bounds = useMemo(() => {
@@ -42,7 +46,7 @@ export function EmbeddingsPage() {
   const toSvgY = (y: number) => 460 - ((y - bounds.minY) / (bounds.maxY - bounds.minY || 1)) * 420;
 
   return (
-    <div data-testid="embeddings-page" className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div data-testid="embeddings-page" className="ui-page">
       <PageHeader
         icon={<Sparkles className="h-4 w-4" />}
         title="Embeddings"

@@ -129,6 +129,11 @@ function SearchRouteComponent() {
   );
 }
 
+function EmbeddingsRouteComponent() {
+  const { filters } = useContext(AppContext);
+  return <EmbeddingsPage account={filters.account} />;
+}
+
 const rootRoute = createRootRoute({ component: RootLayout });
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: IndexRouteComponent });
 const messagesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/messages', component: IndexRouteComponent });
@@ -138,7 +143,7 @@ const dashboardRoute = createRoute({ getParentRoute: () => rootRoute, path: '/da
 const peopleRoute = createRoute({ getParentRoute: () => rootRoute, path: '/people', component: PeopleRouteComponent });
 const personDetailRoute = createRoute({ getParentRoute: () => rootRoute, path: '/people/$personId', component: PersonDetailComponent });
 const searchRoute = createRoute({ getParentRoute: () => rootRoute, path: '/search', component: SearchRouteComponent });
-const embeddingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/embeddings', component: EmbeddingsPage });
+const embeddingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/embeddings', component: EmbeddingsRouteComponent });
 
 const routeTree = rootRoute.addChildren([
   indexRoute,

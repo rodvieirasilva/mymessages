@@ -5,11 +5,12 @@ use axum::Json;
 use serde::Deserialize;
 
 use crate::api::state::AppState;
-use crate::index::pca::{project_embeddings_pca, EmbeddingPoint};
+use crate::index::pca::{project_embeddings_pca_for_accounts, EmbeddingPoint};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Default)]
 pub struct ProjectionParams {
     pub source: Option<String>,
+    pub account: Option<String>,
     pub limit: Option<usize>,
 }
 
@@ -19,6 +20,7 @@ pub struct ProjectionParams {
     tag = "search",
     params(
         ("source" = Option<String>, Query, description = "Optional source filter (e.g. whatsapp, telegram, sms)"),
+        ("account" = Option<String>, Query, description = "Optional account or group ID filter"),
         ("limit" = Option<usize>, Query, description = "Maximum points to project (default 500, max 2000)"),
     ),
     responses(
@@ -36,17 +38,28 @@ pub async fn embeddings_projection_handler(
             "Vector search is disabled in configuration".into(),
         ));
     }
-    let guard = state
-        .reader_db()
-        .lock()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e)))?;
-    let points = project_embeddings_pca(
-        guard.conn(),
-        &state.config.search.vector.model,
-        params.source.as_deref(),
-        params.limit.unwrap_or(500),
-    )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("PCA projection failed: {}", e)))?;
+    let points = tokio::task::spawn_blocking(move || {
+        let guard = state
+            .reader_db()
+            .lock()
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e)))?;
+        let scope = crate::index::resolve_account_scope(
+            guard.conn(),
+            &state.config.accounts.groups,
+            params.account.as_deref(),
+        )
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+        project_embeddings_pca_for_accounts(
+            guard.conn(),
+            &state.config.search.vector.model,
+            params.source.as_deref(),
+            scope.as_deref(),
+            params.limit.unwrap_or(500),
+        )
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("PCA projection failed: {}", e)))
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("PCA task error: {}", e)))??;
 
     Ok(Json(points))
 }
@@ -66,7 +79,7 @@ mod tests {
         let disabled_state = AppState::new(Database::in_memory().unwrap(), std::env::temp_dir(), AppConfig::default());
         let Err((code, _)) = embeddings_projection_handler(
             State(disabled_state),
-            Query(ProjectionParams { source: None, limit: None }),
+            Query(ProjectionParams { source: None, account: None, limit: None }),
         )
         .await else {
             panic!("expected 400 Bad Request");
@@ -101,7 +114,7 @@ mod tests {
         let state = AppState::new(db, std::env::temp_dir(), cfg);
         let resp = embeddings_projection_handler(
             State(state),
-            Query(ProjectionParams { source: Some("whatsapp".into()), limit: Some(10) }),
+            Query(ProjectionParams { source: Some("whatsapp".into()), account: Some("default".into()), limit: Some(10) }),
         )
         .await
         .unwrap()

@@ -26,26 +26,28 @@ pub fn project_embeddings_pca(
     source: Option<&str>,
     limit: usize,
 ) -> Result<Vec<EmbeddingPoint>> {
+    project_embeddings_pca_for_accounts(conn, model, source, None, limit)
+}
+
+pub fn project_embeddings_pca_for_accounts(
+    conn: &Connection,
+    model: &str,
+    source: Option<&str>,
+    account_ids: Option<&[String]>,
+    limit: usize,
+) -> Result<Vec<EmbeddingPoint>> {
     let lim = limit.clamp(1, 2000) as i64;
-    let sql = if source.is_some() {
-        "SELECT m.id, m.source_id, m.conversation_id, c.name, ct.display_name, m.body, m.timestamp, e.vector
-         FROM message_embeddings e
-         JOIN messages m ON m.id = e.message_id
-         JOIN conversations c ON c.id = m.conversation_id
-         JOIN contacts ct ON ct.id = m.sender_id
-         WHERE e.model = ?1 AND m.source_id = ?2
-         ORDER BY m.timestamp DESC
-         LIMIT ?3"
-    } else {
-        "SELECT m.id, m.source_id, m.conversation_id, c.name, ct.display_name, m.body, m.timestamp, e.vector
+    let acct_json = crate::index::account_ids_json(account_ids);
+    let sql = "SELECT m.id, m.source_id, m.conversation_id, c.name, ct.display_name, m.body, m.timestamp, e.vector
          FROM message_embeddings e
          JOIN messages m ON m.id = e.message_id
          JOIN conversations c ON c.id = m.conversation_id
          JOIN contacts ct ON ct.id = m.sender_id
          WHERE e.model = ?1
+           AND (?2 IS NULL OR m.source_id = ?2)
+           AND (?3 IS NULL OR m.account_id IN (SELECT value FROM json_each(?3)))
          ORDER BY m.timestamp DESC
-         LIMIT ?2"
-    };
+         LIMIT ?4";
 
     let mut stmt = conn.prepare(sql)?;
     let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<(EmbeddingPoint, Vec<f32>)> {
@@ -73,11 +75,10 @@ pub fn project_embeddings_pca(
         ))
     };
 
-    let raw: Vec<(EmbeddingPoint, Vec<f32>)> = if let Some(src) = source {
-        stmt.query_map(rusqlite::params![model, src, lim], map_row)?.flatten().collect()
-    } else {
-        stmt.query_map(rusqlite::params![model, lim], map_row)?.flatten().collect()
-    };
+    let raw: Vec<(EmbeddingPoint, Vec<f32>)> = stmt
+        .query_map(rusqlite::params![model, source, acct_json.as_deref(), lim], map_row)?
+        .flatten()
+        .collect();
 
     if raw.is_empty() {
         return Ok(Vec::new());

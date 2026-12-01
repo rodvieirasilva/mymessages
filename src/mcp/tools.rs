@@ -202,9 +202,11 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
         },
         "get_embeddings_projection" => {
             let source = args.get("source").and_then(|s| s.as_str());
+            let account = args.get("account").and_then(|a| a.as_str());
             let limit = args.get("limit").and_then(|l| l.as_u64()).map(|u| u as usize).unwrap_or(200);
             let model = args.get("model").and_then(|m| m.as_str()).unwrap_or("local-minilm-384");
-            match crate::index::pca::project_embeddings_pca(db.conn(), model, source, limit) {
+            let scope = resolve_account_scope(db.conn(), &[], account).unwrap_or(None);
+            match crate::index::pca::project_embeddings_pca_for_accounts(db.conn(), model, source, scope.as_deref(), limit) {
                 Ok(points) => {
                     let json_text = serde_json::to_string_pretty(&points).unwrap_or_default();
                     McpCallToolResult::text(format!("Projected {} embedding points:\n{}", points.len(), json_text))

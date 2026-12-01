@@ -173,6 +173,16 @@ function RootShell() {
   const selectAccount = (acct: string | undefined) => {
     persistAccount(acct);
     updateFilters({ account: acct, chat_id: undefined });
+    void navigate({
+      search: ((prev: Record<string, unknown>) => {
+        const next = { ...prev };
+        if (acct) next.account = acct;
+        else delete next.account;
+        delete next.chat_id;
+        return next;
+      }) as never,
+      replace: true,
+    });
   };
 
   const handleSearchSubmit = () => {

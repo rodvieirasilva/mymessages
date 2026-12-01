@@ -73,10 +73,7 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
     people.find((p) => p.id === selectedId) ?? personProfileQuery.data ?? null;
 
   return (
-    <div
-      data-testid="people-page"
-      className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950"
-    >
+    <div data-testid="people-page" className="ui-page">
       <PageHeader
         icon={<Users className="h-4 w-4" />}
         title="People"

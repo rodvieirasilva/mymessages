@@ -39,6 +39,8 @@ pub struct SearchQuery {
     pub vector_scan_limit: Option<usize>,
     /// Per-request RAG override for RRF vector weight (`0.0`–`1.0`).
     pub hybrid_weight: Option<f32>,
+    /// Per-request override for max rows sampled when computing search facets.
+    pub facets_sample_limit: Option<usize>,
     /// Optional ±N surrounding messages from the same chat attached inline per result (max 10).
     pub context_messages: Option<usize>,
 }
