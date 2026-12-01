@@ -56,6 +56,13 @@ impl Database {
     /// Open a separate read-only SQLite connection (ideal for concurrent WAL readers
     /// so HTTP `SELECT` queries never contend with the writer `Mutex`).
     pub fn open_read_only<P: AsRef<Path>>(path: P) -> Result<Self> {
+        Self::open_read_only_with_config(path, &crate::config::IngestionConfig::default())
+    }
+
+    pub fn open_read_only_with_config<P: AsRef<Path>>(
+        path: P,
+        cfg: &crate::config::IngestionConfig,
+    ) -> Result<Self> {
         let raw = path.as_ref().to_string_lossy();
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
         let conn = if raw.starts_with("file:") || raw.starts_with("sqlite://") {
@@ -68,14 +75,18 @@ impl Database {
         } else {
             Connection::open_with_flags(path.as_ref(), OpenFlags::SQLITE_OPEN_READ_ONLY)?
         };
-        conn.execute_batch(
+        let cache_kb = cfg.sqlite_read_cache_kb.max(1024);
+        let mmap_bytes = cfg.sqlite_mmap_size_mb.saturating_mul(1_048_576);
+        conn.execute_batch(&format!(
             "
-            PRAGMA busy_timeout = 5000;
-            PRAGMA cache_size = -8000;
+            PRAGMA busy_timeout = {};
+            PRAGMA cache_size = -{};
+            PRAGMA mmap_size = {};
             PRAGMA temp_store = MEMORY;
             PRAGMA query_only = ON;
             ",
-        )?;
+            cfg.sqlite_busy_timeout_ms, cache_kb, mmap_bytes
+        ))?;
         Ok(Self { conn })
     }
 
@@ -164,6 +175,12 @@ impl Database {
         &mut self.conn
     }
 
+    /// Lightweight O(1) startup check that verifies the DB header and schema table are readable.
+    pub fn check_schema_readable(&self) -> Result<()> {
+        let _: i64 = self.conn.query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))?;
+        Ok(())
+    }
+
     pub fn check_integrity(&self) -> Result<()> {
         let res: String = self.conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
         if res.eq_ignore_ascii_case("ok") {
@@ -176,9 +193,10 @@ impl Database {
     pub fn apply_tuning(&self, cfg: &crate::config::IngestionConfig) -> Result<()> {
         let sync_mode = cfg.sanitized_synchronous();
         let cache_kb = cfg.sqlite_cache_kb.max(1024);
+        let mmap_bytes = cfg.sqlite_mmap_size_mb.saturating_mul(1_048_576);
         self.conn.execute_batch(&format!(
-            "PRAGMA synchronous = {}; PRAGMA cache_size = -{};",
-            sync_mode, cache_kb
+            "PRAGMA synchronous = {}; PRAGMA cache_size = -{}; PRAGMA mmap_size = {}; PRAGMA busy_timeout = {};",
+            sync_mode, cache_kb, mmap_bytes, cfg.sqlite_busy_timeout_ms
         ))?;
         Ok(())
     }
@@ -189,9 +207,9 @@ impl Database {
             PRAGMA journal_mode = {};
             PRAGMA synchronous = NORMAL;
             PRAGMA busy_timeout = 5000;
-            PRAGMA cache_size = -64000;
+            PRAGMA cache_size = -32000;
             PRAGMA temp_store = MEMORY;
-            PRAGMA mmap_size = 268435456;
+            PRAGMA mmap_size = 0;
             PRAGMA foreign_keys = ON;
             ",
             journal_mode

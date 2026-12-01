@@ -9,7 +9,6 @@ use crate::config::AppConfig;
 use crate::index::Database;
 use crate::storage::{MaildirStorage, StoragePipeline};
 
-const READ_POOL_SIZE: usize = 4;
 const RESPONSE_CACHE_MAX_ENTRIES: usize = 64;
 
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
@@ -78,8 +77,9 @@ impl AppState {
 
         let mut read_pool = Vec::new();
         if config.ingestion.separate_read_connection && !config.ingestion.memory_mode {
-            for _ in 0..READ_POOL_SIZE {
-                if let Ok(rdb) = Database::open_read_only(&db_path) {
+            let pool_size = config.ingestion.sqlite_read_pool_size.clamp(1, 16);
+            for _ in 0..pool_size {
+                if let Ok(rdb) = Database::open_read_only_with_config(&db_path, &config.ingestion) {
                     read_pool.push(Arc::new(Mutex::new(rdb)));
                 } else {
                     break;

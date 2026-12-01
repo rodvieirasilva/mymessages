@@ -62,7 +62,11 @@ pub async fn run_serve_command(
         let db_path_c = db_path.clone();
         let cfg_c = cfg.clone();
         let db_res = tokio::task::spawn_blocking(move || {
-            let db = open_or_recover_db(&db_path_c, memory_mode)?;
+            let db = open_or_recover_db(
+                &db_path_c,
+                memory_mode,
+                cfg_c.ingestion.check_integrity_on_startup,
+            )?;
             db.apply_tuning(&cfg_c.ingestion)?;
             Ok::<Database, anyhow::Error>(db)
         })
@@ -335,13 +339,21 @@ fn cleanup_temp_files() {
     }
 }
 
-fn open_or_recover_db(db_path: &std::path::Path, memory_mode: bool) -> Result<Database> {
+fn open_or_recover_db(
+    db_path: &std::path::Path,
+    memory_mode: bool,
+    check_integrity_on_startup: bool,
+) -> Result<Database> {
     let try_open = || -> Result<Database> {
         if memory_mode {
             Database::open_in_memory_from_disk(db_path)
         } else {
             let db = Database::open(db_path)?;
-            db.check_integrity()?;
+            if check_integrity_on_startup {
+                db.check_integrity()?;
+            } else {
+                db.check_schema_readable()?;
+            }
             Ok(db)
         }
     };
@@ -389,7 +401,7 @@ mod tests {
         let db_path = dir.join("messages.sqlite3");
         fs::write(&db_path, b"not a valid sqlite database file at all!!!").unwrap();
 
-        let db = open_or_recover_db(&db_path, false).unwrap();
+        let db = open_or_recover_db(&db_path, false, false).unwrap();
         assert!(db.check_integrity().is_ok());
         let has_backup = fs::read_dir(&dir)
             .unwrap()

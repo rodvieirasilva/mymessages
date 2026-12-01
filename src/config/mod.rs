@@ -79,6 +79,9 @@ fn default_batch_size() -> usize { 500 }
 fn default_parallel_threshold() -> usize { 4 }
 fn default_log_every_batches() -> usize { 5 }
 fn default_sqlite_cache_kb() -> i64 { 32_000 }
+fn default_sqlite_read_cache_kb() -> i64 { 8_000 }
+fn default_sqlite_read_pool_size() -> usize { 4 }
+fn default_sqlite_busy_timeout_ms() -> u64 { 5_000 }
 fn default_sqlite_synchronous() -> String { "NORMAL".to_string() }
 fn default_disk_sync_interval_seconds() -> u64 { 60 }
 fn default_batch_yield_ms() -> u64 { 5 }
@@ -115,6 +118,21 @@ pub struct IngestionConfig {
     /// Open a separate read-only SQLite connection for HTTP queries (lock-free reads in WAL mode).
     #[serde(default)]
     pub separate_read_connection: bool,
+    /// Number of read-only SQLite connections in the HTTP read pool (default 4, max 16).
+    #[serde(default = "default_sqlite_read_pool_size")]
+    pub sqlite_read_pool_size: usize,
+    /// SQLite page cache size in KiB per read-only connection (default 8000 = ~8 MB).
+    #[serde(default = "default_sqlite_read_cache_kb")]
+    pub sqlite_read_cache_kb: i64,
+    /// SQLite `PRAGMA mmap_size` in MiB (default 0 = disabled, safer over network filesystems; set 256 on local NVMe).
+    #[serde(default)]
+    pub sqlite_mmap_size_mb: u64,
+    /// SQLite `PRAGMA busy_timeout` in milliseconds (default 5000).
+    #[serde(default = "default_sqlite_busy_timeout_ms")]
+    pub sqlite_busy_timeout_ms: u64,
+    /// Run full `PRAGMA quick_check(1)` B-tree scan on startup (default false; slow on large DBs / network shares).
+    #[serde(default)]
+    pub check_integrity_on_startup: bool,
 }
 
 impl Default for IngestionConfig {
@@ -130,6 +148,11 @@ impl Default for IngestionConfig {
             disk_sync_interval_seconds: default_disk_sync_interval_seconds(),
             batch_yield_ms: default_batch_yield_ms(),
             separate_read_connection: false,
+            sqlite_read_pool_size: default_sqlite_read_pool_size(),
+            sqlite_read_cache_kb: default_sqlite_read_cache_kb(),
+            sqlite_mmap_size_mb: 0,
+            sqlite_busy_timeout_ms: default_sqlite_busy_timeout_ms(),
+            check_integrity_on_startup: false,
         }
     }
 }
