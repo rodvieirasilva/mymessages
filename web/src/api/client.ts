@@ -8,12 +8,26 @@ export class ApiError extends Error {
   }
 }
 
+const DEFAULT_TIMEOUT_MS = 30_000;
+
+function withTimeoutSignal(init?: RequestInit): RequestInit | undefined {
+  if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') {
+    return init;
+  }
+  const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
+  const signal =
+    init?.signal && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([init.signal, timeout])
+      : init?.signal ?? timeout;
+  return { ...init, signal };
+}
+
 export async function fetchJson<T>(
   path: string,
   init?: RequestInit,
   fallbackMsg = 'Request failed',
 ): Promise<T> {
-  const res = await fetch(`${BASE_URL}${path}`, init);
+  const res = await fetch(`${BASE_URL}${path}`, withTimeoutSignal(init));
   if (!res.ok) {
     throw new ApiError(res.status, `${fallbackMsg} with status ${res.status}`);
   }
@@ -25,7 +39,7 @@ export async function fetchJsonWithTotal<T>(
   init?: RequestInit,
   fallbackMsg = 'Request failed',
 ): Promise<{ data: T; total: number | null }> {
-  const res = await fetch(`${BASE_URL}${path}`, init);
+  const res = await fetch(`${BASE_URL}${path}`, withTimeoutSignal(init));
   if (!res.ok) {
     throw new ApiError(res.status, `${fallbackMsg} with status ${res.status}`);
   }
