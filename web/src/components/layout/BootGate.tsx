@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { fetchHealth } from '../../api';
+import { fetchAccounts, fetchAccountTree, fetchHealth } from '../../api';
 import { queryKeys } from '../../api/queries';
 import { SplashScreen } from './SplashScreen';
 
@@ -13,8 +13,36 @@ export function BootGate({ children }: { children: ReactNode }) {
     staleTime: Infinity,
   });
 
-  if (healthQuery.data?.status === 'loading') {
+  const serverReady = !healthQuery.isPending && healthQuery.data?.status !== 'loading';
+
+  const accountsQuery = useQuery({
+    queryKey: queryKeys.accounts,
+    queryFn: () => fetchAccounts(),
+    enabled: serverReady,
+    staleTime: 60_000,
+  });
+
+  const accountTreeQuery = useQuery({
+    queryKey: queryKeys.accountTree,
+    queryFn: () => fetchAccountTree(),
+    enabled: serverReady,
+    staleTime: 60_000,
+  });
+
+  if (healthQuery.isPending || healthQuery.data?.status === 'loading') {
     return <SplashScreen health={healthQuery.data} />;
+  }
+
+  if (accountsQuery.isPending || accountTreeQuery.isPending) {
+    return (
+      <SplashScreen
+        health={{
+          status: 'loading',
+          phase: 'loading_accounts',
+          message: 'Loading accounts...',
+        }}
+      />
+    );
   }
 
   return <>{children}</>;

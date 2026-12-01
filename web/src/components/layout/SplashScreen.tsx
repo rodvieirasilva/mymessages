@@ -22,12 +22,17 @@ export function SplashScreen({ health }: { health?: HealthStatus }) {
             {health?.message || `Initializing (${phase})...`}
           </span>
         </div>
-        <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-          <div className="h-full w-1/2 bg-blue-600 dark:bg-blue-500 rounded-full animate-pulse" />
+        <div
+          data-testid="boot-splash-progress"
+          className="relative w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+        >
+          <div className="absolute inset-y-0 w-2/5 rounded-full bg-gradient-to-r from-blue-500 via-indigo-500 to-blue-500 animate-indeterminate" />
         </div>
-        <span data-testid="boot-splash-elapsed" className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-          Elapsed: {secs}s
-        </span>
+        {secs > 0 && (
+          <span data-testid="boot-splash-elapsed" className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            Elapsed: {secs}s
+          </span>
+        )}
       </div>
     </div>
   );

@@ -57,15 +57,29 @@ pub fn list_accounts_with_aliases(
     config_aliases: &BTreeMap<String, String>,
 ) -> Result<Vec<AccountSummary>> {
     let sql = "
+        WITH msg_stats AS (
+            SELECT account_id,
+                   GROUP_CONCAT(DISTINCT source_id) AS sources_csv,
+                   COUNT(*) AS msg_count
+            FROM messages
+            GROUP BY account_id
+        ),
+        chat_stats AS (
+            SELECT account_id, COUNT(*) AS chat_count
+            FROM conversations
+            GROUP BY account_id
+        )
         SELECT
             a.id,
             a.name,
             aa.alias,
-            COALESCE((SELECT GROUP_CONCAT(DISTINCT m.source_id) FROM messages m WHERE m.account_id = a.id), '') AS sources_csv,
-            (SELECT count(*) FROM messages m WHERE m.account_id = a.id) AS msg_count,
-            (SELECT count(*) FROM conversations c WHERE c.account_id = a.id) AS chat_count
+            COALESCE(ms.sources_csv, '') AS sources_csv,
+            COALESCE(ms.msg_count, 0) AS msg_count,
+            COALESCE(cs.chat_count, 0) AS chat_count
         FROM accounts a
         LEFT JOIN account_aliases aa ON aa.account_id = a.id
+        LEFT JOIN msg_stats ms ON ms.account_id = a.id
+        LEFT JOIN chat_stats cs ON cs.account_id = a.id
         ORDER BY msg_count DESC, a.id ASC
     ";
 

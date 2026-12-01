@@ -1,11 +1,19 @@
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Users } from 'lucide-react';
 import { useState } from 'react';
-import { fetchPeople, fetchPersonChats, fetchPersonProfile } from '../api';
+import {
+  fetchPeoplePage,
+  fetchPersonChats,
+  fetchPersonProfile,
+  type PeopleSort,
+} from '../api';
 import { queryKeys } from '../api/queries';
+import { PeopleList } from '../components/people/PeopleList';
 import { PersonProfileCard } from '../components/people/PersonProfileCard';
 import { EmptyState, LoadingSpinner } from '../components/ui/States';
 import { useDebounce } from '../hooks/useDebounce';
+
+const PEOPLE_PAGE_SIZE = 50;
 
 export interface PeoplePageProps {
   initialPersonId?: string;
@@ -18,11 +26,27 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
     (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('id') : null);
   const [selectedId, setSelectedId] = useState<string | null>(urlId);
   const [filter, setFilter] = useState('');
+  const [sort, setSort] = useState<PeopleSort>('messages');
   const debouncedFilter = useDebounce(filter.trim(), 250);
 
-  const peopleQuery = useQuery({
-    queryKey: queryKeys.people(account, debouncedFilter),
-    queryFn: () => fetchPeople({ account, query: debouncedFilter || undefined, limit: 100 }),
+  const peopleQuery = useInfiniteQuery({
+    queryKey: queryKeys.people(account, debouncedFilter, sort),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      fetchPeoplePage({
+        account,
+        query: debouncedFilter || undefined,
+        sort,
+        limit: PEOPLE_PAGE_SIZE,
+        offset: pageParam,
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, p) => sum + p.items.length, 0);
+      if (lastPage.total !== null) {
+        return loaded < lastPage.total ? loaded : undefined;
+      }
+      return lastPage.items.length === PEOPLE_PAGE_SIZE ? loaded : undefined;
+    },
   });
 
   const personProfileQuery = useQuery({
@@ -37,7 +61,9 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
     enabled: Boolean(selectedId),
   });
 
-  const people = peopleQuery.data ?? [];
+  const pages = peopleQuery.data?.pages ?? [];
+  const people = pages.flatMap((p) => p.items);
+  const total = pages[0]?.total ?? null;
   const selectedPerson =
     people.find((p) => p.id === selectedId) ?? personProfileQuery.data ?? null;
 
@@ -52,64 +78,42 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
             <Users className="h-5 w-5 text-indigo-500" />
             <h1 className="text-lg font-bold text-slate-900 dark:text-white">People</h1>
           </div>
-          <input
-            type="text"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            data-testid="people-search-input"
-            placeholder="Filter by name or phone..."
-            className="ui-input sm:max-w-xs min-h-[40px]"
-          />
+          <div className="flex items-center gap-2 sm:max-w-md w-full sm:w-auto">
+            <input
+              type="text"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              data-testid="people-search-input"
+              placeholder="Filter by name or phone..."
+              className="ui-input flex-1 min-h-[40px]"
+            />
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as PeopleSort)}
+              data-testid="people-sort"
+              aria-label="Sort contacts"
+              className="ui-input w-auto shrink-0 min-h-[40px]"
+            >
+              <option value="messages">Most messages</option>
+              <option value="chats">Most chats</option>
+              <option value="name">Name (A–Z)</option>
+            </select>
+          </div>
         </div>
 
         {peopleQuery.isLoading ? (
           <LoadingSpinner label="Loading people..." />
         ) : (
           <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-            <div
-              className={`ui-card overflow-hidden flex-col min-h-0 ${
-                selectedId ? 'hidden lg:flex' : 'flex'
-              }`}
-            >
-              <div className="ui-card-header">Contacts ({people.length})</div>
-              <div
-                data-testid="people-list"
-                className="divide-y divide-slate-100 dark:divide-slate-800/80 flex-1 min-h-0 overflow-y-auto custom-scroll"
-              >
-                {people.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    data-testid={`person-item-${p.id}`}
-                    onClick={() => setSelectedId(p.id)}
-                    className={`w-full text-left px-4 py-3 min-h-[48px] flex items-center justify-between transition-colors ${
-                      selectedId === p.id
-                        ? 'bg-indigo-50 dark:bg-indigo-950/40'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                    }`}
-                  >
-                    <div className="min-w-0 pr-3">
-                      <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                        {p.display_name || p.remote_id}
-                      </div>
-                      {p.display_name && p.display_name !== p.remote_id && (
-                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                          {p.remote_id}
-                        </div>
-                      )}
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
-                        {p.total_messages.toLocaleString()} msgs
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {p.chat_count} {p.chat_count === 1 ? 'chat' : 'chats'}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <PeopleList
+              people={people}
+              total={total}
+              selectedId={selectedId}
+              hasNextPage={Boolean(peopleQuery.hasNextPage)}
+              isFetchingNextPage={peopleQuery.isFetchingNextPage}
+              onSelect={setSelectedId}
+              onLoadMore={() => void peopleQuery.fetchNextPage()}
+            />
 
             <div
               className={`ui-card overflow-hidden flex-col min-h-0 ${

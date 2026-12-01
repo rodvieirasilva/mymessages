@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod attachments;
+pub mod chat_info;
 pub mod chats;
 pub mod embeddings;
 pub mod fields;
@@ -26,11 +27,13 @@ pub use state::AppState;
 
 pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
     let origins = &state.config.server.cors_allowed_origins;
+    let exposed = [axum::http::header::HeaderName::from_static("x-total-count")];
     let cors = if origins.contains(&"*".to_string()) {
         CorsLayer::new()
             .allow_origin(Any)
             .allow_methods(Any)
             .allow_headers(Any)
+            .expose_headers(exposed)
     } else {
         let parsed_origins: Vec<HeaderValue> = origins
             .iter()
@@ -40,6 +43,7 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
             .allow_origin(AllowOrigin::list(parsed_origins))
             .allow_methods(Any)
             .allow_headers(Any)
+            .expose_headers(exposed)
     };
 
     let api_routes = Router::new()
@@ -58,6 +62,7 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .route("/chats", get(chats::list_chats_handler))
         .route("/chats/{id}/messages", get(chats::get_chat_messages_handler))
         .route("/chats/{id}/participants", get(chats::get_chat_participants_handler))
+        .route("/chats/{id}/info", get(chat_info::get_chat_info_handler))
         .route("/people", get(people::list_people_handler))
         .route("/people/{id}", get(people::get_person_profile_handler))
         .route("/people/{id}/chats", get(people::get_person_chats_handler))

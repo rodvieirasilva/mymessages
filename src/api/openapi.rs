@@ -23,6 +23,7 @@ use crate::mcp::protocol::{JsonRpcError, JsonRpcRequest, JsonRpcResponse};
         crate::api::chats::list_chats_handler,
         crate::api::chats::get_chat_messages_handler,
         crate::api::chats::get_chat_participants_handler,
+        crate::api::chat_info::get_chat_info_handler,
         crate::api::people::list_people_handler,
         crate::api::people::get_person_profile_handler,
         crate::api::people::get_person_chats_handler,

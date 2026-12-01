@@ -50,22 +50,40 @@ describe('PeoplePage', () => {
           }),
         } as Response;
       }
+      const isSecondPage = url.includes('offset=1');
       return {
         ok: true,
-        json: async () => [
-          {
-            id: 'p1',
-            display_name: 'Alice',
-            remote_id: '5511999999999',
-            total_messages: 42,
-            chat_count: 1,
-          },
-        ],
+        headers: new Headers({ 'x-total-count': '2' }),
+        json: async () =>
+          isSecondPage
+            ? [
+                {
+                  id: 'p2',
+                  display_name: 'Carolina',
+                  remote_id: '5511888888888',
+                  total_messages: 15,
+                  chat_count: 1,
+                },
+              ]
+            : [
+                {
+                  id: 'p1',
+                  display_name: 'Alice',
+                  remote_id: '5511999999999',
+                  total_messages: 42,
+                  chat_count: 1,
+                },
+              ],
       } as Response;
     });
 
     renderPeople();
     const aliceBtn = await screen.findByTestId('person-item-p1');
+    expect(screen.getByTestId('people-count-header').textContent).toContain('1 / 2');
+    const loadMore = screen.getByTestId('people-load-more');
+    fireEvent.click(loadMore);
+    expect(await screen.findByTestId('person-item-p2')).toBeTruthy();
+
     fireEvent.click(aliceBtn);
     expect(await screen.findByTestId('person-profile')).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId('person-chat-link-c1')).toBeTruthy());

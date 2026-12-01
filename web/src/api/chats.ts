@@ -52,11 +52,56 @@ export async function fetchChatMessages(
   );
 }
 
+export interface ChatInfoParticipant {
+  id: string;
+  display_name: string | null;
+  remote_id: string;
+  message_count: number;
+  percentage: number;
+  first_message_at: number | null;
+  last_message_at: number | null;
+}
+
+export interface ChatInfo {
+  id: string;
+  source_id: string;
+  account_id: string;
+  account_alias: string | null;
+  remote_id: string;
+  name: string | null;
+  is_group: boolean;
+  created_at: string | null;
+  first_message_at: number | null;
+  last_message_at: number | null;
+  active_days: number;
+  span_days: number;
+  total_messages: number;
+  sent_messages: number;
+  received_messages: number;
+  messages_with_media: number;
+  total_attachments: number;
+  avg_messages_per_active_day: number;
+  busiest_day: { date: string; count: number } | null;
+  participants: ChatInfoParticipant[];
+  media_types: { media_type: string; count: number }[];
+  by_hour: { hour: number; count: number }[];
+  by_weekday: { weekday: number; count: number }[];
+  monthly_activity: { month: string; sent: number; received: number; total: number }[];
+}
+
 export async function fetchChatParticipants(chatId: string): Promise<ChatParticipant[]> {
   return fetchJson<ChatParticipant[]>(
     `/chats/${encodeURIComponent(chatId)}/participants`,
     undefined,
     'Failed to fetch chat participants',
+  );
+}
+
+export async function fetchChatInfo(chatId: string): Promise<ChatInfo> {
+  return fetchJson<ChatInfo>(
+    `/chats/${encodeURIComponent(chatId)}/info`,
+    undefined,
+    'Failed to fetch chat info',
   );
 }
 
