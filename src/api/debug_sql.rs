@@ -1,12 +1,16 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
+#[cfg(any(debug_assertions, feature = "debug-tools"))]
 use axum::Json;
+#[cfg(any(debug_assertions, feature = "debug-tools"))]
 use serde::Serialize;
 
+#[cfg(any(debug_assertions, feature = "debug-tools"))]
 use crate::api::metrics::SlowRequestSample;
 use crate::api::state::AppState;
 
+#[cfg(any(debug_assertions, feature = "debug-tools"))]
 #[derive(Debug, Serialize)]
 pub struct SqlPlanEntry {
     pub name: String,
@@ -16,6 +20,7 @@ pub struct SqlPlanEntry {
     pub has_full_table_scan: bool,
 }
 
+#[cfg(any(debug_assertions, feature = "debug-tools"))]
 #[derive(Debug, Serialize)]
 pub struct DebugSqlPlansResponse {
     pub debug_sql_explain: bool,
@@ -24,6 +29,7 @@ pub struct DebugSqlPlansResponse {
     pub slow_requests: Vec<SlowRequestSample>,
 }
 
+#[cfg(any(debug_assertions, feature = "debug-tools"))]
 const HOT_QUERIES: &[(&str, &str, &str)] = &[
     (
         "accounts_summary",
@@ -80,7 +86,7 @@ const HOT_QUERIES: &[(&str, &str, &str)] = &[
     (
         "stats_chat_ranks",
         "GET /v1/stats",
-        "SELECT c.id, c.name, c.source_id, MAX(m.timestamp) AS last_ts, COUNT(m.id) AS cnt
+        "SELECT c.id, c.name, c.source_id, MAX(m.timestamp) AS last_ts, COUNT(*) AS cnt
          FROM messages m JOIN conversations c ON c.id = m.conversation_id
          GROUP BY m.conversation_id",
     ),
@@ -110,6 +116,7 @@ const HOT_QUERIES: &[(&str, &str, &str)] = &[
     ),
 ];
 
+#[cfg(any(debug_assertions, feature = "debug-tools"))]
 pub fn explain_query(conn: &rusqlite::Connection, sql: &str) -> Vec<String> {
     let explain_sql = format!("EXPLAIN QUERY PLAN {}", sql);
     conn.prepare(&explain_sql)
@@ -120,6 +127,7 @@ pub fn explain_query(conn: &rusqlite::Connection, sql: &str) -> Vec<String> {
         .unwrap_or_else(|e| vec![format!("EXPLAIN error: {}", e)])
 }
 
+#[cfg(any(debug_assertions, feature = "debug-tools"))]
 pub async fn debug_sql_plans_handler(State(state): State<AppState>) -> impl IntoResponse {
     if !state.config.observability.debug_sql_explain {
         return (
@@ -158,6 +166,15 @@ pub async fn debug_sql_plans_handler(State(state): State<AppState>) -> impl Into
         slow_requests: state.metrics.slow_samples(),
     })
     .into_response()
+}
+
+#[cfg(not(any(debug_assertions, feature = "debug-tools")))]
+pub async fn debug_sql_plans_handler(State(_state): State<AppState>) -> impl IntoResponse {
+    (
+        StatusCode::NOT_FOUND,
+        "Debug SQL EXPLAIN is unavailable in release builds",
+    )
+        .into_response()
 }
 
 #[cfg(test)]

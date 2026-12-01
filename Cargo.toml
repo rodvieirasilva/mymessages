@@ -3,6 +3,10 @@ name = "mymessages"
 version = "0.4.3"
 edition = "2024"
 
+[features]
+default = []
+debug-tools = []
+
 [dependencies]
 aes-gcm = "0.10"
 anyhow = "1.0.104"
