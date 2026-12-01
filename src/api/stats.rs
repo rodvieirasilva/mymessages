@@ -197,18 +197,18 @@ fn compute_stats_blocking(
     let mut newest_timestamp: Option<i64> = None;
 
     if let Ok(mut stmt) = conn.prepare(
-        "SELECT m.account_id, aa.alias, m.source_id,
-                COUNT(DISTINCT m.conversation_id) as chats,
-                COALESCE(SUM(CASE WHEN m.is_from_me = 1 THEN 1 ELSE 0 END), 0) as sent,
-                COALESCE(SUM(CASE WHEN m.is_from_me = 0 THEN 1 ELSE 0 END), 0) as received,
-                COALESCE(SUM(CASE WHEN m.has_attachments = 1 THEN 1 ELSE 0 END), 0) as with_media,
-                MIN(m.timestamp),
-                MAX(m.timestamp),
-                COUNT(*) as total
-         FROM messages m
-         LEFT JOIN account_aliases aa ON aa.account_id = m.account_id
-         WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
-         GROUP BY m.account_id, m.source_id
+        "SELECT cs.account_id, aa.alias, cs.source_id,
+                COUNT(*) as chats,
+                COALESCE(SUM(cs.sent_count), 0) as sent,
+                COALESCE(SUM(cs.received_count), 0) as received,
+                COALESCE(SUM(cs.media_msg_count), 0) as with_media,
+                MIN(cs.first_ts),
+                MAX(cs.last_ts),
+                COALESCE(SUM(cs.msg_count), 0) as total
+         FROM conversation_stats cs
+         LEFT JOIN account_aliases aa ON aa.account_id = cs.account_id
+         WHERE (?1 IS NULL OR cs.account_id IN (SELECT value FROM json_each(?1)))
+         GROUP BY cs.account_id, cs.source_id
          ORDER BY total DESC",
     ) {
         if let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
@@ -286,15 +286,14 @@ fn compute_stats_blocking(
         .unwrap_or((0, 0));
     let conv_ms = t_conv.elapsed().as_millis();
 
-    // 3. Single-pass chat rankings -> COUNT(*) stays on covering index idx_messages_conv_ts!
+    // 3. Single-pass chat rankings from materialized conversation_stats (~3k rows!)
     let t_chats = std::time::Instant::now();
     let mut chat_rows: Vec<(String, Option<String>, String, i64, i64)> = conn
         .prepare(
-            "SELECT c.id, c.name, c.source_id, MAX(m.timestamp) as last_ts, COUNT(*) as cnt
-             FROM messages m
-             JOIN conversations c ON c.id = m.conversation_id
-             WHERE (?1 IS NULL OR m.account_id IN (SELECT value FROM json_each(?1)))
-             GROUP BY m.conversation_id",
+            "SELECT c.id, c.name, c.source_id, COALESCE(cs.last_ts, 0) as last_ts, cs.msg_count as cnt
+             FROM conversation_stats cs
+             JOIN conversations c ON c.id = cs.conversation_id
+             WHERE (?1 IS NULL OR cs.account_id IN (SELECT value FROM json_each(?1)))",
         )
         .and_then(|mut stmt| {
             let rows = stmt.query_map(rusqlite::params![acct], |r| {
@@ -377,16 +376,16 @@ fn compute_stats_blocking(
     };
     let emb_ms = t_emb.elapsed().as_millis();
 
-    // 6. Optional monthly activity
+    // 6. Optional monthly activity from materialized monthly_stats (~1k rows!)
     let t_act = std::time::Instant::now();
     let monthly_activity = if include_activity {
         let mut pts: Vec<MonthlyActivityPoint> = conn
             .prepare(
-                "SELECT strftime('%Y-%m', timestamp, 'unixepoch') as month,
-                        COALESCE(SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), 0) as sent,
-                        COALESCE(SUM(CASE WHEN is_from_me = 0 THEN 1 ELSE 0 END), 0) as received,
-                        COUNT(*) as total
-                 FROM messages
+                "SELECT month,
+                        COALESCE(SUM(sent), 0) as sent,
+                        COALESCE(SUM(received), 0) as received,
+                        COALESCE(SUM(total), 0) as total
+                 FROM monthly_stats
                  WHERE (?1 IS NULL OR account_id IN (SELECT value FROM json_each(?1)))
                  GROUP BY month
                  ORDER BY month DESC

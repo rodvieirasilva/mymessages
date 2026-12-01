@@ -126,9 +126,10 @@ pub fn list_chats_paginated(
         WITH ranked AS (
             SELECT
                 c.id, c.source_id, c.account_id, c.remote_id, c.name, c.is_group,
-                (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS msg_count,
-                (SELECT MAX(m.timestamp) FROM messages m WHERE m.conversation_id = c.id) AS last_ts
+                COALESCE(cs.msg_count, 0) AS msg_count,
+                cs.last_ts AS last_ts
             FROM conversations c
+            LEFT JOIN conversation_stats cs ON cs.conversation_id = c.id
             WHERE (?1 IS NULL OR c.source_id LIKE ?1)
               AND (?2 IS NULL OR c.account_id LIKE ?2)
               AND (?7 IS NULL OR c.account_id IN (SELECT value FROM json_each(?7)))

@@ -16,14 +16,14 @@ export interface DashboardPageProps {
 export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) {
   const { data: stats, isLoading, isError, refetch } = useQuery({
     queryKey: queryKeys.stats(account),
-    queryFn: () => fetchStats(account, { include_activity: true, activity_limit: 12 }),
+    queryFn: ({ signal }) => fetchStats(account, { include_activity: true, activity_limit: 12, signal }),
     staleTime: 60_000,
     refetchInterval: (q) => (q.state.data?.ingestion?.active ? 5000 : false),
   });
 
   const activityQuery = useQuery({
     queryKey: queryKeys.statsActivity(account),
-    queryFn: () => fetchActivityStats({ account, limit: 12 }),
+    queryFn: ({ signal }) => fetchActivityStats({ account, limit: 12, signal }),
     enabled: Boolean(stats) && stats?.monthly_activity === undefined,
     staleTime: 60_000,
   });

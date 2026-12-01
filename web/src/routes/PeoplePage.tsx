@@ -32,13 +32,14 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
   const peopleQuery = useInfiniteQuery({
     queryKey: queryKeys.people(account, debouncedFilter, sort),
     initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
+    queryFn: ({ pageParam, signal }) =>
       fetchPeoplePage({
         account,
         query: debouncedFilter || undefined,
         sort,
         limit: PEOPLE_PAGE_SIZE,
         offset: pageParam,
+        signal,
       }),
     getNextPageParam: (lastPage, allPages) => {
       const loaded = allPages.reduce((sum, p) => sum + p.items.length, 0);
@@ -51,7 +52,7 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
 
   const personProfileQuery = useQuery({
     queryKey: queryKeys.personProfile(selectedId ?? undefined, account),
-    queryFn: () => fetchPersonProfile(selectedId!, { account, include_chats: true }),
+    queryFn: ({ signal }) => fetchPersonProfile(selectedId!, { account, include_chats: true, signal }),
     enabled: Boolean(selectedId),
   });
 

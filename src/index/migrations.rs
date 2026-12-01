@@ -203,6 +203,20 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             [],
         )?;
     }
+
+    let v10_done: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 10)",
+        [],
+        |r| r.get(0),
+    )?;
+    if !v10_done {
+        conn.execute_batch(crate::index::materialized::MATERIALIZED_STATS_SCHEMA_SQL)?;
+        crate::index::materialized::backfill_materialized_stats(conn)?;
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name) VALUES (10, '010_materialized_stats')",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -219,7 +233,7 @@ mod tests {
             .conn()
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, (MIGRATIONS.len() + 4) as i64);
+        assert_eq!(count, (MIGRATIONS.len() + 5) as i64);
         for table in TIMESTAMP_TABLES {
             assert!(has_column(db.conn(), table, "created_at").unwrap(), "{table} missing created_at");
             assert!(has_column(db.conn(), table, "updated_at").unwrap(), "{table} missing updated_at");
