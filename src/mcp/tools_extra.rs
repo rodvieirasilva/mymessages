@@ -18,13 +18,13 @@ pub fn get_extra_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "get_chat_info".into(),
-            description: "Retrieve detailed properties, participant breakdown, media counts, and activity statistics for a conversation.".into(),
+            description: "Retrieve detailed properties, participant breakdown, media counts, and activity statistics for one or multiple conversations.".into(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "chat_id": { "type": "string", "description": "Conversation unique ID" }
-                },
-                "required": ["chat_id"]
+                    "chat_id": { "type": "string", "description": "Single conversation unique ID" },
+                    "chat_ids": { "type": "array", "items": { "type": "string" }, "description": "Batch list of conversation IDs to fetch in one call" }
+                }
             }),
         },
         McpTool {
@@ -44,16 +44,16 @@ pub fn get_extra_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "get_person_profile".into(),
-            description: "Retrieve a person's profile, activity summary, and optionally their top conversations.".into(),
+            description: "Retrieve one or multiple people's profiles, activity summaries, and optionally their top conversations.".into(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "person_id": { "type": "string", "description": "Contact unique ID" },
+                    "person_id": { "type": "string", "description": "Single contact unique ID" },
+                    "person_ids": { "type": "array", "items": { "type": "string" }, "description": "Batch list of contact IDs to fetch in one call" },
                     "account": { "type": "string", "description": "Optional account or group ID filter" },
                     "source": { "type": "string", "description": "Optional source ID filter" },
-                    "include_chats": { "type": "boolean", "description": "Include top chats for this person (default true)" }
-                },
-                "required": ["person_id"]
+                    "include_chats": { "type": "boolean", "description": "Include top chats for each person (default true)" }
+                }
             }),
         },
         McpTool {
@@ -81,8 +81,20 @@ pub fn execute_extra_tool(db: &Database, name: &str, args: &Value) -> McpCallToo
             Err(e) => McpCallToolResult::error(format!("Failed to build account tree: {}", e)),
         },
         "get_chat_info" => {
+            if let Some(arr) = args.get("chat_ids").and_then(|v| v.as_array()) {
+                let ids: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).take(50).collect();
+                let mut infos = Vec::with_capacity(ids.len());
+                for cid in ids {
+                    if let Ok(info) = query_chat_info(conn, &BTreeMap::new(), cid) {
+                        infos.push(info);
+                    }
+                }
+                return McpCallToolResult::text(
+                    serde_json::to_string_pretty(&infos).unwrap_or_default(),
+                );
+            }
             let Some(chat_id) = args.get("chat_id").and_then(|v| v.as_str()) else {
-                return McpCallToolResult::error("Missing required parameter: chat_id");
+                return McpCallToolResult::error("Missing required parameter: chat_id or chat_ids");
             };
             match query_chat_info(conn, &BTreeMap::new(), chat_id) {
                 Ok(info) => McpCallToolResult::text(
@@ -160,39 +172,35 @@ fn exec_list_people(conn: &rusqlite::Connection, args: &Value) -> McpCallToolRes
     ))
 }
 
-fn exec_person_profile(conn: &rusqlite::Connection, args: &Value) -> McpCallToolResult {
-    let Some(person_id) = args.get("person_id").and_then(|v| v.as_str()) else {
-        return McpCallToolResult::error("Missing required parameter: person_id");
-    };
-    let account = args.get("account").and_then(|v| v.as_str());
-    let source = args.get("source").and_then(|v| v.as_str());
-    let include_chats = args.get("include_chats").and_then(|v| v.as_bool()).unwrap_or(true);
-    let scope = resolve_account_scope(conn, &[], account).unwrap_or(None);
-    let acct_json = account_ids_json(scope.as_deref());
-    let row = conn.query_row(
-        "SELECT ct.id, ct.display_name, ct.remote_id, COUNT(m.id),
-                COUNT(DISTINCT m.conversation_id), MIN(m.timestamp), MAX(m.timestamp)
-         FROM contacts ct LEFT JOIN messages m ON m.sender_id = ct.id
-           AND (?2 IS NULL OR m.account_id IN (SELECT value FROM json_each(?2)))
-           AND (?3 IS NULL OR m.source_id = ?3)
-         WHERE ct.id = ?1 GROUP BY ct.id",
-        rusqlite::params![person_id, acct_json.as_deref(), source],
-        |r| {
-            Ok(json!({
-                "id": r.get::<_, String>(0)?,
-                "display_name": r.get::<_, Option<String>>(1)?,
-                "remote_id": r.get::<_, String>(2)?,
-                "total_messages": r.get::<_, i64>(3)?,
-                "chat_count": r.get::<_, i64>(4)?,
-                "first_seen": r.get::<_, Option<i64>>(5)?,
-                "last_seen": r.get::<_, Option<i64>>(6)?,
-            }))
-        },
-    );
-    let mut profile = match row {
-        Ok(v) => v,
-        Err(_) => return McpCallToolResult::error(format!("Person '{}' not found", person_id)),
-    };
+fn fetch_single_person_profile(
+    conn: &rusqlite::Connection,
+    person_id: &str,
+    acct_json: Option<&str>,
+    source: Option<&str>,
+    include_chats: bool,
+) -> Option<Value> {
+    let mut profile = conn
+        .query_row(
+            "SELECT ct.id, ct.display_name, ct.remote_id, COUNT(m.id),
+                    COUNT(DISTINCT m.conversation_id), MIN(m.timestamp), MAX(m.timestamp)
+             FROM contacts ct LEFT JOIN messages m ON m.sender_id = ct.id
+               AND (?2 IS NULL OR m.account_id IN (SELECT value FROM json_each(?2)))
+               AND (?3 IS NULL OR m.source_id = ?3)
+             WHERE ct.id = ?1 GROUP BY ct.id",
+            rusqlite::params![person_id, acct_json, source],
+            |r| {
+                Ok(json!({
+                    "id": r.get::<_, String>(0)?,
+                    "display_name": r.get::<_, Option<String>>(1)?,
+                    "remote_id": r.get::<_, String>(2)?,
+                    "total_messages": r.get::<_, i64>(3)?,
+                    "chat_count": r.get::<_, i64>(4)?,
+                    "first_seen": r.get::<_, Option<i64>>(5)?,
+                    "last_seen": r.get::<_, Option<i64>>(6)?,
+                }))
+            },
+        )
+        .ok()?;
     if include_chats {
         let chats: Vec<Value> = conn
             .prepare(
@@ -204,7 +212,7 @@ fn exec_person_profile(conn: &rusqlite::Connection, args: &Value) -> McpCallTool
                  GROUP BY c.id ORDER BY cnt DESC LIMIT 20",
             )
             .and_then(|mut s| {
-                let rows = s.query_map(rusqlite::params![person_id, acct_json.as_deref(), source], |r| {
+                let rows = s.query_map(rusqlite::params![person_id, acct_json, source], |r| {
                     Ok(json!({
                         "chat_id": r.get::<_, String>(0)?,
                         "chat_name": r.get::<_, Option<String>>(1)?,
@@ -218,5 +226,31 @@ fn exec_person_profile(conn: &rusqlite::Connection, args: &Value) -> McpCallTool
             .unwrap_or_default();
         profile["chats"] = json!(chats);
     }
-    McpCallToolResult::text(serde_json::to_string_pretty(&profile).unwrap_or_default())
+    Some(profile)
+}
+
+fn exec_person_profile(conn: &rusqlite::Connection, args: &Value) -> McpCallToolResult {
+    let account = args.get("account").and_then(|v| v.as_str());
+    let source = args.get("source").and_then(|v| v.as_str());
+    let include_chats = args.get("include_chats").and_then(|v| v.as_bool()).unwrap_or(true);
+    let scope = resolve_account_scope(conn, &[], account).unwrap_or(None);
+    let acct_json = account_ids_json(scope.as_deref());
+
+    if let Some(arr) = args.get("person_ids").and_then(|v| v.as_array()) {
+        let ids: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).take(50).collect();
+        let profiles: Vec<Value> = ids
+            .into_iter()
+            .filter_map(|pid| fetch_single_person_profile(conn, pid, acct_json.as_deref(), source, include_chats))
+            .collect();
+        return McpCallToolResult::text(
+            serde_json::to_string_pretty(&profiles).unwrap_or_default(),
+        );
+    }
+    let Some(person_id) = args.get("person_id").and_then(|v| v.as_str()) else {
+        return McpCallToolResult::error("Missing required parameter: person_id or person_ids");
+    };
+    match fetch_single_person_profile(conn, person_id, acct_json.as_deref(), source, include_chats) {
+        Some(profile) => McpCallToolResult::text(serde_json::to_string_pretty(&profile).unwrap_or_default()),
+        None => McpCallToolResult::error(format!("Person '{}' not found", person_id)),
+    }
 }

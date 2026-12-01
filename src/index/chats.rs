@@ -2,7 +2,7 @@ use anyhow::Result;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use crate::index::fts::{get_message_attachments, SearchResult};
+use crate::index::fts::{attach_message_attachments_batch, SearchResult};
 use crate::index::lucene::parse_lucene_string;
 use crate::index::query_dsl::CompiledQuery;
 
@@ -305,17 +305,15 @@ fn query_chat_messages_raw(
             is_from_me: row.get(10)?,
             snippet: None,
             attachments: Vec::new(),
+            context: None,
         })
     })?;
 
     let mut results = Vec::new();
     for row in rows {
-        let mut res = row?;
-        if res.has_attachments {
-            res.attachments = get_message_attachments(conn, &res.id)?;
-        }
-        results.push(res);
+        results.push(row?);
     }
+    attach_message_attachments_batch(conn, &mut results)?;
     Ok(results)
 }
 

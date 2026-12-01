@@ -50,11 +50,27 @@ pub enum Commands {
         #[arg(short, long)]
         source: Option<String>,
 
+        /// Comma-separated list of sources (e.g. whatsapp,folder)
+        #[arg(long)]
+        sources: Option<String>,
+
         #[arg(short, long)]
         account: Option<String>,
 
+        /// Comma-separated list of account or group IDs
+        #[arg(long)]
+        accounts: Option<String>,
+
         #[arg(long)]
         chat: Option<String>,
+
+        /// Comma-separated list of conversation IDs or remote JIDs
+        #[arg(long)]
+        chat_ids: Option<String>,
+
+        /// Comma-separated list of sender contact IDs
+        #[arg(long)]
+        sender_ids: Option<String>,
 
         #[arg(long)]
         has_media: Option<bool>,
@@ -62,14 +78,49 @@ pub enum Commands {
         #[arg(long)]
         media_type: Option<String>,
 
+        /// Comma-separated list of media types (e.g. image,document)
+        #[arg(long)]
+        media_types: Option<String>,
+
         #[arg(long)]
         from_date: Option<String>,
 
         #[arg(long)]
         to_date: Option<String>,
 
+        /// Search mode: keyword (default), hybrid, or semantic
+        #[arg(long)]
+        mode: Option<String>,
+
+        /// Override max FTS5 candidates before timestamp sort
+        #[arg(long)]
+        fts_candidate_limit: Option<usize>,
+
+        /// Override top-K vector similarity results
+        #[arg(long)]
+        vector_top_k: Option<usize>,
+
+        /// Override Pass 1 embedding scan cap (0 = unlimited)
+        #[arg(long)]
+        vector_scan_limit: Option<usize>,
+
+        /// Override RRF hybrid vector weight (0.0-1.0)
+        #[arg(long)]
+        hybrid_weight: Option<f32>,
+
+        /// Attach +/-N surrounding messages from the same chat inline (max 10)
+        #[arg(long)]
+        context_messages: Option<usize>,
+
+        /// Output results as JSON
+        #[arg(long, default_value_t = false)]
+        json: bool,
+
         #[arg(short, long, default_value_t = 20)]
         limit: usize,
+
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
     },
 
     /// Reindex vault from a designated source of truth

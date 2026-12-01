@@ -14,38 +14,59 @@
 ### Available Tools
 
 #### `search_messages`
-Full-text search using SQLite FTS5, Lucene query syntax, or Elasticsearch-style JSON Query DSL with highlighted snippets.
+Full-text, hybrid (FTS5 + vector RRF), or semantic vector search with Lucene query syntax or Elasticsearch-style JSON Query DSL, list filters, per-request RAG overrides, and optional inline context windows.
 - `query` *(string, optional)*: Keywords or Lucene query (e.g. `"invoice from:Alice after:2024-01-01"`).
 - `query_dsl` *(object, optional)*: Elasticsearch JSON Query DSL object (`{"bool": {"must": [...], "filter": [...]}}`).
 - `from_date` / `to_date` *(string, optional)*: Date filters (e.g. `"2024-01-01"`).
-- `sender` *(string, optional)*: Filter by sender name or phone/JID.
-- `source` *(string, optional)*: Filter by adapter source (e.g. `"whatsapp"`, `"whatsapp_business"`).
-- `account` *(string, optional)*: Filter by account ID (omit to search across all accounts).
-- `chat_id` *(string, optional)*: Restrict search to a specific conversation ID.
+- `sender` / `sender_id` / `sender_ids` *(string or string[], optional)*: Filter by sender name or one/multiple contact IDs.
+- `source` / `sources` *(string or string[], optional)*: Filter by one or multiple adapter sources (e.g. `["whatsapp", "folder"]`).
+- `account` / `accounts` *(string or string[], optional)*: Filter by one or multiple account/group IDs (omit to search across all accounts).
+- `chat_id` / `chat_ids` *(string or string[], optional)*: Restrict search to one or multiple conversation IDs.
 - `has_media` *(boolean, optional)*: Restrict to messages with attachments.
-- `media_type` *(string, optional)*: Filter by media type (`"image"`, `"audio"`, `"document"`).
+- `media_type` / `media_types` *(string or string[], optional)*: Filter by one or multiple media types (`["image", "document"]`).
 - `is_from_me` *(boolean, optional)*: `true` for sent messages, `false` for received.
 - `metadata` *(object, optional)*: Key-value map of arbitrary metadata filters.
-- `limit` *(integer, optional)*: Maximum results (default: 20, max: 100).
+- `mode` *(string, optional)*: `"keyword"` (default FTS5), `"hybrid"` (FTS5 + vector RRF), or `"semantic"` (pure vector).
+- `fts_candidate_limit` *(integer, optional)*: Per-request RAG override for max FTS5 candidates (default: 500).
+- `vector_top_k` *(integer, optional)*: Per-request RAG override for top-K vector results (default: 50).
+- `vector_scan_limit` *(integer, optional)*: Per-request RAG override for Pass 1 embedding scan cap (`0` = unlimited, default: 5000).
+- `hybrid_weight` *(number, optional)*: Per-request RAG override for RRF vector weight (`0.0`–`1.0`, default: 0.5).
+- `context_messages` *(integer, optional)*: Attach `±N` surrounding messages from the same chat inline (max 10) to avoid N+1 `get_chat_history` calls.
+- `limit` / `offset` *(integer, optional)*: Pagination (default: `limit=20`, max 100, `offset=0`).
 
-#### `list_accounts`
-List all indexed accounts with source lists, message counts, and chat counts.
+#### `list_accounts` & `get_account_tree`
+List all indexed accounts or retrieve the hierarchical tree of account groups and leaf accounts with rolled-up counts.
 
 #### `list_chats`
 List conversations and group chats with message counts and last activity.
 - `source` *(string, optional)*: Filter by source (e.g. `"whatsapp"`).
-- `account` *(string, optional)*: Filter by account ID.
+- `account` *(string, optional)*: Filter by account or group ID.
 - `query` *(string, optional)*: Filter by contact name, phone/remote_id, or message text.
+- `limit` / `offset` *(integer, optional)*: Pagination.
+- `include_last_message` *(boolean, optional)*: Set `false` for faster index-only listing.
 
 #### `get_chat_history`
 Chronological message history for a given conversation.
 - `chat_id` *(string, required)*: Conversation ID or remote JID.
 - `limit` *(integer, optional)*: Message count (default: 30).
-- `before` *(integer, optional)*: Timestamp cursor for backward pagination.
+- `before` / `after` / `around` *(integer, optional)*: Timestamp cursors for pagination or anchored context.
+
+#### `get_chat_info`
+Detailed properties, participant breakdown, media counts, and activity statistics for one or multiple conversations.
+- `chat_id` *(string, optional)*: Single conversation unique ID.
+- `chat_ids` *(string[], optional)*: Batch list of conversation IDs (avoids N+1 calls).
+
+#### `list_people` & `get_person_profile`
+List ranked contacts or fetch one/multiple people's profiles and top conversations in a single call.
+- `get_person_profile` accepts `person_id` *(string)* or `person_ids` *(string[])*, plus optional `account`, `source`, `include_chats`.
 
 #### `get_attachment_info`
-Metadata and local Maildir `.eml` relative path for an attachment.
-- `attachment_id` *(string, required)*: Unique attachment identifier.
+Metadata and local Maildir `.eml` relative path for one or multiple attachments in a single SQL query.
+- `attachment_id` *(string, optional)*: Single attachment unique identifier.
+- `attachment_ids` *(string[], optional)*: Batch list of attachment IDs (avoids N+1 calls).
+
+#### `get_vault_stats` & `get_embeddings_projection`
+Retrieve aggregate vault statistics (optionally scoped to an account/group) or 2D PCA projections of stored message embeddings.
 
 ---
 

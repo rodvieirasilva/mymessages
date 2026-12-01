@@ -47,11 +47,16 @@ pub struct SearchRequest {
     pub from_date: Option<String>,
     pub to_date: Option<String>,
     pub source: Option<String>,
+    pub sources: Option<Vec<String>>,
     pub account: Option<String>,
+    pub accounts: Option<Vec<String>>,
     pub chat_id: Option<String>,
+    pub chat_ids: Option<Vec<String>>,
     pub sender: Option<String>,
     pub sender_id: Option<String>,
+    pub sender_ids: Option<Vec<String>>,
     pub media_type: Option<String>,
+    pub media_types: Option<Vec<String>>,
     pub has_media: Option<bool>,
     pub is_from_me: Option<bool>,
     pub metadata: Option<HashMap<String, String>>,
@@ -64,15 +69,19 @@ pub struct SearchRequest {
 pub struct CompiledQuery {
     pub text_terms: Vec<String>,
     pub source: Option<String>,
+    pub sources: Option<Vec<String>>,
     pub account: Option<String>,
     pub account_ids: Option<Vec<String>>,
     pub chat_id: Option<String>,
+    pub chat_ids: Option<Vec<String>>,
     pub sender: Option<String>,
     pub sender_id: Option<String>,
+    pub sender_ids: Option<Vec<String>>,
     pub from_timestamp: Option<i64>,
     pub to_timestamp: Option<i64>,
     pub has_media: Option<bool>,
     pub media_type: Option<String>,
+    pub media_types: Option<Vec<String>>,
     pub is_from_me: Option<bool>,
     pub metadata_filters: Vec<(String, String)>,
     pub sort_asc: bool,
@@ -80,15 +89,33 @@ pub struct CompiledQuery {
     pub offset: usize,
 }
 
+/// Parse an optional comma-separated query parameter into a deduplicated `Vec<String>`.
+pub fn parse_csv_list(raw: Option<&str>) -> Option<Vec<String>> {
+    let raw = raw?;
+    let mut out: Vec<String> = Vec::new();
+    for part in raw.split(',') {
+        let trimmed = part.trim();
+        if !trimmed.is_empty() && !out.iter().any(|x| x == trimmed) {
+            out.push(trimmed.to_string());
+        }
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
 impl SearchRequest {
     pub fn compile(&self) -> CompiledQuery {
         let mut out = CompiledQuery {
             source: self.source.clone(),
+            sources: self.sources.clone().filter(|v| !v.is_empty()),
             account: self.account.clone(),
+            account_ids: self.accounts.clone().filter(|v| !v.is_empty()),
             chat_id: self.chat_id.clone(),
+            chat_ids: self.chat_ids.clone().filter(|v| !v.is_empty()),
             sender: self.sender.clone(),
             sender_id: self.sender_id.clone(),
+            sender_ids: self.sender_ids.clone().filter(|v| !v.is_empty()),
             media_type: self.media_type.clone(),
+            media_types: self.media_types.clone().filter(|v| !v.is_empty()),
             has_media: self.has_media,
             is_from_me: self.is_from_me,
             from_timestamp: self.from_date.as_deref().and_then(parse_flexible_date),

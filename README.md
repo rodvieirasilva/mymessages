@@ -200,8 +200,9 @@ webhook_path = "/v1/webhook/evolution"
 
 [search]
 fts5_enabled = true
-fts_candidate_limit = 500   # Max FTS5 BM25 candidates before timestamp sort
+fts_candidate_limit = 500   # Max FTS5 candidates before timestamp sort (UI default)
 vector_top_k = 50           # Max top-K vector results (mode=hybrid|semantic)
+vector_scan_limit = 5000    # Max embedding rows scanned in Pass 1 (0 = unlimited)
 global_default_limit = 8    # Default per-group limit in /v1/search/global
 facets_sample_limit = 2000  # Max matched rows sampled for search facets
 

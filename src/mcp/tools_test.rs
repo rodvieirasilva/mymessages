@@ -207,3 +207,67 @@ fn test_mcp_extra_tools_and_parity() {
     assert!(!chats_fast.is_error);
     assert!(chats_fast.content[0].text.contains("Retrieved 1 conversations"));
 }
+
+#[test]
+fn test_mcp_batch_lists_rag_overrides_and_context() {
+    let db = setup_test_db();
+
+    // Multi-filter lists + RAG overrides + inline context_messages
+    let res = execute_tool(
+        &db,
+        "search_messages",
+        &json!({
+            "query": "MCP",
+            "sources": ["whatsapp", "folder"],
+            "accounts": ["default"],
+            "chat_ids": ["whatsapp:chat_mcp_1"],
+            "media_types": ["document", "image"],
+            "mode": "keyword",
+            "fts_candidate_limit": 200,
+            "vector_top_k": 15,
+            "vector_scan_limit": 1000,
+            "hybrid_weight": 0.65,
+            "context_messages": 2,
+            "limit": 10,
+            "offset": 0
+        }),
+    );
+    assert!(!res.is_error, "search_messages error: {}", res.content[0].text);
+    assert!(res.content[0].text.contains("Found 1 messages"));
+    assert!(res.content[0].text.contains("\"context\""));
+
+    // Batch attachment_ids lookup
+    let att_id: String = db
+        .conn()
+        .query_row("SELECT id FROM attachments LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+    let att_batch = execute_tool(
+        &db,
+        "get_attachment_info",
+        &json!({ "attachment_ids": [att_id, "missing_att"] }),
+    );
+    assert!(!att_batch.is_error);
+    assert!(att_batch.content[0].text.contains(&att_id));
+
+    // Batch chat_ids lookup
+    let chat_batch = execute_tool(
+        &db,
+        "get_chat_info",
+        &json!({ "chat_ids": ["whatsapp:chat_mcp_1", "missing_chat"] }),
+    );
+    assert!(!chat_batch.is_error);
+    assert!(chat_batch.content[0].text.contains("Project MCP"));
+
+    // Batch person_ids lookup
+    let person_id: String = db
+        .conn()
+        .query_row("SELECT id FROM contacts LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+    let person_batch = execute_tool(
+        &db,
+        "get_person_profile",
+        &json!({ "person_ids": [person_id, "missing_person"], "include_chats": true }),
+    );
+    assert!(!person_batch.is_error);
+    assert!(person_batch.content[0].text.contains("Project MCP"));
+}

@@ -52,6 +52,12 @@ mymessages search "contract" --has-media true --media-type document
 # Filter by date ranges
 mymessages search "proposal" --from-date 2024-01-01 --to-date 2024-06-30
 
+# Hybrid or semantic vector search with per-query RAG overrides & inline context
+mymessages search "budget approval" --mode hybrid --vector-top-k 25 --vector-scan-limit 5000 --hybrid-weight 0.6 --context-messages 2 --json
+
+# Multi-filter lists (avoid N+1 calls across accounts, chats, sources, or media types)
+mymessages search "contract" --accounts "phone_a,phone_b" --chat-ids "c1,c2" --media-types "document,image" --limit 20 --offset 0
+
 # Specify a custom config file
 mymessages search "project" --config ./mymessages.toml
 ```
@@ -105,19 +111,30 @@ curl -X QUERY "http://localhost:8765/v1/search" \
   }' | jq .
 ```
 
-### 2. Full-Text & Lucene Search (`GET /v1/search`)
-Query parameters:
+### 2. Full-Text, Hybrid & Semantic Search (`GET /v1/search` & `GET /v1/search/global`)
+Query parameters (all optional; `[search]` in `mymessages.toml` sets UI/default values, while API callers can override every RAG knob per request):
 - `query`: Lucene query string (supports `from:`, `chat:`, `type:`, `after:`, `before:`, `meta.*:`, `is:incoming`, `has:media`)
-- `source`: Filter by source (e.g. `whatsapp`, `folder`)
-- `chat_id`: Filter by conversation ID
+- `source` / `sources`: Single source or comma-separated list (e.g. `whatsapp,folder`)
+- `account` / `accounts`: Single account/group or comma-separated list
+- `chat_id` / `chat_ids`: Single conversation ID or comma-separated list
+- `sender_id` / `sender_ids`: Single sender contact ID or comma-separated list
 - `has_media`: `true` or `false`
-- `media_type`: `"image"`, `"audio"`, `"video"`, `"document"`
+- `media_type` / `media_types`: Single media type or comma-separated list (`image,document`)
 - `is_from_me`: `true` (outgoing) or `false` (incoming)
-- `limit`: Maximum messages to return (default: 50)
+- `mode`: `keyword` (default FTS5), `hybrid` (FTS5 + vector RRF), or `semantic` (pure vector)
+- `fts_candidate_limit`: Per-request override for max FTS5 candidates (default: 500)
+- `vector_top_k`: Per-request override for vector top-K results (default: 50)
+- `vector_scan_limit`: Per-request override for Pass 1 embedding scan cap (`0` = unlimited, default: 5000)
+- `hybrid_weight`: Per-request override for RRF vector weight (`0.0`–`1.0`, default: 0.5)
+- `context_messages`: Attach `±N` surrounding messages from the same chat inline (max 10) to avoid N+1 chat history fetches
+- `limit` / `offset`: Pagination parameters (default: `limit=50`, `offset=0`)
 
 ```bash
 # Lucene query string via GET
 curl -s "http://localhost:8765/v1/search?query=contract+from:Alice+type:document" | jq .
+
+# Hybrid RAG search with per-request top-K, multi-chat filter, and inline ±2 message context
+curl -s "http://localhost:8765/v1/search?query=budget&mode=hybrid&chat_ids=c1,c2&vector_top_k=20&hybrid_weight=0.6&context_messages=2" | jq .
 ```
 
 **Response Format**:

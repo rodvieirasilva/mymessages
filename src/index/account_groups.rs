@@ -191,12 +191,31 @@ pub fn apply_account_scope_to_query(
     config_groups: &[AccountGroupConfig],
     compiled: &mut crate::index::query_dsl::CompiledQuery,
 ) -> Result<()> {
-    if compiled.account.is_some() {
-        compiled.account_ids =
-            resolve_account_scope(conn, config_groups, compiled.account.as_deref())?;
-        if compiled.account_ids.is_none() {
-            compiled.account = None;
+    let mut raw_scopes: Vec<String> = Vec::new();
+    if let Some(ref acct) = compiled.account {
+        raw_scopes.push(acct.clone());
+    }
+    if let Some(ref list) = compiled.account_ids {
+        raw_scopes.extend(list.iter().cloned());
+    }
+    if raw_scopes.is_empty() {
+        return Ok(());
+    }
+    let mut resolved: Vec<String> = Vec::new();
+    for scope in &raw_scopes {
+        if let Some(ids) = resolve_account_scope(conn, config_groups, Some(scope.as_str()))? {
+            for id in ids {
+                if !resolved.contains(&id) {
+                    resolved.push(id);
+                }
+            }
         }
+    }
+    if resolved.is_empty() {
+        compiled.account = None;
+        compiled.account_ids = None;
+    } else {
+        compiled.account_ids = Some(resolved);
     }
     Ok(())
 }
