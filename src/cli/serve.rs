@@ -126,6 +126,13 @@ pub async fn run_serve_command(
                     }
                 }
 
+                let warm_state = state.clone();
+                tokio::task::spawn_blocking(move || {
+                    let t_warm = std::time::Instant::now();
+                    crate::api::stats::warm_dashboard_stats_cache(&warm_state);
+                    info!("Pre-warmed Dashboard stats cache in {}ms", t_warm.elapsed().as_millis());
+                });
+
                 let t_stats_state = state.clone();
                 let _ = tokio::task::spawn_blocking(move || {
                     let t_stats = std::time::Instant::now();

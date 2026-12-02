@@ -103,6 +103,17 @@ pub async fn ingestion_status_handler(State(state): State<AppState>) -> impl Int
     Json(ingestion)
 }
 
+/// One-shot background helper to pre-warm the default Dashboard `/v1/stats?include_activity=true&activity_limit=12`
+/// cache right after server startup so the first Dashboard visit is an instant cache hit.
+pub fn warm_dashboard_stats_cache(state: &AppState) {
+    let q = StatsQuery {
+        account: None,
+        include_activity: Some(true),
+        activity_limit: Some(12),
+    };
+    let _ = compute_stats_blocking(state, &q, true, 12, "stats::true:12");
+}
+
 #[utoipa::path(
     get,
     path = "/v1/stats",
