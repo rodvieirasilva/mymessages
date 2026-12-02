@@ -172,13 +172,21 @@ pub enum Commands {
         #[arg(long, default_value_t = false)]
         check: bool,
 
-        /// GitHub repository in owner/name format (defaults to rodvieirasilva/mymessages)
+        /// GitHub repository in owner/name format (defaults to config or rodvieirasilva/mymessages)
         #[arg(long)]
         repo: Option<String>,
 
         /// Override GitHub API base URL (useful for testing or mirrors)
         #[arg(long, env = "MYMESSAGES_UPDATE_API_URL")]
         api_url: Option<String>,
+
+        /// Optional config file path to load update_repo and timeout defaults
+        #[arg(short, long)]
+        config: Option<PathBuf>,
+
+        /// Override HTTP download timeout in seconds
+        #[arg(long)]
+        timeout: Option<u64>,
     },
 }
 

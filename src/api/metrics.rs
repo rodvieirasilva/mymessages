@@ -11,7 +11,7 @@ use crate::api::state::AppState;
 const LATENCY_BUCKETS: [f64; 13] = [
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0,
 ];
-const MAX_SLOW_SAMPLES: usize = 50;
+const DEFAULT_MAX_SLOW_SAMPLES: usize = 50;
 
 #[derive(Debug, Clone, Default)]
 struct Histogram {
@@ -51,6 +51,7 @@ struct MetricsInner {
 
 pub struct MetricsRegistry {
     enabled: bool,
+    max_slow_samples: usize,
     in_flight: AtomicI64,
     cache_hits: AtomicU64,
     cache_misses: AtomicU64,
@@ -60,8 +61,13 @@ pub struct MetricsRegistry {
 
 impl MetricsRegistry {
     pub fn new(enabled: bool) -> Self {
+        Self::new_with_limits(enabled, DEFAULT_MAX_SLOW_SAMPLES)
+    }
+
+    pub fn new_with_limits(enabled: bool, max_slow_samples: usize) -> Self {
         Self {
             enabled,
+            max_slow_samples,
             in_flight: AtomicI64::new(0),
             cache_hits: AtomicU64::new(0),
             cache_misses: AtomicU64::new(0),
@@ -132,8 +138,11 @@ impl MetricsRegistry {
     }
 
     pub fn record_slow_sample(&self, sample: SlowRequestSample) {
+        if self.max_slow_samples == 0 {
+            return;
+        }
         if let Ok(mut g) = self.inner.lock() {
-            if g.slow_samples.len() >= MAX_SLOW_SAMPLES {
+            while g.slow_samples.len() >= self.max_slow_samples {
                 g.slow_samples.pop_front();
             }
             g.slow_samples.push_back(sample);

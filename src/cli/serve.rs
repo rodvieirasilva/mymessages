@@ -137,7 +137,13 @@ pub async fn run_serve_command(
                     let upd_state = state.clone();
                     tokio::task::spawn_blocking(move || {
                         let repo = upd_state.config.server.update_repo.clone();
-                        if let Ok(status) = crate::cli::update::check_for_update(&repo, None, None) {
+                        let timeout_secs = upd_state.config.server.update_check_timeout_seconds;
+                        if let Ok(status) = crate::cli::update::check_for_update_with_timeout(
+                            &repo,
+                            None,
+                            None,
+                            timeout_secs,
+                        ) {
                             if status.update_available {
                                 info!(
                                     "Update available: v{} -> v{} ({})",
@@ -269,8 +275,9 @@ fn spawn_embedding_backfill_worker(state: AppState) {
         provider.model_name(),
         vec_cfg.batch_size
     );
+    let interval_secs = vec_cfg.backfill_interval_seconds.max(1);
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(Duration::from_secs(10));
+        let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs));
         loop {
             ticker.tick().await;
             let db_arc = state.db.clone();

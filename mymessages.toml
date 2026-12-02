@@ -6,6 +6,9 @@ port = 8765
 cors_allowed_origins = ["http://localhost:8765", "http://127.0.0.1:8765"]
 readonly = false                 # true = disable all pollers, webhooks & background embeddings
 check_for_updates = true         # non-blocking GitHub Releases check (disable for air-gapped hosts)
+response_cache_entries = 64      # Max bounded in-memory HTTP response cache entries (0 = disabled)
+update_check_timeout_seconds = 5 # HTTP timeout (s) for GitHub Releases version check
+update_download_timeout_seconds = 60 # HTTP timeout (s) for binary download in `mymessages update`
 
 # External media path remapping (optional)
 # Use when the indexer and runner (e.g. Docker) mount the same backup folder at different paths:
@@ -36,12 +39,22 @@ dimensions = 384
 batch_size = 64
 hybrid_weight = 0.5
 index_in_background = true
+backfill_interval_seconds = 10     # Polling interval (s) for background embedding backfill
+
+[search.language]
+languages = ["pt", "en"]           # Active languages: "pt", "en", "es", "fr", "de", "all", or []
+phonetic_enabled = true            # Enable phonetic normalization (e.g. Carolina/Karolina)
+stop_words_enabled = true          # Enable language-specific stop-word filtering
+synonyms_enabled = true            # Enable multilingual synonym expansion
+# extra_stop_words = []
+# extra_synonyms = [["zap", "whatsapp"]]
 
 # Observability (Prometheus metrics & debug SQL EXPLAIN)
 [observability]
 prometheus_enabled = true          # Expose Prometheus text metrics at GET /metrics
 debug_sql_explain = false          # Requires debug build or --features debug-tools; enables GET /v1/debug/sql-plans
 slow_query_ms = 250                # Threshold (ms) to log WARN SLOW API entries
+max_slow_samples = 50              # Max recent slow request samples kept for diagnostics
 
 # Ingestion & SQLite Performance Tuning
 [ingestion]
@@ -60,6 +73,8 @@ check_integrity_on_startup = false # true = run full PRAGMA quick_check(1) scan 
 disk_sync_interval_seconds = 60
 batch_yield_ms = 5
 separate_read_connection = false   # true = dedicated read-only pool (best with WAL)
+max_metadata_entries = 100         # Max flattened JSON metadata pairs indexed per message
+max_metadata_value_len = 500       # Max byte length of a single indexed metadata value
 
 # Modular list of storage targets
 [[storages]]

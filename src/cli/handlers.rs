@@ -205,8 +205,25 @@ pub async fn execute_command(command: Commands) -> Result<()> {
             run_mcp_server(db).await?;
         }
 
-        Commands::Update { check, repo, api_url } => {
-            crate::cli::update::run_update_command(check, repo, api_url, None)?;
+        Commands::Update {
+            check,
+            repo,
+            api_url,
+            config,
+            timeout,
+        } => {
+            let cfg = AppConfig::load_or_default(config.as_deref());
+            let effective_repo = repo.or_else(|| Some(cfg.server.update_repo.clone()));
+            let check_timeout = cfg.server.update_check_timeout_seconds;
+            let download_timeout = timeout.unwrap_or(cfg.server.update_download_timeout_seconds);
+            crate::cli::update::run_update_command_with_timeouts(
+                check,
+                effective_repo,
+                api_url,
+                None,
+                check_timeout,
+                download_timeout,
+            )?;
         }
     }
 

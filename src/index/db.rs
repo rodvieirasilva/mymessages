@@ -202,17 +202,21 @@ impl Database {
     }
 
     fn init_schema(&self, journal_mode: &str) -> Result<()> {
+        let defaults = crate::config::IngestionConfig::default();
         self.conn.execute_batch(&format!(
             "
             PRAGMA journal_mode = {};
-            PRAGMA synchronous = NORMAL;
-            PRAGMA busy_timeout = 5000;
-            PRAGMA cache_size = -32000;
+            PRAGMA synchronous = {};
+            PRAGMA busy_timeout = {};
+            PRAGMA cache_size = -{};
             PRAGMA temp_store = MEMORY;
             PRAGMA mmap_size = 0;
             PRAGMA foreign_keys = ON;
             ",
-            journal_mode
+            journal_mode,
+            defaults.sanitized_synchronous(),
+            defaults.sqlite_busy_timeout_ms,
+            defaults.sqlite_cache_kb.max(1024),
         ))?;
         self.conn.execute_batch(
             "

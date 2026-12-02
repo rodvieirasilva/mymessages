@@ -1,20 +1,38 @@
 use serde_json::Value;
 
-/// Maximum number of metadata pairs to index per message
-const MAX_METADATA_ENTRIES: usize = 100;
-/// Maximum length of a metadata value to store
-const MAX_VALUE_LEN: usize = 500;
+/// Default maximum number of metadata pairs to index per message
+const DEFAULT_MAX_METADATA_ENTRIES: usize = 100;
+/// Default maximum length of a metadata value to store
+const DEFAULT_MAX_VALUE_LEN: usize = 500;
 
-/// Recursively extract flattened key-value pairs from arbitrary JSON
+/// Recursively extract flattened key-value pairs from arbitrary JSON using default limits.
 pub fn extract_metadata(payload: &Value) -> Vec<(String, String)> {
+    extract_metadata_with_limits(payload, DEFAULT_MAX_METADATA_ENTRIES, DEFAULT_MAX_VALUE_LEN)
+}
+
+/// Recursively extract flattened key-value pairs from arbitrary JSON with configurable limits.
+pub fn extract_metadata_with_limits(
+    payload: &Value,
+    max_entries: usize,
+    max_value_len: usize,
+) -> Vec<(String, String)> {
+    if max_entries == 0 {
+        return Vec::new();
+    }
     let mut entries = Vec::new();
-    flatten_json(payload, "", &mut entries);
-    entries.truncate(MAX_METADATA_ENTRIES);
+    flatten_json(payload, "", max_entries, max_value_len, &mut entries);
+    entries.truncate(max_entries);
     entries
 }
 
-fn flatten_json(val: &Value, prefix: &str, out: &mut Vec<(String, String)>) {
-    if out.len() >= MAX_METADATA_ENTRIES {
+fn flatten_json(
+    val: &Value,
+    prefix: &str,
+    max_entries: usize,
+    max_value_len: usize,
+    out: &mut Vec<(String, String)>,
+) {
+    if out.len() >= max_entries {
         return;
     }
 
@@ -30,17 +48,17 @@ fn flatten_json(val: &Value, prefix: &str, out: &mut Vec<(String, String)>) {
                 } else {
                     format!("{}.{}", prefix, k)
                 };
-                flatten_json(v, &new_key, out);
+                flatten_json(v, &new_key, max_entries, max_value_len, out);
             }
         }
         Value::Array(arr) => {
             for (i, v) in arr.iter().enumerate().take(10) {
                 let new_key = format!("{}[{}]", prefix, i);
-                flatten_json(v, &new_key, out);
+                flatten_json(v, &new_key, max_entries, max_value_len, out);
             }
         }
         Value::String(s) => {
-            if !prefix.is_empty() && !s.is_empty() && s.len() <= MAX_VALUE_LEN {
+            if !prefix.is_empty() && !s.is_empty() && s.len() <= max_value_len {
                 out.push((prefix.to_string(), s.clone()));
             }
         }
@@ -94,5 +112,9 @@ mod tests {
         assert!(!entries.iter().any(|(k, _)| k == "base64"));
         assert!(text.contains("session:default"));
         assert!(text.contains("pushName:Alice"));
+
+        let limited = extract_metadata_with_limits(&payload, 2, 10);
+        assert_eq!(limited.len(), 2);
+        assert!(extract_metadata_with_limits(&payload, 0, 10).is_empty());
     }
 }

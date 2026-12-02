@@ -10,8 +10,6 @@ use crate::config::AppConfig;
 use crate::index::Database;
 use crate::storage::{MaildirStorage, StoragePipeline};
 
-const RESPONSE_CACHE_MAX_ENTRIES: usize = 64;
-
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
 pub struct IngestionStatus {
     pub active: bool,
@@ -22,20 +20,34 @@ pub struct IngestionStatus {
     pub last_completed_at: Option<i64>,
 }
 
-#[derive(Default)]
 struct BoundedResponseCache {
+    max_entries: usize,
     order: VecDeque<String>,
     entries: HashMap<String, (String, Option<String>)>,
 }
 
 impl BoundedResponseCache {
+    fn new(max_entries: usize) -> Self {
+        Self {
+            max_entries,
+            order: VecDeque::new(),
+            entries: HashMap::new(),
+        }
+    }
+
     fn get(&self, key: &str) -> Option<(String, Option<String>)> {
+        if self.max_entries == 0 {
+            return None;
+        }
         self.entries.get(key).cloned()
     }
 
     fn put(&mut self, key: String, body: String, total: Option<String>) {
+        if self.max_entries == 0 {
+            return;
+        }
         if !self.entries.contains_key(&key) {
-            while self.order.len() >= RESPONSE_CACHE_MAX_ENTRIES {
+            while self.order.len() >= self.max_entries {
                 if let Some(oldest) = self.order.pop_front() {
                     self.entries.remove(&oldest);
                 }
@@ -91,7 +103,11 @@ impl AppState {
         }
         let read_db = read_pool.first().cloned();
 
-        let metrics = Arc::new(MetricsRegistry::new(config.observability.prometheus_enabled));
+        let metrics = Arc::new(MetricsRegistry::new_with_limits(
+            config.observability.prometheus_enabled,
+            config.observability.max_slow_samples,
+        ));
+        let response_cache_entries = config.server.response_cache_entries;
         let initial_update = if crate::cli::update::debug_forced_latest_version().is_some() {
             crate::cli::update::check_for_update(&config.server.update_repo, None, None)
                 .unwrap_or_else(|_| {
@@ -106,7 +122,7 @@ impl AppState {
             read_db,
             read_pool,
             read_rr: Arc::new(AtomicUsize::new(0)),
-            response_cache: Arc::new(Mutex::new(BoundedResponseCache::default())),
+            response_cache: Arc::new(Mutex::new(BoundedResponseCache::new(response_cache_entries))),
             storage,
             pipeline,
             data_dir,

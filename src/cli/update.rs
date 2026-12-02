@@ -87,10 +87,10 @@ pub fn is_running_in_docker() -> bool {
         || Path::new("/.dockerenv").exists()
 }
 
-fn fetch_latest_release(repo: &str, api_base: &str) -> Result<GitHubRelease> {
+fn fetch_latest_release(repo: &str, api_base: &str, timeout_secs: u64) -> Result<GitHubRelease> {
     let url = format!("{}/repos/{}/releases/latest", api_base.trim_end_matches('/'), repo);
     let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(timeout_secs.max(1)))
         .build();
     let resp = agent
         .get(&url)
@@ -102,11 +102,21 @@ fn fetch_latest_release(repo: &str, api_base: &str) -> Result<GitHubRelease> {
     Ok(rel)
 }
 
-/// Check GitHub Releases (or debug override) and return an `UpdateStatus`.
+/// Check GitHub Releases (or debug override) and return an `UpdateStatus` (default 5s timeout).
 pub fn check_for_update(
     repo: &str,
     api_base: Option<&str>,
     current_override: Option<&str>,
+) -> Result<UpdateStatus> {
+    check_for_update_with_timeout(repo, api_base, current_override, 5)
+}
+
+/// Check GitHub Releases (or debug override) with a configurable HTTP timeout.
+pub fn check_for_update_with_timeout(
+    repo: &str,
+    api_base: Option<&str>,
+    current_override: Option<&str>,
+    timeout_secs: u64,
 ) -> Result<UpdateStatus> {
     let cur = current_override.unwrap_or(env!("CARGO_PKG_VERSION"));
     let repo_url = format!("https://github.com/{}", repo);
@@ -127,7 +137,7 @@ pub fn check_for_update(
         .map(|s| s.to_string())
         .or_else(|| std::env::var("MYMESSAGES_UPDATE_API_URL").ok())
         .unwrap_or_else(|| DEFAULT_GITHUB_API.to_string());
-    let rel = fetch_latest_release(repo, &base)?;
+    let rel = fetch_latest_release(repo, &base, timeout_secs)?;
     let latest = rel.tag_name.trim_start_matches('v').to_string();
     let avail = is_newer_version(cur, &latest);
     let release_url = rel
@@ -244,8 +254,19 @@ pub fn run_update_command(
     api_url: Option<String>,
     target_exe_override: Option<&Path>,
 ) -> Result<()> {
+    run_update_command_with_timeouts(check_only, repo, api_url, target_exe_override, 5, 60)
+}
+
+pub fn run_update_command_with_timeouts(
+    check_only: bool,
+    repo: Option<String>,
+    api_url: Option<String>,
+    target_exe_override: Option<&Path>,
+    check_timeout_secs: u64,
+    download_timeout_secs: u64,
+) -> Result<()> {
     let repo_str = repo.unwrap_or_else(|| DEFAULT_GITHUB_REPO.to_string());
-    let status = check_for_update(&repo_str, api_url.as_deref(), None)?;
+    let status = check_for_update_with_timeout(&repo_str, api_url.as_deref(), None, check_timeout_secs)?;
 
     if !status.update_available {
         println!(
@@ -274,7 +295,7 @@ pub fn run_update_command(
     let base = api_url
         .or_else(|| std::env::var("MYMESSAGES_UPDATE_API_URL").ok())
         .unwrap_or_else(|| DEFAULT_GITHUB_API.to_string());
-    let rel = fetch_latest_release(&repo_str, &base)?;
+    let rel = fetch_latest_release(&repo_str, &base, check_timeout_secs)?;
     let (asset_suffix, bin_name) = if cfg!(windows) {
         ("windows-x86_64.zip", "mymessages.exe")
     } else {
@@ -287,7 +308,7 @@ pub fn run_update_command(
         .with_context(|| format!("No release asset matching *{} found", asset_suffix))?;
 
     let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(60))
+        .timeout(Duration::from_secs(download_timeout_secs.max(1)))
         .build();
     let mut archive_bytes = Vec::new();
     agent
