@@ -89,7 +89,7 @@ export function AppHeader({
             rel="noopener noreferrer"
             data-testid="version-badge"
             title={`View ${versionLabel} on GitHub Releases`}
-            className="hidden xl:inline-flex items-center rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 transition-colors"
+            className="hidden md:inline-flex items-center rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 transition-colors"
           >
             {versionLabel}
           </a>

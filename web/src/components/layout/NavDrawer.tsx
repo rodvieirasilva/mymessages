@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useEffect } from 'react';
 import type { UpdateStatus } from '../../api';
+import { getVersionLabel } from '../../lib/format';
 
 export interface NavDrawerProps {
   open: boolean;
@@ -31,6 +32,7 @@ const NAV_ITEMS = [
 ] as const;
 
 export function NavDrawer({ open, onClose, account, update }: NavDrawerProps) {
+  const versionLabel = getVersionLabel();
   const repoUrl = update?.repo_url ?? 'https://github.com/rodvieirasilva/mymessages';
   useEffect(() => {
     if (!open) return;
@@ -113,16 +115,6 @@ export function NavDrawer({ open, onClose, account, update }: NavDrawerProps) {
             </a>
           )}
           <a
-            href={repoUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="github-repo-link"
-            className="flex items-center justify-between rounded-xl px-3.5 py-2.5 min-h-[40px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            <span>GitHub Repository</span>
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
-          <a
             href="/swagger-ui/"
             target="_blank"
             rel="noopener noreferrer"
@@ -130,6 +122,17 @@ export function NavDrawer({ open, onClose, account, update }: NavDrawerProps) {
             className="flex items-center justify-between rounded-xl px-3.5 py-2.5 min-h-[40px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <span>OpenAPI / Swagger UI</span>
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+          <a
+            href={repoUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="github-repo-link"
+            title={`Open ${versionLabel} on GitHub`}
+            className="flex items-center justify-between rounded-xl px-3.5 py-2.5 min-h-[40px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <span className="font-mono">{versionLabel}</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
         </div>
