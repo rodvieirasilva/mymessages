@@ -94,7 +94,7 @@ async fn test_e2e_webhook_sync_dedup_search_and_attachment() {
     let search_bytes = resp_search.into_body().collect().await.unwrap().to_bytes();
     let search_results: Value = serde_json::from_slice(&search_bytes).unwrap();
 
-    assert!(search_results.as_array().unwrap().len() >= 1);
+    assert!(!search_results.as_array().unwrap().is_empty());
     let first = &search_results[0];
     assert_eq!(first["sender_name"], "Charlie");
     assert_eq!(first["body"], "Project blueprint and proposal");

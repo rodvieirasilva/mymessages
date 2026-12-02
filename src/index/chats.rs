@@ -28,6 +28,7 @@ fn to_like_pattern(input: &str) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn list_chats(
     conn: &Connection,
     source_filter: Option<&str>,
@@ -49,6 +50,7 @@ pub fn list_chats(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn list_chats_for_accounts(
     conn: &Connection,
     source_filter: Option<&str>,

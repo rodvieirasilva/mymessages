@@ -140,11 +140,10 @@ impl SearchRequest {
         if let Some(qs) = &self.query_string {
             parse_lucene_string(qs, &mut out);
         }
-        if let Some(q_val) = &self.query {
-            if let Ok(q_node) = serde_json::from_value::<QueryNode>(q_val.clone()) {
+        if let Some(q_val) = &self.query
+            && let Ok(q_node) = serde_json::from_value::<QueryNode>(q_val.clone()) {
                 compile_query_node(&q_node, &mut out);
             }
-        }
         out
     }
 }

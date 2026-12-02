@@ -1,7 +1,7 @@
 {
   "name": "web",
   "private": true,
-  "version": "0.4.3",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,10 +9,12 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage --coverage.thresholds.lines=80",
+    "lint": "biome lint src",
     "screenshot": "node ../scripts/capture_screenshot.mjs",
     "gif": "node ../scripts/generate_demo_gif.mjs"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
@@ -21,6 +23,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "^5.1.0",
     "axe-core": "^4.14.1",
+    "jscpd": "^5.4.3",
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",

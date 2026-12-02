@@ -74,8 +74,8 @@ pub fn read_telegram_dir(tg_root: &Path, account: &str) -> Result<Vec<CanonicalM
         }
 
         if ext == "json" {
-            if let Ok(content) = fs::read_to_string(&path) {
-                if let Ok(records) = serde_json::from_str::<Vec<UbackTelegramRecord>>(&content) {
+            if let Ok(content) = fs::read_to_string(&path)
+                && let Ok(records) = serde_json::from_str::<Vec<UbackTelegramRecord>>(&content) {
                     for (idx, rec) in records.into_iter().enumerate() {
                         let body = rec.body.trim().to_string();
                         if body.is_empty() {
@@ -114,7 +114,6 @@ pub fn read_telegram_dir(tg_root: &Path, account: &str) -> Result<Vec<CanonicalM
                         });
                     }
                 }
-            }
             continue;
         }
 
@@ -179,8 +178,8 @@ fn read_telegram_sqlite(
     let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
 
     let mut chats: HashMap<i64, (String, bool)> = HashMap::new();
-    if let Ok(mut stmt) = conn.prepare("SELECT id, title, type FROM chats") {
-        if let Ok(rows) = stmt.query_map([], |row| {
+    if let Ok(mut stmt) = conn.prepare("SELECT id, title, type FROM chats")
+        && let Ok(rows) = stmt.query_map([], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, Option<String>>(1)?,
@@ -197,7 +196,6 @@ fn read_telegram_sqlite(
                 chats.insert(id, (name, is_group));
             }
         }
-    }
 
     let mut out = Vec::new();
     let mut stmt = conn.prepare(

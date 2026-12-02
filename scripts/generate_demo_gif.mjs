@@ -49,7 +49,7 @@ const server = http.createServer((req, res) => {
 
   if (pathname === '/v1/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ status: 'ok', version: '0.4.3', build_time: '2026-11-29', commit: 'abc1234' }));
+    return res.end(JSON.stringify({ status: 'ok', version: '0.5.0', build_time: '2026-12-01', commit: 'abc1234' }));
   }
 
   if (pathname === '/v1/ingestion/status') {

@@ -108,6 +108,22 @@ run = "hurl --test --variable base_url=${BASE_URL:-http://127.0.0.1:8765} tests/
 description = "Run automated WCAG accessibility (axe-core) & query error/loading tests"
 run = "npm --prefix web run test -- src/a11y.test.tsx"
 
+[tasks."lint:rust"]
+description = "Run Rust clippy linter across all targets"
+run = "cargo clippy --all-targets -- -D warnings -A clippy::field_reassign_with_default"
+
+[tasks."lint:web"]
+description = "Run Biome TypeScript, React Hooks, and JSX a11y linter"
+run = "npm --prefix web run lint"
+
+[tasks."lint:dup"]
+description = "Check for duplicated code across Rust (src/) and TypeScript (web/src/)"
+run = "web/node_modules/.bin/jscpd"
+
+[tasks.lint]
+description = "Run all linters (Rust clippy, Biome React/TS/a11y, and jscpd duplicate detection)"
+depends = ["lint:rust", "lint:web", "lint:dup"]
+
 [tasks.setup-windows]
 description = "Install cargo-xwin and the x86_64-pc-windows-msvc target for local Windows cross-compilation"
 run = """

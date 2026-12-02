@@ -506,6 +506,7 @@ fn test_e2e_embedding_toggle_lifecycle() {
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn test_e2e_separate_read_connection_and_readonly_mode() {
     use axum::{body::Body, http::{Request, StatusCode}};
     use mymessages::api::{create_router, state::AppState};

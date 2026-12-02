@@ -69,22 +69,20 @@ pub async fn run_serve_command(
             )?;
             db.apply_tuning(&cfg_c.ingestion)?;
             if !cfg_c.server.readonly {
-                if !cfg_c.accounts.aliases.is_empty() {
-                    if let Err(e) = crate::index::sync_account_aliases(
+                if !cfg_c.accounts.aliases.is_empty()
+                    && let Err(e) = crate::index::sync_account_aliases(
                         db.conn(),
                         &cfg_c.accounts.aliases,
                     ) {
                         warn!("Failed to sync account aliases: {}", e);
                     }
-                }
-                if !cfg_c.accounts.groups.is_empty() {
-                    if let Err(e) = crate::index::sync_account_groups(
+                if !cfg_c.accounts.groups.is_empty()
+                    && let Err(e) = crate::index::sync_account_groups(
                         db.conn(),
                         &cfg_c.accounts.groups,
                     ) {
                         warn!("Failed to sync account groups: {}", e);
                     }
-                }
             }
             let state = AppState::new(db, base_data_dir, cfg_c);
             Ok::<AppState, anyhow::Error>(state)

@@ -119,6 +119,7 @@ pub fn query_chat_info(
     config_aliases: &std::collections::BTreeMap<String, String>,
     chat_id: &str,
 ) -> Result<ChatInfoResponse, (StatusCode, String)> {
+    #[allow(clippy::type_complexity)]
     let (id, source_id, account_id, remote_id, name, is_group, created_at, db_alias): (
         String,
         String,
@@ -239,30 +240,28 @@ pub fn query_chat_info(
     if let Ok(mut s) = conn.prepare(
         "SELECT CAST(strftime('%H', timestamp, 'unixepoch') AS INTEGER) AS h, COUNT(*)
          FROM messages WHERE conversation_id = ?1 GROUP BY h",
-    ) {
-        if let Ok(rows) = s.query_map([&chat_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))) {
+    )
+        && let Ok(rows) = s.query_map([&chat_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))) {
             for (h, c) in rows.flatten() {
                 if (0..24).contains(&h) {
                     hour_counts[h as usize] = c;
                 }
             }
         }
-    }
     let by_hour = (0..24).map(|h| HourBucket { hour: h as i64, count: hour_counts[h] }).collect();
 
     let mut wd_counts = [0i64; 7];
     if let Ok(mut s) = conn.prepare(
         "SELECT CAST(strftime('%w', timestamp, 'unixepoch') AS INTEGER) AS w, COUNT(*)
          FROM messages WHERE conversation_id = ?1 GROUP BY w",
-    ) {
-        if let Ok(rows) = s.query_map([&chat_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))) {
+    )
+        && let Ok(rows) = s.query_map([&chat_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))) {
             for (w, c) in rows.flatten() {
                 if (0..7).contains(&w) {
                     wd_counts[w as usize] = c;
                 }
             }
         }
-    }
     let by_weekday = (0..7).map(|w| WeekdayBucket { weekday: w as i64, count: wd_counts[w] }).collect();
 
     let mut monthly_activity: Vec<MonthlyActivityPoint> = conn

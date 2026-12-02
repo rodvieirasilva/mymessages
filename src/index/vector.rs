@@ -15,7 +15,7 @@ pub fn encode_f32_blob(vec: &[f32]) -> Vec<u8> {
 }
 
 pub fn decode_f32_blob(blob: &[u8]) -> Vec<f32> {
-    blob.chunks_exact(4)
+    blob.as_chunks::<4>().0.iter()
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect()
 }
@@ -32,10 +32,11 @@ pub fn cosine_similarity_blob(query_vec: &[f32], blob: &[u8]) -> f32 {
     if query_vec.is_empty() || blob.len() != query_vec.len() * 4 {
         return 0.0;
     }
+    let (chunks, _) = blob.as_chunks::<4>();
     query_vec
         .iter()
-        .zip(blob.chunks_exact(4))
-        .map(|(&q, c)| q * f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .zip(chunks)
+        .map(|(&q, c)| q * f32::from_le_bytes(*c))
         .sum()
 }
 

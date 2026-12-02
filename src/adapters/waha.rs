@@ -94,13 +94,11 @@ impl SourceAdapter for WahaAdapter {
 
         let mut attachments = Vec::new();
         let has_media = p.get("hasMedia").and_then(|h| h.as_bool()).unwrap_or(false);
-        if has_media {
-            if let Some(media_val) = p.get("media") {
-                if let Some(att) = Self::parse_media(media_val) {
+        if has_media
+            && let Some(media_val) = p.get("media")
+                && let Some(att) = Self::parse_media(media_val) {
                     attachments.push(att);
                 }
-            }
-        }
 
         let conv_name = if is_group {
             Some(format!("Group ({})", conversation_id.split('@').next().unwrap_or(&conversation_id)))

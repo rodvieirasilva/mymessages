@@ -1,4 +1,4 @@
-/// Bilingual (PT-BR / EN) accent folding, phonetic encoding, and synonym expansion.
+//! Bilingual (PT-BR / EN) accent folding, phonetic encoding, and synonym expansion.
 
 pub fn fold_accents(input: &str) -> String {
     input

@@ -62,12 +62,7 @@ function TreeBranch({
         const isSelected = selected === targetId;
 
         return (
-          <li
-            key={pathKey}
-            role="treeitem"
-            aria-selected={isSelected}
-            aria-expanded={isGroup && hasKids ? isExpanded : undefined}
-          >
+          <li key={pathKey}>
             <div
               style={{ paddingLeft: `${6 + depth * 14}px` }}
               className={`flex items-center gap-1 pr-2 py-1 rounded-md text-xs ${
@@ -115,7 +110,7 @@ function TreeBranch({
             </div>
 
             {isGroup && hasKids && isExpanded && (
-              <ul role="group" className="space-y-0.5 mt-0.5">
+              <ul className="space-y-0.5 mt-0.5">
                 <TreeBranch
                   nodes={node.children}
                   depth={depth + 1}
@@ -195,8 +190,8 @@ export function AccountSwitcher({ accounts, tree, selected, onSelect }: AccountS
           data-testid="account-switcher-menu"
           className="absolute right-0 mt-1.5 w-72 sm:w-80 max-w-[calc(100vw-1.5rem)] max-h-[70vh] overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-1.5 z-50"
         >
-          <ul role="tree" aria-label="Accounts" className="space-y-0.5">
-            <li role="treeitem" aria-selected={!selected}>
+          <ul aria-label="Accounts" className="space-y-0.5">
+            <li>
               <button
                 type="button"
                 data-testid="account-option-all"

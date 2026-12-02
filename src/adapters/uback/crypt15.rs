@@ -64,21 +64,19 @@ pub fn parse_crypt15_header(data: &[u8]) -> Result<(Vec<u8>, usize)> {
     // 1. Standard varint-prefixed BackupPrefix (matches WhatsAppCrypt15Decryptor.kt)
     if let Some((proto_len, proto_start)) = read_varint(data, 0) {
         let proto_end = proto_start.saturating_add(proto_len as usize);
-        if proto_len > 0 && proto_end <= data.len() {
-            if let Some(iv) = extract_c15_iv(&data[proto_start..proto_end]) {
+        if proto_len > 0 && proto_end <= data.len()
+            && let Some(iv) = extract_c15_iv(&data[proto_start..proto_end]) {
                 return Ok((iv, proto_end));
             }
-        }
     }
 
     // 2. Fallback: 1-byte length + optional 0x01 feature flag byte
     if data[1] == 0x01 {
         let proto_end = 2 + (data[0] as usize);
-        if proto_end <= data.len() {
-            if let Some(iv) = extract_c15_iv(&data[2..proto_end]) {
+        if proto_end <= data.len()
+            && let Some(iv) = extract_c15_iv(&data[2..proto_end]) {
                 return Ok((iv, proto_end));
             }
-        }
     }
 
     bail!("Missing C15_IV field in Crypt15 protobuf header")
@@ -146,11 +144,10 @@ fn extract_c15_iv(buf: &[u8]) -> Option<Vec<u8>> {
                 let (len, next) = read_varint(buf, i)?;
                 let end = next + (len as usize);
                 if end > buf.len() { return None; }
-                if (tag >> 3) == 3 {
-                    if let Some(iv) = extract_nested_bytes_field1(&buf[next..end]) {
+                if (tag >> 3) == 3
+                    && let Some(iv) = extract_nested_bytes_field1(&buf[next..end]) {
                         return Some(iv);
                     }
-                }
                 i = end;
             }
             5 => i += 4,

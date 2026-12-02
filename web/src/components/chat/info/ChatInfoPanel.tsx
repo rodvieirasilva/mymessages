@@ -26,7 +26,7 @@ export function ChatInfoPanel({
   const [tab, setTab] = useState<ChatInfoTab>(initialTab);
 
   useEffect(() => {
-    setTab(initialTab);
+    if (chatId) setTab(initialTab);
   }, [initialTab, chatId]);
 
   useEffect(() => {

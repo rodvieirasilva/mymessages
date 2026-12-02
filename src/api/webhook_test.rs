@@ -10,7 +10,7 @@ async fn test_webhook_handlers_and_disabled() {
     let _ = fs::remove_dir_all(&temp_dir);
     fs::create_dir_all(&temp_dir).unwrap();
 
-    let db = Database::open(&temp_dir.join("test.sqlite3")).unwrap();
+    let db = Database::open(temp_dir.join("test.sqlite3")).unwrap();
     let mut cfg = AppConfig::default();
     cfg.adapters.evolution.enabled = false;
     cfg.adapters.waha.enabled = false;
@@ -36,7 +36,7 @@ async fn test_webhook_handlers_and_disabled() {
         StorageEntry::new_maildir("maildir", temp_dir.join("mail2")),
         StorageEntry::new_sqlite("sqlite", temp_dir.join("test2.sqlite3")),
     ];
-    let fresh_db = Database::open(&temp_dir.join("test2.sqlite3")).unwrap();
+    let fresh_db = Database::open(temp_dir.join("test2.sqlite3")).unwrap();
     let enabled_state = AppState::new(fresh_db, temp_dir.clone(), enabled_cfg);
 
     let waha_payload = json!({

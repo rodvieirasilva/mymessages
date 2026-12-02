@@ -62,21 +62,19 @@ impl StoragePipeline {
 
         // 1. Run file sinks first (Maildir) to obtain file reference path
         for sink in &self.sinks {
-            if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail")) {
-                if let Some(res) = sink.write_message_with_path(msg, content_hash, "")? {
+            if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail"))
+                && let Some(res) = sink.write_message_with_path(msg, content_hash, "")? {
                     report.eml_path = Some(res);
                 }
-            }
         }
 
         // 2. Run index sinks (SQLite) providing the relative file path
         let file_path = report.eml_path.as_deref().unwrap_or("");
         for sink in &self.sinks {
-            if sink.is_enabled() && !sink.name().contains("maildir") && !sink.name().contains("mail") {
-                if let Some(_res) = sink.write_message_with_path(msg, content_hash, file_path)? {
+            if sink.is_enabled() && !sink.name().contains("maildir") && !sink.name().contains("mail")
+                && let Some(_res) = sink.write_message_with_path(msg, content_hash, file_path)? {
                     report.db_indexed = true;
                 }
-            }
         }
 
         Ok(report)
@@ -95,7 +93,7 @@ impl StoragePipeline {
         for sink in &self.sinks {
             if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail")) {
                 let paths = sink.write_batch_with_paths(&empty_items)?;
-                for (slot, res) in eml_paths.iter_mut().zip(paths.into_iter()) {
+                for (slot, res) in eml_paths.iter_mut().zip(paths) {
                     if let Some(p) = res {
                         *slot = p;
                     }
@@ -128,11 +126,10 @@ impl StoragePipeline {
     /// Compute the deterministic relative EML path for a message without performing any disk I/O.
     pub fn expected_eml_path(&self, msg: &CanonicalMessage, content_hash: &str) -> String {
         for sink in &self.sinks {
-            if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail")) {
-                if let Some(p) = sink.expected_path(msg, content_hash) {
+            if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail"))
+                && let Some(p) = sink.expected_path(msg, content_hash) {
                     return p;
                 }
-            }
         }
         String::new()
     }
@@ -175,6 +172,12 @@ impl StoragePipeline {
 
     pub fn list_sinks(&self) -> Vec<(&str, bool)> {
         self.sinks.iter().map(|s| (sink_name(s.as_ref()), s.is_enabled())).collect()
+    }
+}
+
+impl Default for StoragePipeline {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

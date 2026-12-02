@@ -49,12 +49,11 @@ pub fn spawn_uback_poller(state: AppState) {
             })
             .await;
 
-            if let Ok(mut ing) = state.ingestion.lock() {
-                if ing.active {
+            if let Ok(mut ing) = state.ingestion.lock()
+                && ing.active {
                     ing.active = false;
                     ing.phase = "idle".to_string();
                 }
-            }
 
             match res {
                 Ok(Ok(n)) if n > 0 => {
@@ -171,11 +170,10 @@ fn run_uback_pass_cached(
         }
     }
     let filter_ms = t_filter.elapsed().as_millis();
-    if let Some(cache) = hash_cache {
-        if let Ok(mut g) = cache.lock() {
+    if let Some(cache) = hash_cache
+        && let Ok(mut g) = cache.lock() {
             *g = Some(existing_hashes);
         }
-    }
     let skipped = total.saturating_sub(pending.len());
 
     let batch_size = st.config.ingestion.effective_batch_size();
@@ -189,8 +187,8 @@ fn run_uback_pass_cached(
     );
 
     // Dispatch Maildir .eml generation to the independent background worker in parallel!
-    if let Some(ref tx) = maildir_tx {
-        if !pending.is_empty() {
+    if let Some(ref tx) = maildir_tx
+        && !pending.is_empty() {
             let _ = tx.send(MaildirJob {
                 messages: Arc::clone(&messages),
                 pending: pending.clone(),
@@ -199,7 +197,6 @@ fn run_uback_pass_cached(
             });
             info!("UBack queued {} messages for independent background Maildir export", pending.len());
         }
-    }
 
     // Index strictly into SQLite at full speed with deterministic EML paths
     let mut newly_indexed = 0usize;

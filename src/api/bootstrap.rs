@@ -36,14 +36,13 @@ pub async fn bootstrap_handler(
         .map(|g| g.clone())
         .unwrap_or_default();
 
-    if let Some((cached_json, _)) = state.cache_get("bootstrap") {
-        if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&cached_json) {
+    if let Some((cached_json, _)) = state.cache_get("bootstrap")
+        && let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&cached_json) {
             val["ingestion"] = serde_json::to_value(&ingestion).unwrap_or_default();
             if let Ok(body) = serde_json::to_string(&val) {
                 return Ok(([(axum::http::header::CONTENT_TYPE, "application/json")], body));
             }
         }
-    }
 
     let db = state.reader_db().lock().map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))

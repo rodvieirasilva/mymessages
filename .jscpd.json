@@ -1,0 +1,14 @@
+{
+  "threshold": 8,
+  "minLines": 12,
+  "minTokens": 70,
+  "reporters": ["consoleFull"],
+  "ignore": [
+    "**/*.test.*",
+    "**/*_test*.rs",
+    "**/node_modules/**",
+    "**/target/**",
+    "**/dist/**"
+  ],
+  "path": ["src", "web/src"]
+}

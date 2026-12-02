@@ -119,21 +119,21 @@ pub fn compute_search_facets_with_limit(
         .into_iter()
         .map(|(id, (name, count))| ChatFacetBucket { id, name, count })
         .collect();
-    chats.sort_by(|a, b| b.count.cmp(&a.count));
+    chats.sort_by_key(|a| std::cmp::Reverse(a.count));
     chats.truncate(10);
 
     let mut senders: Vec<SenderFacetBucket> = sender_counts
         .into_iter()
         .map(|(id, (name, remote_id, count))| SenderFacetBucket { id, name, remote_id, count })
         .collect();
-    senders.sort_by(|a, b| b.count.cmp(&a.count));
+    senders.sort_by_key(|a| std::cmp::Reverse(a.count));
     senders.truncate(10);
 
     let mut sources: Vec<ValueFacetBucket> = source_counts
         .into_iter()
         .map(|(value, count)| ValueFacetBucket { value, count })
         .collect();
-    sources.sort_by(|a, b| b.count.cmp(&a.count));
+    sources.sort_by_key(|a| std::cmp::Reverse(a.count));
 
     let media_types = if att_msg_ids.is_empty() {
         Vec::new()

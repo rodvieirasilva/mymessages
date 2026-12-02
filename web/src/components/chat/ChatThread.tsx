@@ -57,7 +57,7 @@ export function ChatThread({
   });
 
   useEffect(() => {
-    setShowParticipants(false);
+    if (chatId) setShowParticipants(false);
   }, [chatId]);
 
   const participantsQuery = useQuery({
