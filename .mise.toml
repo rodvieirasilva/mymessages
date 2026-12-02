@@ -4,6 +4,7 @@
 rust = "1.99.1"
 node = "26"
 gitleaks = "latest"
+actionlint = "latest"
 
 [env]
 RUST_LOG = "info"
@@ -120,9 +121,13 @@ run = "npm --prefix web run lint"
 description = "Check for duplicated code across Rust (src/) and TypeScript (web/src/)"
 run = "web/node_modules/.bin/jscpd"
 
+[tasks."lint:gh"]
+description = "Validate GitHub Actions workflows with actionlint"
+run = "actionlint"
+
 [tasks.lint]
-description = "Run all linters (Rust clippy, Biome React/TS/a11y, and jscpd duplicate detection)"
-depends = ["lint:rust", "lint:web", "lint:dup"]
+description = "Run all linters (Rust clippy, Biome React/TS/a11y, jscpd, and actionlint)"
+depends = ["lint:rust", "lint:web", "lint:dup", "lint:gh"]
 
 [tasks.setup-windows]
 description = "Install cargo-xwin and the x86_64-pc-windows-msvc target for local Windows cross-compilation"

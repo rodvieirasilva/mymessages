@@ -55,6 +55,8 @@ All AI agents writing code in this repository MUST strictly follow these rules:
 Never invoke raw tool commands when a task exists in [.mise.toml](.mise.toml). Always use `mise run <task>`:
 ```bash
 mise run test        # Run all unit tests (Rust + Web)
+mise run lint        # Run clippy, Biome (TS/React/a11y), jscpd (.jscpd.json), and actionlint
+mise run a11y        # Run automated WCAG 2.1 (axe-core) accessibility tests
 mise run coverage    # Enforce >= 80% coverage on Rust & Web
 mise run e2e         # Run end-to-end integration tests
 mise run build       # Build web assets and release binary
@@ -162,7 +164,8 @@ mise run web:dev     # Run frontend Vite dev server
 Before creating a commit or opening a pull request, run:
 
 1. `mise run secrets` — Ensure zero leaked credentials or secrets (`gitleaks`).
-2. `mise run test` — Ensure all unit tests (and secret scan) pass.
-3. `mise run e2e` — Ensure end-to-end sync, search, and static file tests pass.
-4. `mise run coverage` — Confirm line coverage is `>= 80%` on both Rust and Web.
-5. `mise run build` — Verify production web bundle and Rust release binary compile without warnings.
+2. `mise run lint` — Ensure `clippy`, `biome`, `jscpd` (`.jscpd.json`), and `actionlint` pass.
+3. `mise run test` — Ensure all unit tests (and secret scan) pass.
+4. `mise run e2e` — Ensure end-to-end sync, search, and static file tests pass.
+5. `mise run coverage` — Confirm line coverage is `>= 80%` on both Rust and Web.
+6. `mise run build` — Verify production web bundle and Rust release binary compile without warnings.
