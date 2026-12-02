@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { BarChart3, Database, RefreshCw } from 'lucide-react';
 import { fetchActivityStats, fetchStats } from '../api';
 import { queryKeys } from '../api/queries';
@@ -19,6 +19,7 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
   const { data: stats, isLoading, isError, refetch } = useQuery({
     queryKey: queryKeys.stats(account),
     queryFn: ({ signal }) => fetchStats(account, { include_activity: true, activity_limit: 12, signal }),
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
     refetchInterval: (q) => (q.state.data?.ingestion?.active ? 5000 : false),
   });
@@ -34,13 +35,36 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
 
   if (isLoading) {
     return (
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scroll p-4 sm:p-6" data-testid="dashboard-loading">
-        <div className="mx-auto max-w-4xl animate-pulse space-y-4">
-          <div className="h-8 w-48 rounded bg-slate-200 dark:bg-slate-800" />
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-28 rounded-xl bg-slate-200 dark:bg-slate-800" />
-            ))}
+      <div className="ui-page" data-testid="dashboard-loading">
+        <PageHeader
+          icon={<BarChart3 className="h-4 w-4" />}
+          title="Vault Dashboard"
+          subtitle="Computing vault analytics..."
+        />
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scroll p-4 sm:p-6">
+          <div className="mx-auto max-w-5xl space-y-5">
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl border border-blue-500/30 bg-blue-500/10 px-4 py-3 text-xs sm:text-sm text-slate-700 dark:text-slate-200 flex flex-wrap items-center justify-between gap-3"
+            >
+              <span>
+                Computing vault statistics — this can take a few seconds on large vaults. Feel free to browse other pages while it loads:
+              </span>
+              <div className="flex items-center gap-2">
+                <SpaLink href="/chats" className="ui-pill">Chats</SpaLink>
+                <SpaLink href="/messages" className="ui-pill">Messages</SpaLink>
+                <SpaLink href="/people" className="ui-pill">People</SpaLink>
+              </div>
+            </div>
+            <div className="animate-pulse space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="h-28 rounded-xl bg-slate-200 dark:bg-slate-800" />
+                ))}
+              </div>
+              <div className="h-56 rounded-xl bg-slate-200 dark:bg-slate-800" />
+            </div>
           </div>
         </div>
       </div>

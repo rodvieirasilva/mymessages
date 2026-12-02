@@ -35,46 +35,12 @@ A local-first, source-agnostic personal messaging vault, archiver, and search en
 ## Architecture Overview
 
 ```mermaid
-flowchart TD
-    subgraph Sources["Message Sources"]
-        UBACK["UBack (Historical Media + Deltas / .crypt15)"]
-        WA_EVO["Evolution API (Real-Time WhatsApp)"]
-        WA_WAHA["WAHA (Real-Time WhatsApp HTTP API)"]
-        LOCAL_DIR["Local Folder Adapter"]
-    end
-
-    subgraph Daemon["mymessages Daemon (Rust :8765)"]
-        ROUTER["Axum HTTP Server (/v1/*)"]
-        PIPELINE["Storage Pipeline (StoragePipeline)"]
-    end
-
-    subgraph Storage["Configurable Storage Targets"]
-        MAILDIR["Maildir / RFC 5322 (.eml)
-(Single Source of Truth)"]
-        SQLITE[("SQLite + FTS5 Index
-(Fast Query Layer)")]
-    end
-
-    subgraph Consumers["User & AI Interfaces"]
-        WEB["Vite Search UI with Facets (:8765)"]
-        SWAGGER["Swagger UI (/swagger-ui/)"]
-        MCP["Model Context Protocol (mymessages mcp)"]
-        AI["AI Assistants (Claude / Cursor / Antigravity)"]
-    end
-
-    UBACK -->|adapter run uback (zero media dup)| PIPELINE
-    WA_EVO -->|POST /v1/webhook/evolution| ROUTER
-    WA_WAHA -->|POST /v1/webhook/waha| ROUTER
-    LOCAL_DIR -->|reindex / adapter run| PIPELINE
-
-    ROUTER --> PIPELINE
-    PIPELINE -->|MaildirSink| MAILDIR
-    PIPELINE -->|SqliteSink| SQLITE
-
-    SQLITE --> WEB
-    SQLITE --> SWAGGER
-    SQLITE --> MCP
-    MCP --> AI
+flowchart LR
+    S["Sources\n(UBack / WAHA / Evolution / Folder)"] --> P["StoragePipeline\n(Rust :8765)"]
+    P --> M["Maildir .eml\n(Source of Truth)"]
+    P --> DB[("SQLite FTS5 + Vectors\n(Fast Query Index)")]
+    DB --> UI["Web UI & Swagger\n(/v1/*)"]
+    DB --> CLI["CLI & MCP Server\n(AI Assistants)"]
 ```
 
 ---
