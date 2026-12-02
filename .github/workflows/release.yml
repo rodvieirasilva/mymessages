@@ -10,9 +10,41 @@ permissions:
   packages: write
 
 jobs:
+  verify:
+    name: Verify Tests, Coverage & Linters
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Install Rust & Clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Install Web Dependencies & Run Web Coverage (>= 80%)
+        run: |
+          npm --prefix web ci
+          npm --prefix web run test:coverage
+          npm --prefix web run build
+
+      - name: Run Linters & Rust Tests
+        run: |
+          cargo clippy --all-targets -- -D warnings -A clippy::field_reassign_with_default
+          npm --prefix web run lint
+          web/node_modules/.bin/jscpd
+          cargo test
+
   build-and-release:
     name: Build Binary & GitHub Release
     runs-on: ubuntu-latest
+    needs: verify
 
     steps:
       - name: Checkout code
@@ -51,6 +83,7 @@ jobs:
   build-windows:
     name: Build Windows Binary (.exe)
     runs-on: windows-latest
+    needs: verify
 
     steps:
       - name: Checkout code
