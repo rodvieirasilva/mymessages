@@ -59,8 +59,12 @@ export function DonutChart({ title, slices, testId, centerLabel }: DonutChartPro
               offset += dash;
               const isActive = activeIdx === i;
               return (
+                // biome-ignore lint/a11y/useSemanticElements: SVG circle cannot be an HTML button
                 <circle
                   key={s.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${s.label}: ${s.value.toLocaleString()}`}
                   cx="60"
                   cy="60"
                   r={r}
@@ -69,10 +73,16 @@ export function DonutChart({ title, slices, testId, centerLabel }: DonutChartPro
                   strokeWidth={isActive ? 18 : 14}
                   strokeDasharray={`${dash} ${c - dash}`}
                   strokeDashoffset={-segOffset}
-                  className="cursor-pointer transition-all"
+                  className="cursor-pointer transition-all focus:outline-none"
                   onMouseEnter={() => setActiveIdx(i)}
                   onMouseLeave={() => setActiveIdx(null)}
                   onClick={() => setActiveIdx(isActive ? null : i)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveIdx(isActive ? null : i);
+                    }
+                  }}
                 />
               );
             })}
@@ -120,14 +130,16 @@ export function DonutChart({ title, slices, testId, centerLabel }: DonutChartPro
                 {content}
               </SpaLink>
             ) : (
-              <div
+              <button
+                type="button"
                 key={s.id}
                 onMouseEnter={() => setActiveIdx(i)}
                 onMouseLeave={() => setActiveIdx(null)}
-                className={rowClass}
+                onClick={() => setActiveIdx(activeIdx === i ? null : i)}
+                className={`${rowClass} w-full text-left`}
               >
                 {content}
-              </div>
+              </button>
             );
           })}
         </div>
