@@ -144,32 +144,41 @@ mise run web:dev     # Run frontend Vite dev server
 
 ```
 .
-├── .github/workflows/   # CI (coverage & test) and Release (GHCR container)
-├── .mise.toml           # Mise task runner definitions
-├── AGENTS.md            # This engineering rules guide
-├── Cargo.toml           # Rust package configuration
-├── Dockerfile           # Alpine 3.21 non-root production container
-├── docs/                # Architecture, MCP, Adapters, Release guides
-│   ├── ADAPTERS.md      # Ingestion adapters specification
-│   ├── MCP.md           # Model Context Protocol configuration
-│   ├── RELEASING.md     # SemVer release checklist
-│   └── ROADMAP.md       # Project phases & roadmap
-├── mymessages.toml      # Default runtime configuration
-├── skills/              # Agent skills for CLI / HTTP interaction
-│   └── mymessages/      # Query skill via CLI & HTTP API (/v1/*)
-├── src/                 # Rust backend source
-│   ├── adapters/        # Source ingestion adapters (Evolution, WAHA, Folder)
-│   ├── api/             # Axum HTTP routes, OpenAPI, and Swagger UI
-│   ├── cli/             # Clap CLI subcommands
-│   ├── config/          # TOML configuration parser
-│   ├── index/           # SQLite FTS5 index, metadata extractor, Lucene/Elastic DSL, reindex
-│   ├── mcp/             # Native MCP server & read-only tools
-│   ├── models/          # Canonical domain entities
-│   ├── storage/         # RFC 5322 Maildir, EML serializer, storage sinks
-│   ├── lib.rs           # Core library entrypoint
-│   └── main.rs          # CLI executable entrypoint
-├── tests/               # E2E integration tests & sample messages
-└── web/                 # Static TypeScript frontend (Vite + Vitest)
+├── .github/workflows/       # CI (coverage, lint, debug/release) and Release (binaries & GHCR)
+├── .gitleaks.toml           # Secret scanning rules
+├── .jscpd.json              # Duplicate-code detection config (Rust & TypeScript)
+├── .mise.toml               # Mise task runner & tool versions
+├── AGENTS.md                # This engineering rules guide
+├── Cargo.toml               # Rust package configuration
+├── Dockerfile               # Alpine 3.21 non-root production container
+├── docker-compose.yml       # Local container compose setup
+├── docs/                    # Architecture, DB Optimization, MCP, Adapters, Release guides
+│   ├── ADAPTERS.md          # Ingestion adapters specification
+│   ├── ARCHITECTURE.md      # Deep architecture & storage design
+│   ├── DATABASE_OPTIMIZATION.md # SQLite PRAGMAs, materialized stats & top-K tuning
+│   ├── MCP.md               # Model Context Protocol configuration & tools
+│   ├── RELEASING.md         # SemVer release checklist
+│   ├── ROADMAP.md           # Project phases & roadmap
+│   └── assets/              # WebUI dark/light screenshots & animated demo GIF
+├── mymessages.toml          # Default runtime configuration
+├── scripts/                 # Headless Chromium E2E, screenshot & GIF automation
+├── skills/                  # Agent skills for CLI / HTTP interaction
+│   └── mymessages/          # Query skill via CLI & HTTP API (/v1/*)
+├── src/                     # Rust backend source
+│   ├── adapters/            # Ingestion adapters (UBack, Evolution, WAHA, Folder)
+│   ├── api/                 # Axum HTTP routes, BFF, metrics, debug SQL plans & OpenAPI
+│   ├── cli/                 # Clap CLI subcommands & background pollers
+│   ├── config/              # TOML configuration & credentials parser
+│   ├── index/               # SQLite FTS5, materialized stats, vectors, PCA, Lucene/DSL
+│   ├── mcp/                 # Native MCP server & read-only tools
+│   ├── models/              # Canonical domain entities
+│   ├── storage/             # RFC 5322 Maildir, EML serializer, storage sinks
+│   ├── lib.rs               # Core library entrypoint
+│   └── main.rs              # CLI executable entrypoint
+├── tests/                   # Rust E2E integration tests, sample messages & perf suites
+│   ├── perf/                # Anonymized Hurl, Grafana k6 & Chromium browser profilers
+│   └── test_messages/       # Sample fixtures for folder adapter tests
+└── web/                     # React + TypeScript frontend (Vite, Vitest, Biome, axe-core)
 ```
 
 ---
