@@ -6,6 +6,7 @@ pub mod db;
 pub mod embeddings;
 pub mod fts;
 pub mod hasher;
+pub mod language_data;
 pub mod lucene;
 pub mod materialized;
 pub mod metadata;

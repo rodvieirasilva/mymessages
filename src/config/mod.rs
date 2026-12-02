@@ -16,6 +16,9 @@ pub use credentials::{expand_tilde, CredentialsStore};
 fn default_update_repo() -> String {
     crate::cli::update::DEFAULT_GITHUB_REPO.to_string()
 }
+fn default_response_cache_entries() -> usize { 64 }
+fn default_update_check_timeout_seconds() -> u64 { 5 }
+fn default_update_download_timeout_seconds() -> u64 { 60 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ServerConfig {
@@ -34,6 +37,15 @@ pub struct ServerConfig {
     /// GitHub repository (`owner/name`) checked for updates and linked in the UI.
     #[serde(default = "default_update_repo")]
     pub update_repo: String,
+    /// Max bounded in-memory HTTP response cache entries (`0` disables caching, default 64).
+    #[serde(default = "default_response_cache_entries")]
+    pub response_cache_entries: usize,
+    /// HTTP timeout in seconds when checking GitHub Releases for updates (default 5).
+    #[serde(default = "default_update_check_timeout_seconds")]
+    pub update_check_timeout_seconds: u64,
+    /// HTTP timeout in seconds when downloading a release binary during `mymessages update` (default 60).
+    #[serde(default = "default_update_download_timeout_seconds")]
+    pub update_download_timeout_seconds: u64,
 }
 
 impl Default for ServerConfig {
@@ -47,6 +59,9 @@ impl Default for ServerConfig {
             readonly: false,
             check_for_updates: true,
             update_repo: default_update_repo(),
+            response_cache_entries: default_response_cache_entries(),
+            update_check_timeout_seconds: default_update_check_timeout_seconds(),
+            update_download_timeout_seconds: default_update_download_timeout_seconds(),
         }
     }
 }
@@ -97,6 +112,8 @@ fn default_sqlite_busy_timeout_ms() -> u64 { 5_000 }
 fn default_sqlite_synchronous() -> String { "NORMAL".to_string() }
 fn default_disk_sync_interval_seconds() -> u64 { 60 }
 fn default_batch_yield_ms() -> u64 { 5 }
+fn default_max_metadata_entries() -> usize { 100 }
+fn default_max_metadata_value_len() -> usize { 500 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct IngestionConfig {
@@ -145,6 +162,12 @@ pub struct IngestionConfig {
     /// Run full `PRAGMA quick_check(1)` B-tree scan on startup (default false; slow on large DBs / network shares).
     #[serde(default)]
     pub check_integrity_on_startup: bool,
+    /// Maximum flattened JSON metadata pairs indexed per message (default 100).
+    #[serde(default = "default_max_metadata_entries")]
+    pub max_metadata_entries: usize,
+    /// Maximum length in bytes of a single indexed metadata value (default 500).
+    #[serde(default = "default_max_metadata_value_len")]
+    pub max_metadata_value_len: usize,
 }
 
 impl Default for IngestionConfig {
@@ -165,6 +188,8 @@ impl Default for IngestionConfig {
             sqlite_mmap_size_mb: 0,
             sqlite_busy_timeout_ms: default_sqlite_busy_timeout_ms(),
             check_integrity_on_startup: false,
+            max_metadata_entries: default_max_metadata_entries(),
+            max_metadata_value_len: default_max_metadata_value_len(),
         }
     }
 }
@@ -199,8 +224,46 @@ fn default_vector_model() -> String { "local-minilm-384".to_string() }
 fn default_vector_endpoint() -> String { "http://127.0.0.1:11434".to_string() }
 fn default_vector_dimensions() -> usize { 384 }
 fn default_vector_batch_size() -> usize { 64 }
+fn default_vector_backfill_interval_seconds() -> u64 { 10 }
 fn default_hybrid_weight() -> f32 { 0.5 }
 fn default_true() -> bool { true }
+fn default_languages() -> Vec<String> { vec!["pt".to_string(), "en".to_string()] }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LanguageSearchConfig {
+    /// Active languages for stop-word filtering, phonetic normalization, and synonyms.
+    /// Supported codes: `"pt"`, `"en"`, `"es"`, `"fr"`, `"de"`, `"all"`, or `[]`.
+    #[serde(default = "default_languages")]
+    pub languages: Vec<String>,
+    /// Enable phonetic normalization (e.g., Carolina/Karolina -> KRLN).
+    #[serde(default = "default_true")]
+    pub phonetic_enabled: bool,
+    /// Enable language-specific stop-word filtering.
+    #[serde(default = "default_true")]
+    pub stop_words_enabled: bool,
+    /// Enable multilingual synonym expansion for FTS5 terms.
+    #[serde(default = "default_true")]
+    pub synonyms_enabled: bool,
+    /// Additional user-defined stop words (case- and accent-insensitive).
+    #[serde(default)]
+    pub extra_stop_words: Vec<String>,
+    /// Additional user-defined synonym groups (e.g., `[["zap", "whatsapp"]]`).
+    #[serde(default)]
+    pub extra_synonyms: Vec<Vec<String>>,
+}
+
+impl Default for LanguageSearchConfig {
+    fn default() -> Self {
+        Self {
+            languages: default_languages(),
+            phonetic_enabled: true,
+            stop_words_enabled: true,
+            synonyms_enabled: true,
+            extra_stop_words: Vec::new(),
+            extra_synonyms: Vec::new(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct VectorSearchConfig {
@@ -225,6 +288,9 @@ pub struct VectorSearchConfig {
     pub hybrid_weight: f32,
     #[serde(default = "default_true")]
     pub index_in_background: bool,
+    /// Polling interval in seconds for background vector embedding backfill (default 10).
+    #[serde(default = "default_vector_backfill_interval_seconds")]
+    pub backfill_interval_seconds: u64,
 }
 
 impl Default for VectorSearchConfig {
@@ -239,6 +305,7 @@ impl Default for VectorSearchConfig {
             batch_size: default_vector_batch_size(),
             hybrid_weight: default_hybrid_weight(),
             index_in_background: true,
+            backfill_interval_seconds: default_vector_backfill_interval_seconds(),
         }
     }
 }
@@ -270,6 +337,8 @@ pub struct SearchConfig {
     pub facets_sample_limit: usize,
     #[serde(default)]
     pub vector: VectorSearchConfig,
+    #[serde(default)]
+    pub language: LanguageSearchConfig,
 }
 
 impl Default for SearchConfig {
@@ -282,6 +351,7 @@ impl Default for SearchConfig {
             global_default_limit: default_global_default_limit(),
             facets_sample_limit: default_facets_sample_limit(),
             vector: VectorSearchConfig::default(),
+            language: LanguageSearchConfig::default(),
         }
     }
 }
@@ -305,6 +375,7 @@ pub struct AccountsConfig {
 }
 
 fn default_slow_query_ms() -> u64 { 250 }
+fn default_max_slow_samples() -> usize { 50 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ObservabilityConfig {
@@ -317,6 +388,9 @@ pub struct ObservabilityConfig {
     /// Threshold in milliseconds to log slow HTTP API requests as `WARN` (default: 250).
     #[serde(default = "default_slow_query_ms")]
     pub slow_query_ms: u64,
+    /// Maximum recent slow request samples kept in memory for diagnostics (default: 50).
+    #[serde(default = "default_max_slow_samples")]
+    pub max_slow_samples: usize,
 }
 
 impl Default for ObservabilityConfig {
@@ -325,6 +399,7 @@ impl Default for ObservabilityConfig {
             prometheus_enabled: true,
             debug_sql_explain: false,
             slow_query_ms: default_slow_query_ms(),
+            max_slow_samples: default_max_slow_samples(),
         }
     }
 }
