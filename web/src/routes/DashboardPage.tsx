@@ -16,9 +16,11 @@ export interface DashboardPageProps {
 }
 
 export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) {
+  // Intentionally omit TanStack Query's unmount `signal` so navigating to Chats/Messages/People
+  // while Dashboard is loading lets `/v1/stats` finish in the background and populate the cache.
   const { data: stats, isLoading, isError, refetch } = useQuery({
     queryKey: queryKeys.stats(account),
-    queryFn: ({ signal }) => fetchStats(account, { include_activity: true, activity_limit: 12, signal }),
+    queryFn: () => fetchStats(account, { include_activity: true, activity_limit: 12 }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     refetchInterval: (q) => (q.state.data?.ingestion?.active ? 5000 : false),
@@ -26,7 +28,7 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
 
   const activityQuery = useQuery({
     queryKey: queryKeys.statsActivity(account),
-    queryFn: ({ signal }) => fetchActivityStats({ account, limit: 12, signal }),
+    queryFn: () => fetchActivityStats({ account, limit: 12 }),
     enabled: Boolean(stats) && stats?.monthly_activity === undefined,
     staleTime: 60_000,
   });

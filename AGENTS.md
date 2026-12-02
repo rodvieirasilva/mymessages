@@ -123,6 +123,21 @@ mise run web:dev     # Run frontend Vite dev server
 - Whenever adding or changing queries, filters, pagination, or recursive account-group scoping, keep **REST API, MCP tools, CLI, and Web UI coherent** by sharing core index functions in `src/index/`.
 - Optimize for the frontend using **opt-in BFF query parameters or aggregate endpoints** (e.g. `GET /v1/bootstrap`, `?include_last_message=false`, `?include_activity=true`, `?include_facets=true`, `?include_chats=true`) so the Web UI minimizes round-trips and DB scans while preserving sensible defaults for external API and MCP callers.
 
+### Rule 12: Performance Testing, Debug Builds & Bottleneck Diagnosis
+- **Zero Debug Leakage in Production**:
+  - `GET /v1/debug/sql-plans` (live SQLite `EXPLAIN QUERY PLAN` + slow request log) is strictly build-gated behind `#[cfg(any(debug_assertions, feature = "debug-tools"))]` and returns **`404`** in standard release builds (`mise run build`, `mise run build-windows`).
+  - `data-testid` attributes are stripped from production Web builds (`mise run web:build`) and preserved only in debug builds (`VITE_KEEP_TESTIDS=1`, `mise run web:build:debug`).
+- **How to Profile & Diagnose Bottlenecks**:
+  1. Inspect `Server-Timing` response headers on any `/v1/*` request and Prometheus histograms at `GET /metrics` (`[observability] prometheus_enabled = true`).
+  2. Build with `--features debug-tools` (`mise run build-windows:debug` or `cargo run -- serve`) + `[observability] debug_sql_explain = true` and query `GET /v1/debug/sql-plans` to verify zero unexpected full table scans on `messages`.
+  3. Run the anonymized performance suites against any live or local instance:
+     ```bash
+     BASE_URL=http://127.0.0.1:8765 mise run perf:hurl   # Hurl API smoke & timing checks
+     BASE_URL=http://127.0.0.1:8765 mise run perf:k6     # Grafana k6 load & SLA thresholds
+     BASE_URL=http://127.0.0.1:8765 mise run perf:site   # Headless Chromium browser profiler
+     ```
+  4. When optimizing slow queries (especially on large DBs over SMB/NAS), prefer materialized trigger-maintained tables (`src/index/materialized.rs`), covering indexes, batched `json_each` hydration (zero N+1 loops), `tokio::task::spawn_blocking` on heavy DB work, bounded `AppState` response caching, and configurable top-K limits in `[search]`.
+
 ---
 
 ## 3. Directory Layout
