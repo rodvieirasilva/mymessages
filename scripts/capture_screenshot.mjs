@@ -46,13 +46,93 @@ const MIME_MAP = {
   '.json': 'application/json',
 };
 
+let simulateUpdate = false;
+const CURRENT_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'web', 'package.json'), 'utf8')).version;
+
+const SAMPLE_STATS = {
+  version: CURRENT_VERSION,
+  build_time: '2026-12-02',
+  commit: 'release',
+  db_path: './data/messages.sqlite3',
+  db_size_bytes: 128 * 1024 * 1024,
+  total_messages: 216,
+  sent_messages: 94,
+  received_messages: 122,
+  messages_with_media: 34,
+  total_chats: 3,
+  group_chats: 1,
+  direct_chats: 2,
+  total_attachments: 34,
+  oldest_timestamp: 1700000000,
+  newest_timestamp: 1710002400,
+  top_chats: SAMPLE_CHATS.map((c) => ({ id: c.id, name: c.name, source: c.source_id, message_count: c.message_count })),
+  recent_chats: SAMPLE_CHATS.map((c) => ({ id: c.id, name: c.name, source: c.source_id, last_message_at: c.last_timestamp, message_count: c.message_count })),
+  media_types: [
+    { media_type: 'image', count: 18 },
+    { media_type: 'document', count: 10 },
+    { media_type: 'audio', count: 6 },
+  ],
+  accounts: [
+    { account: 'personal', account_alias: 'Personal', source: 'whatsapp', chat_count: 2, sent_count: 86, received_count: 112, total_count: 198 },
+    { account: 'work', account_alias: 'Work', source: 'folder', chat_count: 1, sent_count: 8, received_count: 10, total_count: 18 },
+  ],
+  sources: [
+    { source: 'whatsapp', message_count: 198, chat_count: 2 },
+    { source: 'folder', message_count: 18, chat_count: 1 },
+  ],
+  ingestion: { active: false, phase: 'idle', scanned_total: 0, processed: 0, newly_indexed: 0, last_completed_at: null },
+  embeddings: { enabled: false, provider: 'local', model: 'local-minilm-384', dimensions: 384, embedded_messages: 0 },
+  monthly_activity: [
+    { month: '2026-01', total: 48, sent: 20, received: 28 },
+    { month: '2026-02', total: 72, sent: 31, received: 41 },
+    { month: '2026-03', total: 96, sent: 43, received: 53 },
+  ],
+};
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const pathname = url.pathname;
 
   if (pathname === '/v1/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ status: 'ok', version: '0.5.0', build_time: '2026-12-01', commit: 'abc1234' }));
+    return res.end(JSON.stringify({ status: 'ok', version: CURRENT_VERSION, build_time: '2026-12-02', commit: 'release' }));
+  }
+
+  if (pathname === '/v1/bootstrap') {
+    const repoUrl = 'https://github.com/rodvieirasilva/mymessages';
+    const latest = simulateUpdate ? '0.6.0' : CURRENT_VERSION;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(
+      JSON.stringify({
+        status: 'ok',
+        version: CURRENT_VERSION,
+        build_time: '2026-12-02',
+        commit: 'release',
+        accounts: SAMPLE_ACCOUNTS,
+        tree: SAMPLE_ACCOUNTS.map((a) => ({
+          id: a.id,
+          node_type: 'account',
+          label: a.name,
+          account_id: a.id,
+          message_count: a.message_count,
+          chat_count: a.chat_count,
+          children: [],
+        })),
+        ingestion: { active: false, phase: 'idle', scanned_total: 0, processed: 0, newly_indexed: 0, last_completed_at: null },
+        update: {
+          current_version: CURRENT_VERSION,
+          latest_version: latest,
+          update_available: simulateUpdate,
+          release_url: `${repoUrl}/releases/tag/v${latest}`,
+          repo_url: repoUrl,
+        },
+      }),
+    );
+  }
+
+  if (pathname === '/v1/stats') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(SAMPLE_STATS));
   }
 
   if (pathname === '/v1/ingestion/status') {
@@ -150,13 +230,104 @@ async function capture(theme, outFile) {
   });
 }
 
+async function captureUpdateDrawer(outFile) {
+  const chromiumBin = process.env.CHROMIUM_BIN || (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : 'chromium');
+  const debugPort = 9235;
+  const userDataDir = fs.mkdtempSync('/tmp/mymessages-shot-');
+  const child = spawn(
+    chromiumBin,
+    [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--hide-scrollbars',
+      `--remote-debugging-port=${debugPort}`,
+      `--user-data-dir=${userDataDir}`,
+      '--window-size=1280,820',
+      `http://localhost:${PORT}/?theme=dark`,
+    ],
+    { stdio: 'ignore' },
+  );
+  try {
+    let wsUrl = null;
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 150));
+      try {
+        const list = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then((r) => r.json());
+        const page = list.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+        if (page) {
+          wsUrl = page.webSocketDebuggerUrl;
+          break;
+        }
+      } catch {
+        // retry until DevTools is ready
+      }
+    }
+    if (!wsUrl) throw new Error('Failed to connect to Chromium DevTools for update screenshot');
+
+    const ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', reject, { once: true });
+    });
+
+    let msgId = 1;
+    const send = (method, params = {}) =>
+      new Promise((resolve, reject) => {
+        const id = msgId++;
+        const onMsg = (ev) => {
+          const data = JSON.parse(ev.data);
+          if (data.id === id) {
+            ws.removeEventListener('message', onMsg);
+            if (data.error) reject(new Error(data.error.message));
+            else resolve(data.result);
+          }
+        };
+        ws.addEventListener('message', onMsg);
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 820,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+
+    // Wait for menu button, open NavDrawer, and let update banner render
+    for (let i = 0; i < 30; i++) {
+      const res = await send('Runtime.evaluate', {
+        expression: `(() => {
+          const btn = document.querySelector('button[aria-label="Open navigation menu"]');
+          if (!btn) return false;
+          btn.click();
+          return true;
+        })()`,
+        returnByValue: true,
+      });
+      if (res?.result?.value) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    await new Promise((r) => setTimeout(r, 600));
+
+    const shot = await send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(outFile, Buffer.from(shot.data, 'base64'));
+    ws.close();
+  } finally {
+    child.kill('SIGTERM');
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+}
+
 server.listen(PORT, async () => {
   console.log(`Preview server listening on port ${PORT}...`);
   try {
     const darkPath = path.join(OUTPUT_DIR, 'screenshot-dark.png');
     const lightPath = path.join(OUTPUT_DIR, 'screenshot-light.png');
     const mainPath = path.join(OUTPUT_DIR, 'screenshot.png');
+    const updatePath = path.join(OUTPUT_DIR, 'screenshot-update.png');
 
+    simulateUpdate = false;
     console.log('Capturing dark theme screenshot...');
     await capture('dark', darkPath);
     fs.copyFileSync(darkPath, mainPath);
@@ -165,6 +336,11 @@ server.listen(PORT, async () => {
     console.log('Capturing light theme screenshot...');
     await capture('light', lightPath);
     console.log(`Saved: ${lightPath}`);
+
+    simulateUpdate = true;
+    console.log('Capturing simulated update-available screenshot (header + NavDrawer)...');
+    await captureUpdateDrawer(updatePath);
+    console.log(`Saved: ${updatePath}`);
 
     console.log('Screenshot capture complete!');
   } catch (err) {
