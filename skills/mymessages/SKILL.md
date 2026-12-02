@@ -257,16 +257,24 @@ Once installed, `agy` discovers the skill and queries `mymessages search` or the
 
 ---
 
-### Hybrid & Vector Search Parameters (`/v1/search` & MCP `search_messages`)
-When `[search.vector]` is enabled in `mymessages.toml`, you can control search backends per request:
-- `use_fts5` (`bool`, default `true`): enable/disable SQLite FTS5 keyword search.
-- `use_vector` (`bool`, default `false`): enable/disable semantic vector similarity search.
+### Hybrid & Vector Search Parameters (`/v1/search`, `/v1/search/global`, MCP `search_messages` & CLI `mymessages search`)
+When `[search.vector]` is enabled in `mymessages.toml`, callers can control both search backends and exact RAG retrieval counts per request (overriding `[search]` defaults):
+- `mode` (`string`, default `"keyword"`): shorthand for backend selection — `"keyword"` (FTS5 only), `"hybrid"` (FTS5 + vector RRF), or `"semantic"` (pure vector).
+- `use_fts5` (`bool`, default `true`): explicitly enable/disable SQLite FTS5 keyword search.
+- `use_vector` (`bool`, default `false`): explicitly enable/disable semantic vector similarity search.
 - `merge_results` (`bool`, default `true`): merge FTS5 + Vector rankings using Reciprocal Rank Fusion (RRF).
+- `fts_candidate_limit` (`integer`, default `500`, max `10000`): max FTS5 candidates fetched before timestamp sorting/RRF merging.
+- `vector_top_k` (`integer`, default `50`, max `500`): max top-K semantic vector matches returned by vector search.
+- `vector_scan_limit` (`integer`, default `5000`, `0` = unlimited): max embedding rows scanned in Pass 1 before top-K hydration.
+- `hybrid_weight` (`float`, default `0.5`, range `0.0`–`1.0`): RRF blend weight (`0.0` = 100% FTS5, `1.0` = 100% vector).
+- `limit` / `offset` (`integer`, default `50` / `0`): final page size (after RRF merge) and pagination offset.
+- `context_messages` (`integer`, default `0`, max `10`): attach `±N` surrounding messages from the same chat inline per result.
+- `facets_sample_limit` (`integer`, default `2000`): max matched rows sampled for `/v1/search/facets` & `/v1/search/global?include_facets=true`.
 
-> Returning `use_vector=true` when `search.vector.enabled = false` (or `use_fts5=true` when `fts5_enabled = false`) returns `400 Bad Request` / `Invalid request`.
+> Requesting `mode=hybrid`/`semantic` or `use_vector=true` when `search.vector.enabled = false` (or `use_fts5=true` when `fts5_enabled = false`) returns `400 Bad Request` / `Invalid request`.
 
 ### 2D PCA Embedding Projection (`GET /v1/embeddings/projection` & MCP `get_embeddings_projection`)
 ```bash
-# Project up to 500 message embeddings into 2D (x, y) coordinates via PCA
-curl "http://localhost:8765/v1/embeddings/projection?source=whatsapp&limit=500"
+# Project up to 500 message embeddings into 2D (x, y) coordinates via PCA (supports optional account/group filter)
+curl "http://localhost:8765/v1/embeddings/projection?source=whatsapp&account=default&limit=500"
 ```
