@@ -29,8 +29,20 @@ export async function fetchBootstrap(): Promise<BootstrapResponse | null> {
   return res.json();
 }
 
-export async function fetchHealth(): Promise<HealthStatus> {
-  const res = await fetch(`${BASE_URL}/health`);
+export async function fetchHealth(timeoutMs = 8000): Promise<HealthStatus> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}/health`, controller ? { signal: controller.signal } : undefined);
+  } catch (err) {
+    if (controller?.signal.aborted) {
+      throw new Error('Server connection timed out');
+    }
+    throw err;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
   if (res.status === 404) {
     return { status: 'ok' };
   }
