@@ -5,6 +5,7 @@ host = "0.0.0.0"
 port = 8765
 cors_allowed_origins = ["http://localhost:8765", "http://127.0.0.1:8765"]
 readonly = false                 # true = disable all pollers, webhooks & background embeddings
+check_for_updates = true         # non-blocking GitHub Releases check (disable for air-gapped hosts)
 
 # External media path remapping (optional)
 # Use when the indexer and runner (e.g. Docker) mount the same backup folder at different paths:

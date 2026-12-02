@@ -96,11 +96,21 @@ This document outlines the phased delivery plan for building `mymessages` in Rus
 
 ---
 
-## Phase 8: Advanced Features & AI Protocol
-- [x] Implement native Model Context Protocol (MCP) server (`mymessages mcp`) for AI assistants (Claude, Cursor, Antigravity).
+## Phase 8: Advanced Features, Multi-Account & AI Protocol
+- [x] Implement native Model Context Protocol (MCP) server (`mymessages mcp` over `stdio` and `POST /v1/mcp` over HTTP) with full parity (10 tools + batch lookups).
 - [x] Implement WAHA (WhatsApp HTTP API) ingestion adapter with MCP companion integration.
 - [x] Add OpenAPI 3.1 specification schema and interactive Swagger UI (`/swagger-ui/`).
-- [x] Add dynamic search facets in Web UI (Source, Media Type, Direction).
+- [x] Add dynamic search facets in Web UI (Source, Media Type, Direction, Chat, Sender).
+- [x] Add UBack Android backup adapter: direct `msgstore.db` + `.crypt15` decryption, Telegram SQLite/JSON deltas, SMS snapshots, and zero-duplication media streaming.
+- [x] Add hierarchical Account Groups (recursive TreeView switcher + URL `?account=` scoping across all pages, API, MCP, and CLI).
 - [ ] Implement official WhatsApp chat export (`.zip` / `_chat.txt`) converter.
-- [ ] Add Telegram Adapter (export JSON or Telegram Bot API).
-- [ ] Android `msgstore.db` direct SQLite parser.
+
+---
+
+## Phase 9: Performance, Semantic Search, Accessibility & Self-Update (`v0.5.0+`)
+- [x] Materialized trigger-maintained stats tables (`conversation_stats`, `contact_stats`, `contact_conv_pairs`, `monthly_stats`) with exact parity verification.
+- [x] Local/Ollama/OpenAI vector embeddings, 2D PCA Explorer, `Keyword | Hybrid | Semantic` search modes, and per-request RAG overrides (`fts_candidate_limit`, `vector_top_k`, `vector_scan_limit`, `hybrid_weight`, `context_messages`).
+- [x] Observability & performance testing: `Server-Timing`, Prometheus `GET /metrics`, build-gated `GET /v1/debug/sql-plans`, Hurl, Grafana k6, and headless Chromium profiler.
+- [x] Unified `PageHeader` design system, WCAG 2.1 automated `axe-core` suite (`mise run a11y`), and `mise run lint` (`clippy`, `biome`, `jscpd`, `actionlint`).
+- [x] Built-in self-updater (`mymessages update` / `--check` with SHA-256 verification) and non-intrusive Web UI update indicator.
+- [ ] Datadog-style async facets + searchable Chat/Sender facet picker.

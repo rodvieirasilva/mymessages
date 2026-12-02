@@ -66,6 +66,7 @@ pub struct AppState {
     pub ingestion: Arc<Mutex<IngestionStatus>>,
     pub db_dirty: Arc<AtomicBool>,
     pub metrics: Arc<MetricsRegistry>,
+    pub update_status: Arc<Mutex<crate::cli::update::UpdateStatus>>,
 }
 
 impl AppState {
@@ -91,6 +92,14 @@ impl AppState {
         let read_db = read_pool.first().cloned();
 
         let metrics = Arc::new(MetricsRegistry::new(config.observability.prometheus_enabled));
+        let initial_update = if crate::cli::update::debug_forced_latest_version().is_some() {
+            crate::cli::update::check_for_update(&config.server.update_repo, None, None)
+                .unwrap_or_else(|_| {
+                    crate::cli::update::UpdateStatus::current_only(&config.server.update_repo)
+                })
+        } else {
+            crate::cli::update::UpdateStatus::current_only(&config.server.update_repo)
+        };
 
         Self {
             db: db_arc,
@@ -110,6 +119,7 @@ impl AppState {
             })),
             db_dirty: Arc::new(AtomicBool::new(false)),
             metrics,
+            update_status: Arc::new(Mutex::new(initial_update)),
         }
     }
 

@@ -204,6 +204,10 @@ pub async fn execute_command(command: Commands) -> Result<()> {
             let db = Database::open(&db_path)?;
             run_mcp_server(db).await?;
         }
+
+        Commands::Update { check, repo, api_url } => {
+            crate::cli::update::run_update_command(check, repo, api_url, None)?;
+        }
     }
 
     Ok(())

@@ -5,6 +5,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::api::state::{AppState, IngestionStatus};
+use crate::cli::update::UpdateStatus;
 use crate::index::{build_account_tree, list_accounts_with_aliases, AccountSummary, AccountTreeNode};
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -16,6 +17,7 @@ pub struct BootstrapResponse {
     pub accounts: Vec<AccountSummary>,
     pub tree: Vec<AccountTreeNode>,
     pub ingestion: IngestionStatus,
+    pub update: UpdateStatus,
 }
 
 #[utoipa::path(
@@ -36,9 +38,16 @@ pub async fn bootstrap_handler(
         .map(|g| g.clone())
         .unwrap_or_default();
 
+    let update = state
+        .update_status
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| UpdateStatus::current_only(&state.config.server.update_repo));
+
     if let Some((cached_json, _)) = state.cache_get("bootstrap")
         && let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&cached_json) {
             val["ingestion"] = serde_json::to_value(&ingestion).unwrap_or_default();
+            val["update"] = serde_json::to_value(&update).unwrap_or_default();
             if let Ok(body) = serde_json::to_string(&val) {
                 return Ok(([(axum::http::header::CONTENT_TYPE, "application/json")], body));
             }
@@ -68,6 +77,7 @@ pub async fn bootstrap_handler(
         accounts,
         tree,
         ingestion,
+        update,
     };
     let body = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
     state.cache_put("bootstrap".into(), body.clone(), None);

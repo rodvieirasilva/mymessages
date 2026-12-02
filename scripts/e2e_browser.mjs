@@ -82,6 +82,13 @@ const server = http.createServer((req, res) => {
       accounts: ACCOUNTS,
       tree: ACCOUNT_TREE,
       ingestion: { active: false, phase: 'idle', scanned_total: 0, processed: 0, newly_indexed: 0, last_completed_at: null },
+      update: {
+        current_version: '0.5.0',
+        latest_version: '9.9.9',
+        update_available: true,
+        release_url: 'https://github.com/rodvieirasilva/mymessages/releases/tag/v9.9.9',
+        repo_url: 'https://github.com/rodvieirasilva/mymessages',
+      },
     });
   }
   if (p === '/v1/ingestion/status') return json(200, { active: false, phase: 'idle', scanned_total: 0, processed: 0, newly_indexed: 0, last_completed_at: null });
@@ -288,6 +295,16 @@ server.listen(PORT, async () => {
     await waitFor(() => cdp.evalJs(`new URLSearchParams(window.location.search).get('account') === 'alex'`));
     const crumbText = await cdp.evalJs(`document.querySelector('[data-testid="header-page-crumb"]')?.textContent || ''`);
     if (!crumbText.includes('Dashboard')) throw new Error(`Expected Dashboard header breadcrumb, got: ${crumbText}`);
+    // Verify clickable version badge + update-available badge + NavDrawer GitHub & update banner
+    const verHref = await cdp.evalJs(`document.querySelector('[data-testid="version-badge"]')?.getAttribute('href') || ''`);
+    if (!verHref.includes('github.com/')) throw new Error(`Expected version-badge to link to GitHub, got: ${verHref}`);
+    const updText = await cdp.evalJs(`document.querySelector('[data-testid="update-available-badge"]')?.textContent || ''`);
+    if (!updText.includes('9.9.9')) throw new Error(`Expected update-available-badge v9.9.9, got: ${updText}`);
+    await cdp.evalJs(`document.querySelector('[data-testid="nav-menu-button"]').click()`);
+    await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="nav-update-banner"]'))`));
+    const ghHref = await cdp.evalJs(`document.querySelector('[data-testid="github-repo-link"]')?.getAttribute('href') || ''`);
+    if (!ghHref.includes('github.com/')) throw new Error(`Expected github-repo-link href, got: ${ghHref}`);
+    await cdp.evalJs(`document.querySelector('aside[data-testid="nav-drawer"] button[aria-label="Close navigation menu"]').click()`);
     // Switch back to All Accounts and verify ?account= is removed from URL
     await cdp.evalJs(`document.querySelector('[data-testid="account-switcher"]').click()`);
     await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="account-option-all"]'))`));

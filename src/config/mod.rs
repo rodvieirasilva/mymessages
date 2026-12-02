@@ -13,6 +13,10 @@ pub use adapters::{
 };
 pub use credentials::{expand_tilde, CredentialsStore};
 
+fn default_update_repo() -> String {
+    crate::cli::update::DEFAULT_GITHUB_REPO.to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ServerConfig {
     pub host: String,
@@ -24,6 +28,12 @@ pub struct ServerConfig {
     /// Disable all ingestion (pollers, background embeddings, webhooks) and serve strictly read-only.
     #[serde(default)]
     pub readonly: bool,
+    /// Periodically check GitHub Releases for newer versions (non-blocking, cached).
+    #[serde(default = "default_true")]
+    pub check_for_updates: bool,
+    /// GitHub repository (`owner/name`) checked for updates and linked in the UI.
+    #[serde(default = "default_update_repo")]
+    pub update_repo: String,
 }
 
 impl Default for ServerConfig {
@@ -35,6 +45,8 @@ impl Default for ServerConfig {
             tmp_dir: None,
             cors_allowed_origins: vec!["*".into()],
             readonly: false,
+            check_for_updates: true,
+            update_repo: default_update_repo(),
         }
     }
 }
