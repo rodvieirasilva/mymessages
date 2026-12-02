@@ -2,6 +2,7 @@ pub mod adapter_cmd;
 pub mod handlers;
 pub mod serve;
 pub mod uback_poller;
+pub mod update;
 
 use std::path::PathBuf;
 use clap::{Parser, Subcommand};
@@ -163,6 +164,21 @@ pub enum Commands {
     Stats {
         #[arg(short, long)]
         config: Option<PathBuf>,
+    },
+
+    /// Check for updates or self-update the mymessages binary from GitHub Releases
+    Update {
+        /// Only check if a newer version is available without installing
+        #[arg(long, default_value_t = false)]
+        check: bool,
+
+        /// GitHub repository in owner/name format (defaults to rodvieirasilva/mymessages)
+        #[arg(long)]
+        repo: Option<String>,
+
+        /// Override GitHub API base URL (useful for testing or mirrors)
+        #[arg(long, env = "MYMESSAGES_UPDATE_API_URL")]
+        api_url: Option<String>,
     },
 }
 

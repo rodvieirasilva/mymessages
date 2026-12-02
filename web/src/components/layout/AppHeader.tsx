@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { BrandMark } from '../ui/BrandMark';
-import { ChevronRight, Menu, Moon, Search, Sun, X } from 'lucide-react';
-import type { IngestionStatus } from '../../api';
+import { ArrowUpCircle, ChevronRight, Menu, Moon, Search, Sun, X } from 'lucide-react';
+import type { IngestionStatus, UpdateStatus } from '../../api';
 import { getVersionLabel } from '../../lib/format';
 import type { AccountSummary, AccountTreeNode } from '../../types';
 import { AccountSwitcher } from './AccountSwitcher';
@@ -21,6 +21,7 @@ export interface AppHeaderProps {
   selectedAccount?: string;
   onSelectAccount: (acct: string | undefined) => void;
   ingestion?: IngestionStatus;
+  update?: UpdateStatus;
 }
 
 export function AppHeader({
@@ -38,8 +39,11 @@ export function AppHeader({
   selectedAccount,
   onSelectAccount,
   ingestion,
+  update,
 }: AppHeaderProps) {
   const versionLabel = getVersionLabel();
+  const repoUrl = update?.repo_url ?? 'https://github.com/rodvieirasilva/mymessages';
+  const currentReleaseUrl = `${repoUrl}/releases/tag/${versionLabel.split(' ')[0]}`;
   const pct =
     ingestion && ingestion.scanned_total > 0
       ? Math.min(100, Math.round((ingestion.processed / ingestion.scanned_total) * 100))
@@ -79,12 +83,29 @@ export function AppHeader({
               {pageTitle}
             </span>
           </nav>
-          <span
+          <a
+            href={currentReleaseUrl}
+            target="_blank"
+            rel="noopener noreferrer"
             data-testid="version-badge"
-            className="hidden xl:inline-flex items-center rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400"
+            title={`View ${versionLabel} on GitHub Releases`}
+            className="hidden xl:inline-flex items-center rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 transition-colors"
           >
             {versionLabel}
-          </span>
+          </a>
+          {update?.update_available && update.latest_version && (
+            <a
+              href={update.release_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="update-available-badge"
+              title={`Update available: v${update.latest_version} — run 'mymessages update'`}
+              className="hidden lg:inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors"
+            >
+              <ArrowUpCircle className="h-3 w-3" aria-hidden="true" />
+              <span>v{update.latest_version}</span>
+            </a>
+          )}
         </div>
 
         <form

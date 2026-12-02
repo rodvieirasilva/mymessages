@@ -133,6 +133,26 @@ pub async fn run_serve_command(
                     info!("Pre-warmed Dashboard stats cache in {}ms", t_warm.elapsed().as_millis());
                 });
 
+                if state.config.server.check_for_updates {
+                    let upd_state = state.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let repo = upd_state.config.server.update_repo.clone();
+                        if let Ok(status) = crate::cli::update::check_for_update(&repo, None, None) {
+                            if status.update_available {
+                                info!(
+                                    "Update available: v{} -> v{} ({})",
+                                    status.current_version,
+                                    status.latest_version.as_deref().unwrap_or("?"),
+                                    status.release_url
+                                );
+                            }
+                            if let Ok(mut guard) = upd_state.update_status.lock() {
+                                *guard = status;
+                            }
+                        }
+                    });
+                }
+
                 let t_stats_state = state.clone();
                 let _ = tokio::task::spawn_blocking(move || {
                     let t_stats = std::time::Instant::now();

@@ -1,7 +1,13 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { createContext, useCallback, useEffect, useState } from 'react';
-import { fetchAccounts, fetchAccountTree, fetchChatsPage, fetchIngestionStatus } from '../api';
+import {
+  type BootstrapResponse,
+  fetchAccounts,
+  fetchAccountTree,
+  fetchChatsPage,
+  fetchIngestionStatus,
+} from '../api';
 import { queryKeys } from '../api/queries';
 import { ChatSidebar } from '../components/ChatSidebar';
 import { FacetBar } from '../components/FacetBar';
@@ -76,7 +82,10 @@ function resolvePageTitle(pathname: string): string {
 }
 
 function RootShell() {
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const bootData = queryClient.getQueryData<BootstrapResponse>(queryKeys.bootstrap);
+  const updateStatus = bootData?.update;
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isMessagesHome = pathname === '/' || pathname === '/messages';
   const showChatSidebar = pathname === '/';
@@ -234,9 +243,15 @@ function RootShell() {
           selectedAccount={filters.account}
           onSelectAccount={selectAccount}
           ingestion={ingestionQuery.data}
+          update={updateStatus}
         />
 
-        <NavDrawer open={navOpen} onClose={() => setNavOpen(false)} account={filters.account} />
+        <NavDrawer
+          open={navOpen}
+          onClose={() => setNavOpen(false)}
+          account={filters.account}
+          update={updateStatus}
+        />
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {showChatSidebar && (

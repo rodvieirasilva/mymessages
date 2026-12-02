@@ -72,12 +72,16 @@ jobs:
           cp target/release/mymessages staging/
           cp -r web/dist staging/web-dist
           cp mymessages.toml staging/
-          cd staging && tar -czvf ../mymessages-${{ github.ref_name }}-linux-x86_64.tar.gz *
+          ARCHIVE="mymessages-${{ github.ref_name }}-linux-x86_64.tar.gz"
+          (cd staging && tar -czvf "../${ARCHIVE}" *)
+          sha256sum "${ARCHIVE}" > checksums-linux.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: mymessages-*.tar.gz
+          files: |
+            mymessages-*.tar.gz
+            checksums-linux.txt
           generate_release_notes: true
 
   build-windows:
@@ -112,12 +116,17 @@ jobs:
           Copy-Item target/release/mymessages.exe staging/
           Copy-Item -Recurse web/dist staging/web-dist
           Copy-Item mymessages.toml staging/
-          Compress-Archive -Path staging/* -DestinationPath "mymessages-${{ github.ref_name }}-windows-x86_64.zip"
+          $archive = "mymessages-${{ github.ref_name }}-windows-x86_64.zip"
+          Compress-Archive -Path staging/* -DestinationPath $archive
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          "$hash  $archive" | Out-File -Encoding ascii checksums-windows.txt
 
       - name: Upload Windows Asset to Release
         uses: softprops/action-gh-release@v2
         with:
-          files: mymessages-*-windows-x86_64.zip
+          files: |
+            mymessages-*-windows-x86_64.zip
+            checksums-windows.txt
 
   docker-publish:
     name: Build & Push Docker Image

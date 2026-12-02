@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { BrandMark } from '../ui/BrandMark';
 import {
+  ArrowUpCircle,
   BarChart3,
   ExternalLink,
   MessageSquare,
@@ -11,11 +12,13 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect } from 'react';
+import type { UpdateStatus } from '../../api';
 
 export interface NavDrawerProps {
   open: boolean;
   onClose: () => void;
   account?: string;
+  update?: UpdateStatus;
 }
 
 const NAV_ITEMS = [
@@ -27,7 +30,8 @@ const NAV_ITEMS = [
   { to: '/embeddings', label: 'Embeddings', testId: 'nav-link-embeddings', icon: Sparkles },
 ] as const;
 
-export function NavDrawer({ open, onClose, account }: NavDrawerProps) {
+export function NavDrawer({ open, onClose, account, update }: NavDrawerProps) {
+  const repoUrl = update?.repo_url ?? 'https://github.com/rodvieirasilva/mymessages';
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -89,16 +93,44 @@ export function NavDrawer({ open, onClose, account }: NavDrawerProps) {
           ))}
         </nav>
 
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800">
+        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+          {update?.update_available && update.latest_version && (
+            <a
+              href={update.release_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="nav-update-banner"
+              className="flex flex-col gap-0.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+            >
+              <span className="flex items-center justify-between font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <ArrowUpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  Update available: v{update.latest_version}
+                </span>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+              <span className="text-[11px] opacity-80">Run: mymessages update</span>
+            </a>
+          )}
+          <a
+            href={repoUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="github-repo-link"
+            className="flex items-center justify-between rounded-xl px-3.5 py-2.5 min-h-[40px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <span>GitHub Repository</span>
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
           <a
             href="/swagger-ui/"
             target="_blank"
             rel="noopener noreferrer"
             data-testid="swagger-link"
-            className="flex items-center justify-between rounded-xl px-3.5 py-2.5 min-h-[44px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="flex items-center justify-between rounded-xl px-3.5 py-2.5 min-h-[40px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <span>OpenAPI / Swagger UI</span>
-            <ExternalLink className="h-3.5 w-3.5" />
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
         </div>
       </aside>

@@ -2,6 +2,14 @@ import type { AccountSummary, AccountTreeNode, HealthStatus } from '../types';
 import { BASE_URL } from './client';
 import type { IngestionStatus } from './stats';
 
+export interface UpdateStatus {
+  current_version: string;
+  latest_version?: string | null;
+  update_available: boolean;
+  release_url: string;
+  repo_url: string;
+}
+
 export interface BootstrapResponse {
   status: string;
   version: string;
@@ -10,6 +18,7 @@ export interface BootstrapResponse {
   accounts: AccountSummary[];
   tree: AccountTreeNode[];
   ingestion: IngestionStatus;
+  update?: UpdateStatus;
 }
 
 export async function fetchBootstrap(): Promise<BootstrapResponse | null> {
