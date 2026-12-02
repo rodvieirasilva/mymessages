@@ -104,30 +104,30 @@ export function EmbeddingsPage({ account }: EmbeddingsPageProps) {
               className="h-[460px] w-full rounded-lg bg-slate-50 dark:bg-slate-950/60"
             >
               {points.map((pt) => (
-                // biome-ignore lint/a11y/useSemanticElements: SVG circle cannot be an HTML button
-                <circle
+                <a
                   key={pt.id}
-                  role="button"
-                  tabIndex={0}
+                  href={`/chats/${encodeURIComponent(pt.conversation_id)}`}
                   aria-label={`Open conversation ${pt.conversation_id}`}
-                  cx={toSvgX(pt.x)}
-                  cy={toSvgY(pt.y)}
-                  r={hovered?.id === pt.id ? 6 : 3.5}
-                  fill={SOURCE_COLORS[pt.source] ?? '#818cf8'}
-                  fillOpacity={hovered?.id === pt.id ? 1 : 0.72}
-                  className="cursor-pointer transition-all focus:outline-none"
                   onMouseEnter={() => setHovered(pt)}
                   onMouseLeave={() => setHovered(null)}
                   onFocus={() => setHovered(pt)}
                   onBlur={() => setHovered(null)}
-                  onClick={() => navigate({ to: '/chats/$chatId', params: { chatId: pt.conversation_id } })}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                       e.preventDefault();
                       navigate({ to: '/chats/$chatId', params: { chatId: pt.conversation_id } });
                     }
                   }}
-                />
+                >
+                  <circle
+                    cx={toSvgX(pt.x)}
+                    cy={toSvgY(pt.y)}
+                    r={hovered?.id === pt.id ? 6 : 3.5}
+                    fill={SOURCE_COLORS[pt.source] ?? '#818cf8'}
+                    fillOpacity={hovered?.id === pt.id ? 1 : 0.72}
+                    className="cursor-pointer transition-all"
+                  />
+                </a>
               ))}
             </svg>
           )}

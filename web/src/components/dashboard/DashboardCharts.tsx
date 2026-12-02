@@ -19,7 +19,7 @@ export function SourceDonutChart({ sources }: { sources: SourceStats[] }) {
         Messages by Source (Interactive)
       </h2>
       <div className="flex flex-col sm:flex-row items-center gap-6">
-        <svg viewBox="0 0 120 120" className="w-32 h-32 shrink-0 -rotate-90" aria-label="Source distribution">
+        <svg viewBox="0 0 120 120" className="w-32 h-32 shrink-0 -rotate-90" aria-hidden="true">
           {sources.map((s, i) => {
             const frac = s.message_count / total;
             const dash = frac * c;
@@ -27,12 +27,8 @@ export function SourceDonutChart({ sources }: { sources: SourceStats[] }) {
             offset += dash;
             const isActive = activeIdx === i;
             return (
-              // biome-ignore lint/a11y/useSemanticElements: SVG circle cannot be an HTML button
               <circle
                 key={s.source}
-                role="button"
-                tabIndex={0}
-                aria-label={`${s.source}: ${s.message_count.toLocaleString()}`}
                 cx="60"
                 cy="60"
                 r={r}
@@ -41,16 +37,7 @@ export function SourceDonutChart({ sources }: { sources: SourceStats[] }) {
                 strokeWidth={isActive ? 18 : 14}
                 strokeDasharray={`${dash} ${c - dash}`}
                 strokeDashoffset={-segOffset}
-                className="cursor-pointer transition-all focus:outline-none"
-                onMouseEnter={() => setActiveIdx(i)}
-                onMouseLeave={() => setActiveIdx(null)}
-                onClick={() => setActiveIdx(isActive ? null : i)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setActiveIdx(isActive ? null : i);
-                  }
-                }}
+                className="transition-all"
               />
             );
           })}
@@ -64,6 +51,8 @@ export function SourceDonutChart({ sources }: { sources: SourceStats[] }) {
                 href={`/search?source=${encodeURIComponent(s.source)}`}
                 onMouseEnter={() => setActiveIdx(i)}
                 onMouseLeave={() => setActiveIdx(null)}
+                onFocus={() => setActiveIdx(i)}
+                onBlur={() => setActiveIdx(null)}
                 className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors ${
                   activeIdx === i
                     ? 'bg-slate-100 dark:bg-slate-800'

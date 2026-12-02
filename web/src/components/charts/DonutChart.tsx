@@ -49,8 +49,7 @@ export function DonutChart({ title, slices, testId, centerLabel }: DonutChartPro
           <svg
             viewBox="0 0 120 120"
             className="w-full h-full -rotate-90"
-            role="img"
-            aria-label={title || 'Distribution chart'}
+            aria-hidden="true"
           >
             {nonZero.map((s, i) => {
               const frac = s.value / total;
@@ -59,12 +58,8 @@ export function DonutChart({ title, slices, testId, centerLabel }: DonutChartPro
               offset += dash;
               const isActive = activeIdx === i;
               return (
-                // biome-ignore lint/a11y/useSemanticElements: SVG circle cannot be an HTML button
                 <circle
                   key={s.id}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`${s.label}: ${s.value.toLocaleString()}`}
                   cx="60"
                   cy="60"
                   r={r}
@@ -73,16 +68,7 @@ export function DonutChart({ title, slices, testId, centerLabel }: DonutChartPro
                   strokeWidth={isActive ? 18 : 14}
                   strokeDasharray={`${dash} ${c - dash}`}
                   strokeDashoffset={-segOffset}
-                  className="cursor-pointer transition-all focus:outline-none"
-                  onMouseEnter={() => setActiveIdx(i)}
-                  onMouseLeave={() => setActiveIdx(null)}
-                  onClick={() => setActiveIdx(isActive ? null : i)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setActiveIdx(isActive ? null : i);
-                    }
-                  }}
+                  className="transition-all"
                 />
               );
             })}
@@ -125,6 +111,8 @@ export function DonutChart({ title, slices, testId, centerLabel }: DonutChartPro
                 href={s.href}
                 onMouseEnter={() => setActiveIdx(i)}
                 onMouseLeave={() => setActiveIdx(null)}
+                onFocus={() => setActiveIdx(i)}
+                onBlur={() => setActiveIdx(null)}
                 className={rowClass}
               >
                 {content}
@@ -135,6 +123,8 @@ export function DonutChart({ title, slices, testId, centerLabel }: DonutChartPro
                 key={s.id}
                 onMouseEnter={() => setActiveIdx(i)}
                 onMouseLeave={() => setActiveIdx(null)}
+                onFocus={() => setActiveIdx(i)}
+                onBlur={() => setActiveIdx(null)}
                 onClick={() => setActiveIdx(activeIdx === i ? null : i)}
                 className={`${rowClass} w-full text-left`}
               >
