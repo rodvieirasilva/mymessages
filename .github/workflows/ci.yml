@@ -47,14 +47,14 @@ jobs:
       - name: Run Web Tests & Coverage (Threshold >= 80%)
         run: npm --prefix web run test:coverage
 
+      - name: Build Web Assets
+        run: npm --prefix web run build
+
       - name: Run Linters (Rust Clippy, Biome React/TS/A11y & jscpd Duplicate Check)
         run: |
           cargo clippy --all-targets -- -D warnings -A clippy::field_reassign_with_default
           npm --prefix web run lint
           web/node_modules/.bin/jscpd
-
-      - name: Build Web Assets
-        run: npm --prefix web run build
 
       - name: Run Rust Unit & E2E Tests
         run: cargo test
