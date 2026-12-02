@@ -34,6 +34,7 @@ const NAV_ITEMS = [
 export function NavDrawer({ open, onClose, account, update }: NavDrawerProps) {
   const versionLabel = getVersionLabel();
   const repoUrl = update?.repo_url ?? 'https://github.com/rodvieirasilva/mymessages';
+  const currentReleaseUrl = `${repoUrl}/releases/tag/${versionLabel.split(' ')[0]}`;
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -125,11 +126,11 @@ export function NavDrawer({ open, onClose, account, update }: NavDrawerProps) {
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
           <a
-            href={repoUrl}
+            href={currentReleaseUrl}
             target="_blank"
             rel="noopener noreferrer"
             data-testid="github-repo-link"
-            title={`Open ${versionLabel} on GitHub`}
+            title={`View ${versionLabel} on GitHub Releases`}
             className="flex items-center justify-between rounded-xl px-3.5 py-2.5 min-h-[40px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <span className="font-mono">{versionLabel}</span>
