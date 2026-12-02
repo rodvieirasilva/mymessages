@@ -151,13 +151,11 @@ impl EmbeddingProvider for OpenAiEmbeddingProvider {
         }
         let url = format!("{}/v1/embeddings", self.endpoint);
         let mut req = ureq::post(&url);
-        if let Some(ref env_name) = self.api_key_env {
-            if let Ok(key) = std::env::var(env_name) {
-                if !key.trim().is_empty() {
+        if let Some(ref env_name) = self.api_key_env
+            && let Ok(key) = std::env::var(env_name)
+                && !key.trim().is_empty() {
                     req = req.set("Authorization", &format!("Bearer {}", key.trim()));
                 }
-            }
-        }
         let resp: serde_json::Value = req
             .send_json(serde_json::json!({
                 "model": self.model,

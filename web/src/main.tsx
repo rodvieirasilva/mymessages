@@ -6,8 +6,12 @@ import { App } from './router';
 const rootEl = document.getElementById('app');
 if (rootEl) {
   createRoot(rootEl).render(
-    <StrictMode>
+    import.meta.env.DEV ? (
+      <StrictMode>
+        <App />
+      </StrictMode>
+    ) : (
       <App />
-    </StrictMode>,
+    ),
   );
 }

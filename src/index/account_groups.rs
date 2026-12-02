@@ -76,11 +76,10 @@ pub(crate) fn load_merged_groups(
     )?;
     for row in m_stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (gid, aid) = row?;
-        if let Some(g) = map.get_mut(&gid) {
-            if !g.members.contains(&aid) {
+        if let Some(g) = map.get_mut(&gid)
+            && !g.members.contains(&aid) {
                 g.members.push(aid);
             }
-        }
     }
 
     for cfg in config_groups {
@@ -164,11 +163,10 @@ pub fn resolve_account_scope(
     if group_map.contains_key(raw) {
         let mut children_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for g in &merged {
-            if let Some(ref pid) = g.parent_id {
-                if pid != &g.id {
+            if let Some(ref pid) = g.parent_id
+                && pid != &g.id {
                     children_map.entry(pid.clone()).or_default().push(g.id.clone());
                 }
-            }
         }
         let mut resolved = resolve_db_group_members_sql(conn, raw).unwrap_or_default();
         if !config_groups.is_empty() {

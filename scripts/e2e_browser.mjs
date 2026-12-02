@@ -68,7 +68,7 @@ const server = http.createServer((req, res) => {
   };
 
   if (p === '/v1/health') {
-    return json(200, healthPhase === 'loading' ? { status: 'loading', phase: 'opening_database', elapsed_ms: 1200 } : { status: 'ok', version: '0.4.3', build_time: '2026-11-29', commit: 'e2e' });
+    return json(200, healthPhase === 'loading' ? { status: 'loading', phase: 'opening_database', elapsed_ms: 1200 } : { status: 'ok', version: '0.5.0', build_time: '2026-12-01', commit: 'e2e' });
   }
   if (healthPhase === 'loading' && p.startsWith('/v1/')) {
     return json(503, { status: 'loading', message: 'Database is loading' });
@@ -76,7 +76,7 @@ const server = http.createServer((req, res) => {
   if (p === '/v1/bootstrap') {
     return json(200, {
       status: 'ok',
-      version: '0.4.3',
+      version: '0.5.0',
       build_time: '2026-11-29',
       commit: 'e2e',
       accounts: ACCOUNTS,
@@ -90,7 +90,7 @@ const server = http.createServer((req, res) => {
   if (p === '/v1/stats') {
     const scope = resolveGroupScope(url.searchParams.get('account'));
     return json(200, {
-      version: '0.4.3', build_time: '2026-11-29', commit: 'e2e', db_path: '/tmp/test.sqlite3', db_size_bytes: 1048576,
+      version: '0.5.0', build_time: '2026-11-29', commit: 'e2e', db_path: '/tmp/test.sqlite3', db_size_bytes: 1048576,
       total_messages: scope ? 160 : 210, sent_messages: 80, received_messages: 120, messages_with_media: 5,
       total_chats: scope ? scope.length : 3, group_chats: 1, direct_chats: 1, total_attachments: 5,
       oldest_timestamp: 1710001000, newest_timestamp: 1710002400,

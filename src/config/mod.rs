@@ -384,16 +384,14 @@ impl AppConfig {
                 roots.push(expand_tilde(target));
             }
         }
-        if let Some(ref uback) = self.adapters.uback {
-            if !uback.backup_root.as_os_str().is_empty() {
+        if let Some(ref uback) = self.adapters.uback
+            && !uback.backup_root.as_os_str().is_empty() {
                 roots.push(expand_tilde(&uback.backup_root));
             }
-        }
-        if let Ok(env_root) = std::env::var("MYMESSAGES_UBACK_ROOT") {
-            if !env_root.trim().is_empty() {
+        if let Ok(env_root) = std::env::var("MYMESSAGES_UBACK_ROOT")
+            && !env_root.trim().is_empty() {
                 roots.push(expand_tilde(Path::new(env_root.trim())));
             }
-        }
         roots
     }
 
@@ -425,20 +423,17 @@ impl AppConfig {
     }
 
     pub fn load_or_default(path_opt: Option<&Path>) -> Self {
-        if let Some(path) = path_opt {
-            if path.exists() {
-                if let Ok(cfg) = Self::load_from_file(path) {
+        if let Some(path) = path_opt
+            && path.exists()
+                && let Ok(cfg) = Self::load_from_file(path) {
                     return cfg;
                 }
-            }
-        }
 
         let default_path = Path::new("mymessages.toml");
-        if default_path.exists() {
-            if let Ok(cfg) = Self::load_from_file(default_path) {
+        if default_path.exists()
+            && let Ok(cfg) = Self::load_from_file(default_path) {
                 return cfg;
             }
-        }
 
         Self::default()
     }

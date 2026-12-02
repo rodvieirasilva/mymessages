@@ -54,11 +54,10 @@ impl MaildirStorage {
 
     pub fn init_chat_folders(&self, source: &str, account: &str, chat_id: &str) -> Result<PathBuf> {
         let chat_dir = self.get_chat_dir_for_account(source, account, chat_id);
-        if let Ok(cache) = self.initialized_dirs.lock() {
-            if cache.contains(&chat_dir) {
+        if let Ok(cache) = self.initialized_dirs.lock()
+            && cache.contains(&chat_dir) {
                 return Ok(chat_dir);
             }
-        }
         fs::create_dir_all(chat_dir.join("tmp"))
             .with_context(|| format!("Failed to create maildir tmp in {:?}", chat_dir))?;
         fs::create_dir_all(chat_dir.join("new"))

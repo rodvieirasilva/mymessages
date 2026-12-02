@@ -94,13 +94,12 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .merge(openapi::swagger_ui())
         .layer(cors);
 
-    if let Some(dir) = static_dir {
-        if dir.exists() {
+    if let Some(dir) = static_dir
+        && dir.exists() {
             let index_file = dir.join("index.html");
             let serve_service = ServeDir::new(&dir).fallback(ServeFile::new(index_file));
             return app.fallback_service(serve_service);
         }
-    }
 
     app.fallback(static_assets::embedded_static_handler)
 }

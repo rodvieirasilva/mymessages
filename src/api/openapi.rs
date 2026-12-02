@@ -69,7 +69,7 @@ use crate::mcp::protocol::{JsonRpcError, JsonRpcRequest, JsonRpcResponse};
     ),
     info(
         title = "mymessages API",
-        version = "0.4.3",
+        version = "0.5.0",
         description = "Local-first message vault, Maildir archiver, and SQLite FTS5 search engine"
     )
 )]

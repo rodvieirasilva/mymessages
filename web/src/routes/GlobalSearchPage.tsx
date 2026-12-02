@@ -79,7 +79,7 @@ export function GlobalSearchPage({
         subtitle={filters.query.trim() ? `Results for "${filters.query.trim()}"` : 'Search messages, chats, and people'}
         badge={matchCountLabel ? `${matchCountLabel} matches` : null}
         actions={
-          <div role="group" aria-label="Search mode" className="flex items-center gap-1">
+          <fieldset aria-label="Search mode" className="flex items-center gap-1 border-0 p-0 m-0">
             {modes.map((m) => (
               <button
                 key={m.id}
@@ -93,7 +93,7 @@ export function GlobalSearchPage({
                 {m.label}
               </button>
             ))}
-          </div>
+          </fieldset>
         }
       />
       <div

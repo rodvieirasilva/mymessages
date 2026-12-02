@@ -18,11 +18,10 @@ impl CredentialsStore {
             if let Ok(file_map) = parse_kv_file(path) {
                 values.extend(file_map);
             }
-        } else if let Some(default_path) = default_credentials_path() {
-            if let Ok(file_map) = parse_kv_file(&default_path) {
+        } else if let Some(default_path) = default_credentials_path()
+            && let Ok(file_map) = parse_kv_file(&default_path) {
                 values.extend(file_map);
             }
-        }
 
         // Process environment variables always take precedence over file values
         for (k, v) in std::env::vars() {
@@ -54,11 +53,10 @@ impl CredentialsStore {
         for (k, v) in &self.values {
             if let Some(suffix) = k.strip_prefix(WHATSAPP_KEY_PREFIX) {
                 let suffix_lower = suffix.to_lowercase();
-                if suffix_lower == target_lower || normalize_account_slug(&suffix_lower) == target_norm {
-                    if let Some(hex) = normalize_hex_key(v) {
+                if (suffix_lower == target_lower || normalize_account_slug(&suffix_lower) == target_norm)
+                    && let Some(hex) = normalize_hex_key(v) {
                         return Some(hex);
                     }
-                }
             }
         }
         None
@@ -101,13 +99,11 @@ pub fn default_credentials_path() -> Option<PathBuf> {
 }
 
 pub fn expand_tilde(path: &Path) -> PathBuf {
-    if let Some(s) = path.to_str() {
-        if let Some(rest) = s.strip_prefix("~/") {
-            if let Some(home) = std::env::var_os("HOME") {
+    if let Some(s) = path.to_str()
+        && let Some(rest) = s.strip_prefix("~/")
+            && let Some(home) = std::env::var_os("HOME") {
                 return PathBuf::from(home).join(rest);
             }
-        }
-    }
     path.to_path_buf()
 }
 

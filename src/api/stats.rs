@@ -210,8 +210,8 @@ fn compute_stats_blocking(
          WHERE (?1 IS NULL OR cs.account_id IN (SELECT value FROM json_each(?1)))
          GROUP BY cs.account_id, cs.source_id
          ORDER BY total DESC",
-    ) {
-        if let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
+    )
+        && let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, Option<String>>(1)?,
@@ -260,7 +260,6 @@ fn compute_stats_blocking(
                 });
             }
         }
-    }
     let mut sources: Vec<SourceStats> = src_map
         .into_iter()
         .map(|(source, (message_count, chat_count))| SourceStats {
@@ -269,7 +268,7 @@ fn compute_stats_blocking(
             chat_count,
         })
         .collect();
-    sources.sort_by(|a, b| b.message_count.cmp(&a.message_count));
+    sources.sort_by_key(|a| std::cmp::Reverse(a.message_count));
     let acct_ms = t_acct.elapsed().as_millis();
 
     // 2. Group vs Direct chat counts (conversations table is tiny)
@@ -302,7 +301,7 @@ fn compute_stats_blocking(
             Ok(rows.flatten().collect())
         })
         .unwrap_or_default();
-    chat_rows.sort_by(|a, b| b.3.cmp(&a.3));
+    chat_rows.sort_by_key(|a| std::cmp::Reverse(a.3));
     let recent_chats: Vec<RecentChatStat> = chat_rows
         .iter()
         .take(5)
@@ -314,7 +313,7 @@ fn compute_stats_blocking(
             message_count: *message_count,
         })
         .collect();
-    chat_rows.sort_by(|a, b| b.4.cmp(&a.4));
+    chat_rows.sort_by_key(|a| std::cmp::Reverse(a.4));
     let top_chats: Vec<TopChatStat> = chat_rows
         .into_iter()
         .take(5)

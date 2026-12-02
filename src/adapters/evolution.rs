@@ -58,9 +58,9 @@ impl SourceAdapter for EvolutionApiAdapter {
     }
 
     fn parse_webhook(&self, payload: &Value) -> Result<Option<CanonicalMessage>> {
-        let data = if payload.get("event").and_then(|e| e.as_str()) == Some("messages.upsert") {
-            payload.get("data")
-        } else if payload.get("data").is_some() {
+        let data = if payload.get("event").and_then(|e| e.as_str()) == Some("messages.upsert")
+            || payload.get("data").is_some()
+        {
             payload.get("data")
         } else {
             Some(payload)

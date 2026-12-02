@@ -150,13 +150,12 @@ fn decode_quoted_printable(input: &str) -> String {
     let raw = input.as_bytes();
     let mut i = 0;
     while i < raw.len() {
-        if raw[i] == b'=' && i + 2 < raw.len() {
-            if let (Some(hi), Some(lo)) = (hex_val(raw[i + 1]), hex_val(raw[i + 2])) {
+        if raw[i] == b'=' && i + 2 < raw.len()
+            && let (Some(hi), Some(lo)) = (hex_val(raw[i + 1]), hex_val(raw[i + 2])) {
                 bytes.push((hi << 4) | lo);
                 i += 3;
                 continue;
             }
-        }
         bytes.push(raw[i]);
         i += 1;
     }

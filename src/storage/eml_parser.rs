@@ -111,11 +111,10 @@ fn extract_eml_body_and_attachments(eml: &str) -> (Option<String>, Vec<Canonical
                     body = Some(text.to_string());
                 }
             }
-        } else if part_trimmed.contains("X-Attachment-SHA256:") || part_trimmed.contains("Content-Disposition: attachment") {
-            if let Some(att) = parse_attachment_part(part_trimmed) {
+        } else if (part_trimmed.contains("X-Attachment-SHA256:") || part_trimmed.contains("Content-Disposition: attachment"))
+            && let Some(att) = parse_attachment_part(part_trimmed) {
                 attachments.push(att);
             }
-        }
     }
 
     (body, attachments)

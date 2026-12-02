@@ -80,11 +80,10 @@ impl UbackMediaIndex {
             if norm.to_lowercase().contains("/sent/") {
                 path_says_sent = true;
             }
-            if let Some(fname) = norm.rsplit('/').next() {
-                if !fname.is_empty() {
+            if let Some(fname) = norm.rsplit('/').next()
+                && !fname.is_empty() {
                     candidates.push(fname.to_lowercase());
                 }
-            }
         }
         if let Some(name) = media_name {
             let clean = name.trim();
