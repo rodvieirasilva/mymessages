@@ -31,6 +31,8 @@ use crate::mcp::protocol::{JsonRpcError, JsonRpcRequest, JsonRpcResponse};
         crate::api::mcp::mcp_http_handler,
         crate::api::webhook::evolution_webhook_handler,
         crate::api::webhook::waha_webhook_handler,
+        crate::api::webhook::waxum_webhook_handler,
+        crate::api::webhook::telegram_webhook_handler,
         crate::api::health::health_handler,
         crate::api::bootstrap::bootstrap_handler,
         crate::api::stats::stats_handler,
@@ -69,7 +71,7 @@ use crate::mcp::protocol::{JsonRpcError, JsonRpcRequest, JsonRpcResponse};
     ),
     info(
         title = "mymessages API",
-        version = "0.5.1",
+        version = "0.6.0",
         description = "Local-first message vault, Maildir archiver, and SQLite FTS5 search engine"
     )
 )]
@@ -95,5 +97,7 @@ mod tests {
         assert!(json_str.contains("/v1/mcp"));
         assert!(json_str.contains("/v1/webhook/evolution"));
         assert!(json_str.contains("/v1/webhook/waha"));
+        assert!(json_str.contains("/v1/webhook/waxum"));
+        assert!(json_str.contains("/v1/webhook/telegram"));
     }
 }

@@ -5,22 +5,26 @@
 # mymessages
 
 [![CI](https://github.com/rodvieirasilva/mymessages/actions/workflows/ci.yml/badge.svg)](https://github.com/rodvieirasilva/mymessages/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-v0.5.1-blue.svg)](https://github.com/rodvieirasilva/mymessages/releases)
+[![Version](https://img.shields.io/badge/version-v0.6.0-blue.svg)](https://github.com/rodvieirasilva/mymessages/releases)
 [![Rust](https://img.shields.io/badge/rust-1.99.1-orange.svg)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green.svg)](LICENSE)
 
-A local-first, source-agnostic personal messaging vault, archiver, and search engine written in Rust.
+A local-first, source-agnostic personal messaging vault and search engine written in Rust.
 
-`mymessages` preserves your chat history and media across communication platforms by archiving every message into an open, future-proof **Maildir / RFC 5322 (`.eml`)** directory structure with full MIME attachments, paired with an ultra-fast, searchable **SQLite FTS5** index, an interactive web search interface with facets, and a native **Model Context Protocol (MCP)** server for AI assistants.
+`mymessages` indexes your chat history from WhatsApp (Waxum, WAHA, Evolution API, UBack backups), Telegram (telegram-mcp), SMS and folder imports into a fast **SQLite** database with FTS5 full-text and optional vector search, served through an interactive web UI with facets, a REST API, and a native **Model Context Protocol (MCP)** server for AI assistants.
+
+As an archival feature - not required to query - every message can also be written as a standard **Maildir / RFC 5322 (`.eml`)** file with full MIME attachments: an open, future-proof format readable by any email client decades from now. The SQLite index is the primary query store; the email archive is your export/backup.
 
 ---
 
 ## Key Highlights
 
 - **Source Agnostic**: Core vault engine is completely decoupled from any single messaging platform.
-- **WhatsApp Ingestion (WAHA, Evolution API & UBack)**: Ingests live WhatsApp messages from companion containers as well as [UBack](https://github.com/rodvieirasilva/uback) Android media & `.crypt15` backup folders with **zero media duplication** (using `WHATSAPP_64DIGI_<account>` decryption keys from env vars or credentials files).
+- **WhatsApp Ingestion (WAHA, Evolution API, Waxum & UBack)**: Ingests live WhatsApp messages from companion containers or the [Waxum](https://waxum.imtaqin.id) REST gateway as well as [UBack](https://github.com/rodvieirasilva/uback) Android media & `.crypt15` backup folders with **zero media duplication** (using `WHATSAPP_64DIGI_<account>` decryption keys from env vars or credentials files).
+- **Telegram Ingestion (telegram-mcp)**: Pulls Telegram history and webhook events from a [telegram-mcp](https://github.com/chigwell/telegram-mcp) MCP server, with the same Maildir/SQLite pipeline and cross-platform identity mapping (`[accounts.identities]`).
 - **Multi-Account Cross-Search**: Index multiple devices/accounts side-by-side, search across all accounts simultaneously, or filter by account via the Web UI **Account** facet, Lucene `account:<name>`, HTTP API (`/v1/accounts`, `/v1/search?account=...`), CLI (`--account`), or MCP.
-- **Maildir / RFC 5322 Single Source of Truth**: Standard EML files with multipart MIME attachments (or zero-duplication external attachment references). Readable by standard email clients decades from now.
+- **Maildir / RFC 5322 Email Archive (optional)**: Export every message as a standard EML file with multipart MIME attachments (or zero-duplication external attachment references) - readable by standard email clients decades from now, and rebuildable into SQLite at any time.
+- **SQLite as the Primary Store**: One portable `messages.sqlite3` file holds messages, chats, people, metadata, FTS5 and vectors - fast to query, easy to back up, and the format most tools (and AI agents) actually read.
 - **Fast Full-Text Search (SQLite FTS5)**: BM25 relevance ranking, highlighted match snippets, and instant queries across text and attachments.
 - **Cryptographic Deduplication**: Deterministic SHA-256 content hashing guarantees no duplicate messages or files are ever stored twice.
 - **Super-Indexed Metadata & Elasticsearch JSON Query DSL**: Automatically extracts and indexes arbitrary metadata key-values into SQLite `message_metadata` and FTS5. Supports complex Lucene string queries (`from:`, `account:`, `after:`, `before:`, `type:`, `meta.*:`) and the safe IETF HTTP **`QUERY`** / **`POST`** methods with Elasticsearch JSON Query DSL bodies (`bool`, `must`, `filter`, `range`).
@@ -36,9 +40,9 @@ A local-first, source-agnostic personal messaging vault, archiver, and search en
 
 ```mermaid
 flowchart LR
-    S["Sources\n(UBack / WAHA / Evolution / Folder)"] --> P["StoragePipeline\n(Rust :8765)"]
-    P --> M["Maildir .eml\n(Source of Truth)"]
-    P --> DB[("SQLite FTS5 + Vectors\n(Fast Query Index)")]
+    S["Sources\n(Waxum / Telegram / WAHA / Evolution / UBack / SMS / Folder)"] --> P["StoragePipeline\n(Rust :8765)"]
+    P --> M["Maildir .eml\n(optional archive/export)"]
+    P --> DB[("SQLite FTS5 + Vectors\n(primary query store)")]
     DB --> UI["Web UI & Swagger\n(/v1/*)"]
     DB --> CLI["CLI & MCP Server\n(AI Assistants)"]
 ```
@@ -53,6 +57,8 @@ flowchart LR
 | :--- | :--- | :--- |
 | **[UBack](https://github.com/rodvieirasilva/uback) *(Recommended for Historical Backups)*** | Years of existing WhatsApp & WhatsApp Business history across multiple phones/accounts | Backs up your full historical chat archive via incremental SQLite deltas (`deltas/`) or encrypted `.crypt15` databases (`databases/`) plus media (`received/` & `sent/`) with **zero media duplication** — `mymessages` streams media directly from your UBack backup folder. |
 | **WAHA / Evolution API *(Real-Time Webhooks)*** | Live, continuous capture of incoming & outgoing messages | Captures every message in real time and automatically downloads **full attachments immediately — even if you never download them on your phone** (and even if a sender later deletes them). |
+| **Waxum *(WhatsApp REST gateway)*** | Live webhooks from the homelab phone | Pushes every message to `/v1/webhook/waxum` and stores downloaded media under a per-session `media_dir`; recent history can be backfilled with a bounded (days) pull. |
+| **Telegram *(telegram-mcp)*** | Telegram account/bot history & events | Pulls `get_messages_after` history (or the event log for bot sessions) and accepts `/v1/webhook/telegram` pushes, storing media under `media_dir`. |
 
 ### Syncing Multi-Account UBack Backups
 Provide each account's 64-digit WhatsApp encryption key via environment variable (`WHATSAPP_64DIGI_<account>`) or a local gitignored credentials file (`~/.credentials` or `MYMESSAGES_CREDENTIALS_FILE`):
@@ -65,6 +71,25 @@ mymessages adapter run uback --path /path/to/uback/phone-backups
 mymessages search "contract"
 mymessages search "contract account:personal"
 ```
+
+### Query Examples (filters)
+
+Search strings understand a small Lucene-style syntax - combine terms with spaces:
+
+| Goal | Query |
+| :--- | :--- |
+| Since a date | `after:2026-01-01` |
+| Up to a date | `before:2026-06-30` |
+| A date range | `after:2026-11-01 before:2026-12-01` |
+| Text inside a range | `invoice after:2026-01-01 before:2026-03-31` |
+| From one person | `from:Carolina` |
+| One chat | `chat:5511999999999@s.whatsapp.net` |
+| Images only | `type:image` |
+| With attachments | `has:media` |
+| Sent by you | `is:outgoing` |
+| One source / account | `source:telegram account:phone_a` |
+
+Dates accept `YYYY-MM-DD`, RFC 3339 (`2026-01-01T12:00:00Z`) or unix seconds. The same filters are available as HTTP parameters: `/v1/search?from_date=2026-01-01&to_date=2026-01-31` (a plain `to_date` includes the whole day). In the Web UI, the Date row has quick presets and date inputs, and the "?" next to the search box lists these examples - press <kbd>Enter</kbd> to run any query.
 
 ---
 
@@ -203,6 +228,39 @@ backup_root = ""
 # credentials_file = "~/.credentials"
 accounts = []
 index_media_without_db = false
+
+# Waxum (WhatsApp gateway on the homelab phone)
+[adapters.waxum]
+enabled = false
+webhook_path = "/v1/webhook/waxum"
+api_url = "http://waxum.home.arpa"
+api_key_env = "WAXUM_SUPERADMIN_TOKEN"
+# webhook_secret_env = "WAXUM_WEBHOOK_SECRET"
+# webhook_base_url = "http://mymessages.home.arpa"
+
+[adapters.waxum.history]
+enabled = true
+days = 7
+batch_size = 100
+poll_interval_seconds = 300
+
+# Telegram (telegram-mcp over Streamable HTTP)
+[adapters.telegram]
+enabled = false
+mcp_url = "http://telegram.home.arpa/mcp"
+token_env = "TELEGRAM_MCP_HTTP_TOKEN"
+media_dir = "./data/media/telegram"
+
+[adapters.telegram.history]
+enabled = true
+days = 7
+batch_size = 50
+chats = []
+
+# Cross-platform identity equivalence (session/phone -> canonical account)
+[accounts.identities.bob]
+account = "phone_a"
+phone = "5511999990000"
 ```
 
 ---
