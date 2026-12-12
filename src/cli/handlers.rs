@@ -328,28 +328,59 @@ pub async fn execute_command(command: Commands) -> Result<()> {
                 [&from],
                 |r| r.get(0),
             )?;
-            let target_exists: bool = db.conn().query_row(
-                "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = ?1)",
-                [&to],
-                |r| r.get(0),
-            )?;
-            if !target_exists {
-                anyhow::bail!("target conversation {:?} does not exist", to);
-            }
             if dry_run {
+                ensure_merge_target(db.conn(), &to)?;
                 println!("{} message(s) would move from {} to {}", count, from, to);
                 return Ok(());
             }
-            let moved = db.conn().execute(
-                "UPDATE messages SET conversation_id = ?2 WHERE conversation_id = ?1",
-                [&from, &to],
-            )?;
-            db.conn()
-                .execute("DELETE FROM conversations WHERE id = ?1", [&from])?;
+            let moved = merge_conversation(db.conn(), &from, &to)?;
             crate::index::materialized::backfill_materialized_stats(db.conn())?;
             println!(
                 "Moved {} message(s) from {} to {}; stats rebuilt",
                 moved, from, to
+            );
+        }
+
+        Commands::RepairLidChats { config, dry_run } => {
+            let cfg = AppConfig::load_or_default(config.as_deref());
+            let db_path = cfg
+                .get_storage_path("sqlite")
+                .unwrap_or_else(|| PathBuf::from("./data/messages.sqlite3"));
+            if !db_path_exists(&db_path) {
+                println!("No database found at {:?}", db_path);
+                return Ok(());
+            }
+            let db = Database::open(&db_path)?;
+            let pairs: Vec<(String, String)> = {
+                let mut stmt = db.conn().prepare(
+                    "SELECT lid_conv.id, pn.id
+                     FROM conversations lid_conv
+                     JOIN lid_map l ON l.lid = lid_conv.remote_id
+                     JOIN conversations pn
+                       ON pn.account_id = lid_conv.account_id
+                      AND (pn.remote_id = l.phone || '@s.whatsapp.net' OR pn.remote_id = l.phone)
+                     WHERE lid_conv.id != pn.id",
+                )?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                rows.flatten().collect()
+            };
+            let mut merged = 0usize;
+            for (from, to) in &pairs {
+                if dry_run {
+                    println!("would merge {} into {}", from, to);
+                } else {
+                    let moved = merge_conversation(db.conn(), from, to)?;
+                    println!("merged {} message(s) from {} into {}", moved, from, to);
+                }
+                merged += 1;
+            }
+            if !dry_run && merged > 0 {
+                crate::index::materialized::backfill_materialized_stats(db.conn())?;
+            }
+            println!(
+                "{} conversation(s) {}",
+                merged,
+                if dry_run { "would be merged" } else { "merged" }
             );
         }
 
@@ -367,6 +398,29 @@ pub async fn execute_command(command: Commands) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn ensure_merge_target(conn: &rusqlite::Connection, to: &str) -> Result<()> {
+    let target_exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = ?1)",
+        [to],
+        |r| r.get(0),
+    )?;
+    if !target_exists {
+        anyhow::bail!("target conversation {:?} does not exist", to);
+    }
+    Ok(())
+}
+
+/// Move every message of `from` into `to` and drop the now-empty conversation.
+fn merge_conversation(conn: &rusqlite::Connection, from: &str, to: &str) -> Result<usize> {
+    ensure_merge_target(conn, to)?;
+    let moved = conn.execute(
+        "UPDATE messages SET conversation_id = ?2 WHERE conversation_id = ?1",
+        [from, to],
+    )?;
+    conn.execute("DELETE FROM conversations WHERE id = ?1", [from])?;
+    Ok(moved)
 }
 
 #[path = "handlers_test.rs"]

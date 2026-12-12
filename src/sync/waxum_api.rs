@@ -131,6 +131,19 @@ impl WaxumApi {
             .unwrap_or_default())
     }
 
+    /// LID <-> phone mapping for a JID (`{lid, phone_number, learning_source}`).
+    pub fn get_contact_lid(&self, session: &str, jid: &str) -> Result<Value> {
+        self.request(
+            "GET",
+            &format!(
+                "/sessions/{}/contacts/{}/lid",
+                urlencode(session),
+                urlencode(jid)
+            ),
+            None,
+        )
+    }
+
     /// Chat metadata from waxum's chat store (name/subject, unread, archive...).
     pub fn get_store_chat(&self, session: &str, chat_jid: &str) -> Result<Value> {
         self.request(

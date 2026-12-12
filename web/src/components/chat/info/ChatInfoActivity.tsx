@@ -2,7 +2,13 @@ import type { ChatInfo } from '../../../api';
 import { DonutChart } from '../../charts/DonutChart';
 import { useI18n } from '../../../i18n';
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const weekdayFormat = new Intl.DateTimeFormat('en', { weekday: 'short' });
+
+/** Locale-aware short weekday name (0 = Sunday, matching WhatsApp's index). */
+function weekdayLabel(index: number): string {
+  // 2023-01-01 was a Sunday, so adding the index shifts to the right day.
+  return weekdayFormat.format(new Date(Date.UTC(2023, 0, 1 + index)));
+}
 
 export function ChatInfoActivity({ info }: { info: ChatInfo }) {
   const { t } = useI18n();
@@ -14,7 +20,7 @@ export function ChatInfoActivity({ info }: { info: ChatInfo }) {
     <div data-testid="chat-info-activity" className="space-y-5">
       <div>
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
-          By Hour of Day (UTC)
+          {t('chatInfo.byHour')}
         </h3>
         <div className="flex items-end gap-0.5 h-20 pt-2">
           {info.by_hour.map((b) => {
@@ -46,7 +52,7 @@ export function ChatInfoActivity({ info }: { info: ChatInfo }) {
 
       <div>
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
-          By Day of Week
+          {t('chatInfo.byWeekday')}
         </h3>
         <div className="grid grid-cols-7 gap-1.5 items-end h-24 pt-2">
           {info.by_weekday.map((b) => {
@@ -54,7 +60,7 @@ export function ChatInfoActivity({ info }: { info: ChatInfo }) {
             return (
               <div
                 key={b.weekday}
-                title={`${WEEKDAYS[b.weekday] ?? b.weekday}: ${b.count.toLocaleString()} msgs`}
+                title={`${weekdayLabel(b.weekday)}: ${t('chatInfo.msgs', { count: b.count.toLocaleString() })}`}
                 className="flex flex-col items-center justify-end h-full gap-1"
               >
                 <div className="w-full flex-1 flex items-end">
@@ -66,7 +72,7 @@ export function ChatInfoActivity({ info }: { info: ChatInfo }) {
                   />
                 </div>
                 <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                  {WEEKDAYS[b.weekday] ?? b.weekday}
+                  {weekdayLabel(b.weekday)}
                 </span>
               </div>
             );
@@ -77,7 +83,7 @@ export function ChatInfoActivity({ info }: { info: ChatInfo }) {
       {info.monthly_activity.length > 0 && (
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
-            Monthly Volume ({info.monthly_activity.length} mos)
+            {t('chatInfo.monthlyVolume', { count: info.monthly_activity.length })}
           </h3>
           <div className="flex items-end gap-1 h-24 pt-2">
             {info.monthly_activity.slice(-12).map((m) => {
@@ -106,10 +112,10 @@ export function ChatInfoActivity({ info }: { info: ChatInfo }) {
           </div>
           <div className="flex items-center gap-3 text-[10px] text-slate-500 dark:text-slate-400 mt-1.5">
             <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-sm bg-blue-500" /> Sent
+              <span className="w-2 h-2 rounded-sm bg-blue-500" /> {t('chatInfo.sent')}
             </span>
             <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-sm bg-emerald-500" /> Received
+              <span className="w-2 h-2 rounded-sm bg-emerald-500" /> {t('chatInfo.received')}
             </span>
           </div>
         </div>
@@ -124,7 +130,7 @@ export function ChatInfoActivity({ info }: { info: ChatInfo }) {
             value: mt.count,
           }))}
           testId="chat-media-pie"
-          centerLabel="files"
+          centerLabel={t('chatInfo.files')}
         />
       )}
     </div>

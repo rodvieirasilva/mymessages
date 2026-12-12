@@ -260,6 +260,16 @@ pub enum Commands {
 
     /// Print the man page to stdout
     Man,
+
+    /// Merge conversations split by WhatsApp LIDs into their phone-number chat
+    RepairLidChats {
+        #[arg(short, long, env = "MYMESSAGES_CONFIG")]
+        config: Option<PathBuf>,
+
+        /// Only report what would be merged
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]

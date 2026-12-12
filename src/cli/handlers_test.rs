@@ -335,3 +335,89 @@ async fn test_cli_merge_chat() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_cli_repair_lid_chats() {
+    let dir =
+        std::env::temp_dir().join(format!("mymessages_cli_repair_lid_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("messages.sqlite3");
+    {
+        let mut db = Database::open(&db_path).unwrap();
+        for (id, chat, hash) in [
+            ("msg_pn", "5511888880000@s.whatsapp.net", "hash_pn"),
+            ("msg_lid", "999@lid", "hash_lid"),
+        ] {
+            let msg = CanonicalMessage {
+                id: id.into(),
+                source: "whatsapp".into(),
+                account: "acct_a".into(),
+                conversation_id: chat.into(),
+                conversation_name: None,
+                is_group: false,
+                sender: CanonicalParticipant {
+                    id: chat.into(),
+                    name: None,
+                    phone_number: None,
+                },
+                recipients: vec![],
+                timestamp: Utc::now(),
+                body: Some("oi".into()),
+                attachments: vec![],
+                reply_to_id: None,
+                is_from_me: false,
+                raw_payload: serde_json::json!({}),
+            };
+            index_message(db.conn_mut(), &msg, hash, "").unwrap();
+        }
+        db.conn()
+                .execute("INSERT INTO lid_map (lid, phone, source) VALUES ('999@lid','5511888880000','waxum')", [])
+                .unwrap();
+    }
+    let mut cfg = AppConfig::default();
+    cfg.storages = vec![StorageEntry::new_sqlite("sqlite", &db_path)];
+    let cfg_path = dir.join("mymessages.toml");
+    cfg.save_to_file(&cfg_path).unwrap();
+
+    // Dry run reports but changes nothing.
+    execute_command(Commands::RepairLidChats {
+        config: Some(cfg_path.clone()),
+        dry_run: true,
+    })
+    .await
+    .unwrap();
+    {
+        let db = Database::open(&db_path).unwrap();
+        let n: i64 = db
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM conversations WHERE remote_id='999@lid'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1);
+    }
+
+    execute_command(Commands::RepairLidChats {
+        config: Some(cfg_path),
+        dry_run: false,
+    })
+    .await
+    .unwrap();
+    let db = Database::open(&db_path).unwrap();
+    let lid_convs: i64 = db
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM conversations WHERE remote_id='999@lid'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(lid_convs, 0);
+    let merged: i64 = db.conn().query_row("SELECT count(*) FROM messages WHERE conversation_id LIKE '%5511888880000@s.whatsapp.net'", [], |r| r.get(0)).unwrap();
+    assert_eq!(merged, 2);
+
+    let _ = fs::remove_dir_all(&dir);
+}
