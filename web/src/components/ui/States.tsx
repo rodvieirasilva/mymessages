@@ -1,13 +1,15 @@
 import { Loader2, RefreshCw } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useI18n } from '../../i18n';
 
 export function LoadingSpinner({
-  label = 'Loading...',
+  label,
   testId,
 }: {
   label?: string;
   testId?: string;
 }) {
+  const { t } = useI18n();
   return (
     <div
       data-testid={testId}
@@ -16,7 +18,7 @@ export function LoadingSpinner({
       className="flex-1 flex items-center justify-center p-6 text-sm font-medium text-slate-700 dark:text-slate-300"
     >
       <Loader2 className="h-5 w-5 animate-spin mr-2 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-      <span>{label}</span>
+      <span>{label ?? t('states.loading')}</span>
     </div>
   );
 }
@@ -53,6 +55,7 @@ export function ErrorState({
   onRetry?: () => void;
   testId?: string;
 }) {
+  const { t } = useI18n();
   return (
     <div
       data-testid={testId}
@@ -62,7 +65,7 @@ export function ErrorState({
       <p className="text-sm font-medium text-red-600 dark:text-red-400">{message}</p>
       {onRetry && (
         <button type="button" onClick={onRetry} className="ui-btn-primary">
-          <RefreshCw className="h-3.5 w-3.5" /> Retry
+          <RefreshCw className="h-3.5 w-3.5" /> {t('states.retry')}
         </button>
       )}
     </div>

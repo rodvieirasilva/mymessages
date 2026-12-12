@@ -9,6 +9,7 @@ import { DynamicFacets } from '../components/search/DynamicFacets';
 import { SpaLink } from '../components/ui/SpaLink';
 import { EmptyState, ErrorState, LoadingSpinner } from '../components/ui/States';
 import type { SearchFilters, SearchMode } from '../types';
+import { useI18n } from '../i18n';
 
 export type SearchTab = 'all' | 'messages' | 'chats' | 'people';
 
@@ -25,6 +26,7 @@ export function GlobalSearchPage({
   onTabChange,
   onFiltersChange,
 }: GlobalSearchPageProps) {
+  const { t } = useI18n();
   const hasCriteria =
     Boolean(filters.query.trim()) ||
     Boolean(filters.source) ||
@@ -60,28 +62,28 @@ export function GlobalSearchPage({
       : undefined;
 
   const tabs: Array<{ id: SearchTab; label: string; countLabel?: string }> = [
-    { id: 'all', label: 'All' },
-    { id: 'messages', label: 'Messages', countLabel: matchCountLabel },
-    { id: 'chats', label: 'Chats', countLabel: data?.chats.length != null ? data.chats.length.toLocaleString() : undefined },
-    { id: 'people', label: 'People', countLabel: data?.people.length != null ? data.people.length.toLocaleString() : undefined },
+    { id: 'all', label: t('common.all') },
+    { id: 'messages', label: t('common.messages'), countLabel: matchCountLabel },
+    { id: 'chats', label: t('common.chats'), countLabel: data?.chats.length != null ? data.chats.length.toLocaleString() : undefined },
+    { id: 'people', label: t('common.people'), countLabel: data?.people.length != null ? data.people.length.toLocaleString() : undefined },
   ];
 
   const activeMode: SearchMode = filters.mode ?? 'keyword';
   const modes: Array<{ id: SearchMode; label: string }> = [
-    { id: 'keyword', label: 'Keyword' },
-    { id: 'hybrid', label: 'Hybrid' },
-    { id: 'semantic', label: 'Semantic' },
+    { id: 'keyword', label: t('search.mode.keyword') },
+    { id: 'hybrid', label: t('search.mode.hybrid') },
+    { id: 'semantic', label: t('search.mode.semantic') },
   ];
 
   return (
     <div data-testid="global-search-page" className="ui-page">
       <PageHeader
         icon={<Search className="h-4 w-4" />}
-        title="Global Search"
-        subtitle={filters.query.trim() ? `Results for "${filters.query.trim()}"` : 'Search messages, chats, and people'}
+        title={t('search.title')}
+        subtitle={filters.query.trim() ? t('search.resultsFor', { query: filters.query.trim() }) : t('search.subtitle')}
         badge={matchCountLabel ? `${matchCountLabel} matches` : null}
         actions={
-          <fieldset aria-label="Search mode" className="flex items-center gap-1 border-0 p-0 m-0">
+          <fieldset aria-label={t('search.modeAria')} className="flex items-center gap-1 border-0 p-0 m-0">
             {modes.map((m) => (
               <button
                 key={m.id}
@@ -100,7 +102,7 @@ export function GlobalSearchPage({
       />
       <div
         role="tablist"
-        aria-label="Search result categories"
+        aria-label={t('search.categories')}
         className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 flex items-center gap-2 overflow-x-auto no-scrollbar"
       >
         {tabs.map((t) => (
@@ -139,18 +141,18 @@ export function GlobalSearchPage({
           <EmptyState
             testId="search-prompt-state"
             icon={<Search className="h-10 w-10" />}
-            title="Search across your vault"
-            subtitle="Enter keywords in the top search bar (press /), or pick Keyword, Hybrid, or Semantic mode."
+            title={t('search.prompt.title')}
+            subtitle={t('search.prompt.subtitle')}
           />
         ) : globalQuery.isLoading ? (
-          <LoadingSpinner label="Searching across people, chats, and messages..." />
+          <LoadingSpinner label={t('search.loading')} />
         ) : globalQuery.isError ? (
           <ErrorState
             testId="search-error-state"
             message={
               globalQuery.error instanceof Error
                 ? globalQuery.error.message
-                : 'Global search failed.'
+                : t('search.failed')
             }
             onRetry={() => void globalQuery.refetch()}
           />
@@ -158,8 +160,8 @@ export function GlobalSearchPage({
           <EmptyState
             testId="search-empty-state"
             icon={<Search className="h-10 w-10" />}
-            title="No matching results"
-            subtitle="Try another keyword or clear active filters."
+            title={t('search.empty.title')}
+            subtitle={t('search.empty.subtitle')}
           />
         ) : (
           <>

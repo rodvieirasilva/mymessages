@@ -14,6 +14,7 @@ import {
 import { useEffect } from 'react';
 import type { UpdateStatus } from '../../api';
 import { getVersionLabel } from '../../lib/format';
+import { useI18n } from '../../i18n';
 
 export interface NavDrawerProps {
   open: boolean;
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
 ] as const;
 
 export function NavDrawer({ open, onClose, account, update }: NavDrawerProps) {
+  const { t } = useI18n();
   const versionLabel = getVersionLabel();
   const repoUrl = update?.repo_url ?? 'https://github.com/rodvieirasilva/mymessages';
   const currentReleaseUrl = `${repoUrl}/releases/tag/${versionLabel.split(' ')[0]}`;
@@ -55,7 +57,7 @@ export function NavDrawer({ open, onClose, account, update }: NavDrawerProps) {
       />
       <aside
         data-testid="nav-drawer"
-        aria-label="Primary navigation"
+        aria-label={t('nav.primary')}
         className="relative z-10 w-72 max-w-[85vw] h-full flex flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-2xl pb-[env(safe-area-inset-bottom)]"
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
@@ -66,7 +68,7 @@ export function NavDrawer({ open, onClose, account, update }: NavDrawerProps) {
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close navigation menu"
+            aria-label={t('nav.closeMenu')}
             className="ui-btn-ghost p-2 min-h-[40px] min-w-[40px]"
           >
             <X className="h-4 w-4" />
@@ -112,7 +114,7 @@ export function NavDrawer({ open, onClose, account, update }: NavDrawerProps) {
                 </span>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
-              <span className="text-[11px] opacity-80">Run: mymessages update</span>
+              <span className="text-[11px] opacity-80">{t('nav.runUpdate')}</span>
             </a>
           )}
           <a
@@ -122,7 +124,7 @@ export function NavDrawer({ open, onClose, account, update }: NavDrawerProps) {
             data-testid="swagger-link"
             className="flex items-center justify-between rounded-xl px-3.5 py-2.5 min-h-[40px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
-            <span>OpenAPI / Swagger UI</span>
+            <span>{t('nav.openapi')}</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
           <a

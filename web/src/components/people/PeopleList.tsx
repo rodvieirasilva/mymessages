@@ -1,6 +1,7 @@
 import { Loader2 } from 'lucide-react';
 import type { UIEvent } from 'react';
 import type { PersonSummary } from '../../types';
+import { useI18n } from '../../i18n';
 
 export interface PeopleListProps {
   people: PersonSummary[];
@@ -21,6 +22,7 @@ export function PeopleList({
   onSelect,
   onLoadMore,
 }: PeopleListProps) {
+  const { t } = useI18n();
   const handleScroll = (e: UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     if (
@@ -92,7 +94,7 @@ export function PeopleList({
               className="ui-btn-ghost text-xs min-h-[36px]"
             >
               {isFetchingNextPage && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {isFetchingNextPage ? 'Loading more...' : 'Load more contacts'}
+              {isFetchingNextPage ? t('chats.loadingMore') : t('people.loadMore')}
             </button>
           </div>
         )}

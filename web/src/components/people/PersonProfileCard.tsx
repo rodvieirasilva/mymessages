@@ -3,6 +3,7 @@ import type { PersonChatStat, PersonProfile, PersonSummary } from '../../types';
 import { formatDate } from '../../lib/format';
 import { SpaLink } from '../ui/SpaLink';
 import { LoadingSpinner } from '../ui/States';
+import { useI18n } from '../../i18n';
 
 export interface PersonProfileCardProps {
   person: PersonSummary | PersonProfile;
@@ -21,6 +22,7 @@ export function PersonProfileCard({
   account,
   onBack,
 }: PersonProfileCardProps) {
+  const { t } = useI18n();
   const info = profile ?? person;
   const searchHref = account
     ? `/search?sender_id=${encodeURIComponent(info.id)}&account=${encodeURIComponent(account)}`
@@ -36,7 +38,7 @@ export function PersonProfileCard({
               onClick={onBack}
               data-testid="person-back-button"
               className="lg:hidden ui-btn-ghost p-2 min-h-[38px] min-w-[38px]"
-              aria-label="Back to people list"
+              aria-label={t('people.back')}
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
@@ -79,7 +81,7 @@ export function PersonProfileCard({
       </div>
 
       {chatsLoading ? (
-        <LoadingSpinner label="Loading chats..." />
+        <LoadingSpinner label={t('people.loadingChats')} />
       ) : (
         <div className="divide-y divide-slate-100 dark:divide-slate-800/80 flex-1 min-h-0 overflow-y-auto custom-scroll">
           {chats.map((c) => (

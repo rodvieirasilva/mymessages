@@ -12,6 +12,7 @@ import { MessageCard } from '../MessageCard';
 import { ErrorState, LoadingSpinner } from '../ui/States';
 import { ChatInfoPanel } from './info/ChatInfoPanel';
 import { ParticipantsDrawer } from './ParticipantsDrawer';
+import { useI18n } from '../../i18n';
 
 export interface ChatThreadProps {
   chatId: string;
@@ -28,6 +29,7 @@ export function ChatThread({
   highlightMsgId,
   onBack,
 }: ChatThreadProps) {
+  const { t } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const prevKeyRef = useRef<string | undefined>(undefined);
   const [showParticipants, setShowParticipants] = useState(false);
@@ -131,13 +133,13 @@ export function ChatThread({
               onClick={onBack}
               data-testid="chat-back-button"
               className="md:hidden ui-btn-ghost p-2 min-h-[38px] min-w-[38px]"
-              aria-label="Back to chats"
+              aria-label={t('chat.back')}
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
           )}
           <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-            {activeChat ? activeChat.name || activeChat.remote_id : `Chat ${chatId}`}
+            {activeChat ? activeChat.name || activeChat.remote_id : t('chat.fallbackTitle', { id: chatId ?? '' })}
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -160,7 +162,7 @@ export function ChatThread({
             className={`${showInfo ? 'ui-pill-active' : 'ui-pill border border-slate-300 dark:border-slate-700'} min-h-[36px]`}
           >
             <Info className="h-3.5 w-3.5" />
-            <span>Info</span>
+            <span>{t('common.info')}</span>
           </button>
         </div>
       </div>
@@ -194,9 +196,9 @@ export function ChatThread({
         )}
 
         {chatQuery.isLoading ? (
-          <LoadingSpinner label="Loading messages..." />
+          <LoadingSpinner label={t('chat.loading')} />
         ) : chatQuery.isError ? (
-          <ErrorState message="Failed to load messages." onRetry={() => void chatQuery.refetch()} />
+          <ErrorState message={t('chat.failed')} onRetry={() => void chatQuery.refetch()} />
         ) : messages.length === 0 ? (
           <div
             className="flex-1 flex items-center justify-center text-sm text-slate-500"

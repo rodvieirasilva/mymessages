@@ -16,6 +16,7 @@ import { BootGate } from '../components/layout/BootGate';
 import { NavDrawer } from '../components/layout/NavDrawer';
 import { registerSpaNavigate } from '../components/ui/SpaLink';
 import { ErrorBoundary } from '../components/ui/ErrorBoundary';
+import { I18nProvider } from '../i18n';
 import { useAccountScope } from '../hooks/useAccountScope';
 import { useDebounce } from '../hooks/useDebounce';
 import { useGlobalShortcuts } from '../hooks/useGlobalShortcuts';
@@ -304,8 +305,10 @@ function RootShell() {
 
 export function RootLayout() {
   return (
-    <BootGate>
-      <RootShell />
-    </BootGate>
+    <I18nProvider>
+      <BootGate>
+        <RootShell />
+      </BootGate>
+    </I18nProvider>
   );
 }

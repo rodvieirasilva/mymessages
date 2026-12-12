@@ -6,6 +6,7 @@ import { ChatThread } from '../components/chat/ChatThread';
 import { PageHeader } from '../components/layout/PageHeader';
 import { MessageCard } from '../components/MessageCard';
 import { EmptyState, ErrorState, LoadingSpinner } from '../components/ui/States';
+import { useI18n } from '../i18n';
 import type { ChatSummary, SearchFilters } from '../types';
 
 const PAGE_SIZE = 50;
@@ -27,6 +28,7 @@ export function MessagesPage({
   highlightMsgId,
   onBack,
 }: MessagesPageProps) {
+  const { t } = useI18n();
   const hasSearch =
     Boolean(filters.query.trim()) ||
     Boolean(filters.source) ||
@@ -70,8 +72,8 @@ export function MessagesPage({
       <PageHeader
         testId="content-header"
         icon={<MessageSquare className="h-4 w-4" />}
-        title="Messages"
-        subtitle={hasSearch ? 'Filtered search results' : 'Recent messages across vault'}
+        title={t('page.messages')}
+        subtitle={hasSearch ? t('messages.filteredSubtitle') : t('messages.recentSubtitle')}
         badge={countBadge}
       />
 
@@ -80,16 +82,14 @@ export function MessagesPage({
         className="flex-1 min-h-0 overflow-y-auto custom-scroll p-3 sm:p-5 flex flex-col gap-2.5"
       >
         {searchQuery.isLoading ? (
-          <LoadingSpinner label={hasSearch ? 'Searching vault...' : 'Loading recent messages...'} />
+          <LoadingSpinner label={hasSearch ? t('messages.searching') : t('messages.loadingRecent')} />
         ) : searchQuery.isError ? (
-          <ErrorState message="Search failed." onRetry={() => void searchQuery.refetch()} />
+          <ErrorState message={t('messages.searchFailed')} onRetry={() => void searchQuery.refetch()} />
         ) : messages.length === 0 ? (
           <EmptyState
             testId="empty-state"
             title={
-              hasSearch
-                ? 'No messages matched your search criteria.'
-                : 'No messages stored in this vault yet.'
+              hasSearch ? t('messages.emptyFiltered') : t('messages.emptyVault')
             }
           />
         ) : (
@@ -107,7 +107,7 @@ export function MessagesPage({
                   className="ui-btn-secondary px-4 py-2 text-xs font-semibold flex items-center gap-2"
                 >
                   {searchQuery.isFetchingNextPage && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  {searchQuery.isFetchingNextPage ? 'Loading more...' : 'Load more messages'}
+                  {searchQuery.isFetchingNextPage ? t('messages.loadingMore') : t('messages.loadMore')}
                 </button>
               </div>
             )}

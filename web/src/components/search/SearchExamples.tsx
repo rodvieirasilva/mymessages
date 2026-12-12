@@ -1,5 +1,6 @@
 import { CircleHelp, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { queryExamples, useI18n } from '../../i18n';
 
 export interface SearchExamplesProps {
   /** Fill (and usually submit) the search box with the picked query. */
@@ -7,55 +8,10 @@ export interface SearchExamplesProps {
   className?: string;
 }
 
-interface Example {
-  query: string;
-  label: string;
-}
-
-interface ExampleGroup {
-  title: string;
-  hint?: string;
-  examples: Example[];
-}
-
-export const QUERY_EXAMPLE_GROUPS: ExampleGroup[] = [
-  {
-    title: 'Dates',
-    hint: 'after:/before: accept YYYY-MM-DD (or a unix timestamp). Combine both for a range.',
-    examples: [
-      { query: 'after:2026-01-01', label: 'since Jan 1, 2026' },
-      { query: 'before:2026-06-30', label: 'before Jun 30, 2026' },
-      { query: 'after:2026-11-01 before:2026-12-01', label: 'November 2026' },
-      { query: 'after:2026-12-01 invoice', label: 'text + date together' },
-    ],
-  },
-  {
-    title: 'People & chats',
-    examples: [
-      { query: 'from:Carolina', label: 'from one person' },
-      { query: 'chat:5511999999999@s.whatsapp.net', label: 'one chat (JID or id)' },
-    ],
-  },
-  {
-    title: 'Media & direction',
-    examples: [
-      { query: 'type:image', label: 'images only' },
-      { query: 'has:media', label: 'anything with an attachment' },
-      { query: 'type:document invoice', label: 'documents mentioning invoice' },
-      { query: 'is:outgoing', label: 'sent by you' },
-      { query: 'is:incoming', label: 'received' },
-    ],
-  },
-  {
-    title: 'Source & account',
-    examples: [
-      { query: 'source:telegram', label: 'Telegram only' },
-      { query: 'account:phone_a', label: 'one account' },
-    ],
-  },
-];
+export const QUERY_EXAMPLE_GROUPS = queryExamples;
 
 export function SearchExamples({ onPick, className = '' }: SearchExamplesProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -84,12 +40,12 @@ export function SearchExamples({ onPick, className = '' }: SearchExamplesProps) 
         data-testid="query-examples-button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="Query examples"
+        title={t('examples.button')}
         onClick={() => setOpen(true)}
         className={`ui-btn-ghost p-2 min-h-[40px] min-w-[40px] ${className}`}
       >
         <CircleHelp className="h-4 w-4" />
-        <span className="sr-only">Query examples</span>
+        <span className="sr-only">{t('examples.button')}</span>
       </button>
 
       <dialog
@@ -107,12 +63,12 @@ export function SearchExamples({ onPick, className = '' }: SearchExamplesProps) 
       >
         <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
           <h2 id="query-examples-title" className="text-sm font-semibold">
-            Query examples
+            {t('examples.title')}
           </h2>
           <button
             type="button"
             data-testid="query-examples-close"
-            aria-label="Close query examples"
+            aria-label={t('examples.close')}
             onClick={() => setOpen(false)}
             className="rounded-md p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
@@ -122,9 +78,12 @@ export function SearchExamples({ onPick, className = '' }: SearchExamplesProps) 
 
         <div className="space-y-4 px-4 py-3">
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Click an example to put it in the search box (it opens in search).
-            In the search box, <kbd className="rounded border border-slate-300 px-1 dark:border-slate-600">Enter</kbd> runs the
-            query; combine filters with spaces.
+            {t('examples.introBefore')}
+            {t('examples.introMiddle')}
+            <kbd className="rounded border border-slate-300 px-1 dark:border-slate-600">
+              {t('examples.enterKey')}
+            </kbd>
+            {t('examples.introAfter')}
           </p>
           {QUERY_EXAMPLE_GROUPS.map((group) => (
             <section key={group.title} className="space-y-1.5">

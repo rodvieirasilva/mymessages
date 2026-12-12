@@ -1,5 +1,6 @@
 import type { AccountSummary, SearchFilters } from '../types';
 import { DateRangeRow } from './search/DateRangeRow';
+import { useI18n } from '../i18n';
 
 export interface FacetBarProps {
   filters: SearchFilters;
@@ -57,32 +58,33 @@ function FacetRow({
   );
 }
 
-export function FacetBar({ filters, accounts, onChange }: FacetBarProps) {
+export function FacetBar({ filters, accounts, onChange }: FacetBarProps) {  const { t } = useI18n();
+
   const accountOptions: PillOption[] = [
-    { label: 'All', value: undefined },
+    { label: t('facets.all'), value: undefined },
     ...accounts.map((a) => ({ label: a.display_name || a.alias || a.name, value: a.id })),
   ];
 
   const sourceOptions: PillOption[] = [
-    { label: 'All', value: undefined },
-    { label: 'WhatsApp', value: 'whatsapp' },
-    { label: 'Telegram', value: 'telegram' },
-    { label: 'SMS', value: 'sms' },
-    { label: 'Folder', value: 'folder' },
+    { label: t('facets.all'), value: undefined },
+    { label: t('facets.source.whatsapp'), value: 'whatsapp' },
+    { label: t('facets.source.telegram'), value: 'telegram' },
+    { label: t('facets.source.sms'), value: 'sms' },
+    { label: t('facets.source.folder'), value: 'folder' },
   ];
 
   const mediaOptions: PillOption[] = [
-    { label: 'Any', value: undefined },
-    { label: 'Image', value: 'image' },
-    { label: 'Video', value: 'video' },
-    { label: 'Audio', value: 'audio' },
-    { label: 'Doc', value: 'document' },
+    { label: t('facets.any'), value: undefined },
+    { label: t('facets.media.image'), value: 'image' },
+    { label: t('facets.media.video'), value: 'video' },
+    { label: t('facets.media.audio'), value: 'audio' },
+    { label: t('facets.media.document'), value: 'document' },
   ];
 
   const dirOptions: PillOption[] = [
-    { label: 'All', value: undefined },
-    { label: 'Received', value: 'false' },
-    { label: 'Sent', value: 'true' },
+    { label: t('facets.all'), value: undefined },
+    { label: t('facets.received'), value: 'false' },
+    { label: t('facets.sent'), value: 'true' },
   ];
 
   return (
@@ -92,20 +94,20 @@ export function FacetBar({ filters, accounts, onChange }: FacetBarProps) {
     >
       {accounts.length > 0 && (
         <FacetRow
-          label="Account"
+          label={t('facets.account')}
           options={accountOptions}
           current={filters.account}
           onSelect={(val) => onChange({ account: val, chat_id: undefined })}
         />
       )}
       <FacetRow
-        label="Source"
+        label={t('facets.source')}
         options={sourceOptions}
         current={filters.source}
         onSelect={(val) => onChange({ source: val, chat_id: undefined })}
       />
       <FacetRow
-        label="Media"
+        label={t('facets.media')}
         options={mediaOptions}
         current={filters.media_type}
         onSelect={(val) =>
@@ -113,7 +115,7 @@ export function FacetBar({ filters, accounts, onChange }: FacetBarProps) {
         }
       />
       <FacetRow
-        label="Dir"
+        label={t('facets.direction')}
         options={dirOptions}
         current={filters.is_from_me === undefined ? undefined : String(filters.is_from_me)}
         onSelect={(val) =>

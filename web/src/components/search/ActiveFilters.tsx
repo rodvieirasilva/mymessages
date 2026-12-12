@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import type { SearchFilters } from '../../types';
+import { useI18n } from '../../i18n';
 
 export interface ActiveFiltersProps {
   filters: SearchFilters;
@@ -9,26 +10,27 @@ export interface ActiveFiltersProps {
 }
 
 export function ActiveFilters({ filters, chatLabel, senderLabel, onChange }: ActiveFiltersProps) {
+  const { t } = useI18n();
   const chips: Array<{ key: string; label: string; onClear: () => void }> = [];
 
   if (filters.chat_id) {
     chips.push({
       key: 'chat',
-      label: `In chat: ${chatLabel || filters.chat_id}`,
+      label: t('filters.inChat', { name: chatLabel || filters.chat_id || '' }),
       onClear: () => onChange({ chat_id: undefined }),
     });
   }
   if (filters.sender_id) {
     chips.push({
       key: 'sender',
-      label: `From: ${senderLabel || filters.sender_id}`,
+      label: t('filters.from', { name: senderLabel || filters.sender_id || '' }),
       onClear: () => onChange({ sender_id: undefined }),
     });
   }
   if (filters.source) {
     chips.push({
       key: 'source',
-      label: `Source: ${filters.source}`,
+      label: t('filters.source', { source: filters.source }),
       onClear: () => onChange({ source: undefined }),
     });
   }
@@ -42,7 +44,7 @@ export function ActiveFilters({ filters, chatLabel, senderLabel, onChange }: Act
   if (filters.is_from_me !== undefined) {
     chips.push({
       key: 'dir',
-      label: filters.is_from_me ? 'Sent only' : 'Received only',
+      label: filters.is_from_me ? t('filters.sentOnly') : t('filters.receivedOnly'),
       onClear: () => onChange({ is_from_me: undefined }),
     });
   }
@@ -50,7 +52,7 @@ export function ActiveFilters({ filters, chatLabel, senderLabel, onChange }: Act
     const range = `${filters.from_date || '…'} → ${filters.to_date || '…'}`;
     chips.push({
       key: 'date',
-      label: `Date: ${range}`,
+      label: t('filters.date', { range }),
       onClear: () => onChange({ from_date: undefined, to_date: undefined }),
     });
   }
@@ -88,7 +90,7 @@ export function ActiveFilters({ filters, chatLabel, senderLabel, onChange }: Act
         }
         className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-1.5"
       >
-        Clear filters
+        {t('filters.clear')}
       </button>
     </div>
   );

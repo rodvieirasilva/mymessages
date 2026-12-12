@@ -9,6 +9,7 @@ import { KpiCards } from '../components/dashboard/KpiCards';
 import { PageHeader } from '../components/layout/PageHeader';
 import { SpaLink } from '../components/ui/SpaLink';
 import { ErrorState } from '../components/ui/States';
+import { useI18n } from '../i18n';
 
 export interface DashboardPageProps {
   account?: string;
@@ -16,6 +17,7 @@ export interface DashboardPageProps {
 }
 
 export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) {
+  const { t } = useI18n();
   // Intentionally omit TanStack Query's unmount `signal` so navigating to Chats/Messages/People
   // while Dashboard is loading lets `/v1/stats` finish in the background and populate the cache.
   const { data: stats, isLoading, isError, refetch } = useQuery({
@@ -40,8 +42,8 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
       <div className="ui-page" data-testid="dashboard-loading">
         <PageHeader
           icon={<BarChart3 className="h-4 w-4" />}
-          title="Vault Dashboard"
-          subtitle="Computing vault analytics..."
+          title={t('dashboard.title')}
+          subtitle={t('dashboard.computing')}
         />
         <div className="flex-1 min-h-0 overflow-y-auto custom-scroll p-4 sm:p-6">
           <div className="mx-auto max-w-5xl space-y-5">
@@ -77,7 +79,7 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
     return (
       <ErrorState
         testId="dashboard-error"
-        message="Failed to load vault statistics."
+        message={t('dashboard.failed')}
         onRetry={() => void refetch()}
       />
     );
@@ -93,7 +95,7 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
     <div data-testid="dashboard-view" className="ui-page">
       <PageHeader
         icon={<BarChart3 className="h-4 w-4" />}
-        title="Vault Dashboard"
+        title={t('dashboard.title')}
         subtitle={`v${stats.version} · ${stats.commit} (${stats.build_time})`}
         actions={
           <button
@@ -124,7 +126,7 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
               <span className="text-xs font-medium text-slate-600 dark:text-slate-300 tabular-nums">
                 {ing.scanned_total > 0
                   ? `${ing.processed.toLocaleString()} / ${ing.scanned_total.toLocaleString()} (${pct}%)`
-                  : 'Scanning files...'}
+                  : t('dashboard.scanning')}
                 {' · '}+{ing.newly_indexed.toLocaleString()} new
               </span>
             </div>

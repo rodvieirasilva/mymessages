@@ -6,6 +6,7 @@ import { fetchEmbeddingsProjection, type EmbeddingPoint } from '../api';
 import { PageHeader } from '../components/layout/PageHeader';
 import { EmptyState, ErrorState, LoadingSpinner } from '../components/ui/States';
 import { formatDate } from '../lib/format';
+import { useI18n } from '../i18n';
 
 const SOURCE_COLORS: Record<string, string> = {
   whatsapp: '#22c55e',
@@ -18,6 +19,7 @@ export interface EmbeddingsPageProps {
 }
 
 export function EmbeddingsPage({ account }: EmbeddingsPageProps) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [sourceFilter, setSourceFilter] = useState<string>('');
   const [limit, setLimit] = useState<number>(500);
@@ -49,24 +51,24 @@ export function EmbeddingsPage({ account }: EmbeddingsPageProps) {
     <div data-testid="embeddings-page" className="ui-page">
       <PageHeader
         icon={<Sparkles className="h-4 w-4" />}
-        title="Embeddings"
+        title={t('embeddings.title')}
         subtitle="2D PCA semantic cluster explorer"
         badge={points.length > 0 ? `${points.length.toLocaleString()} pts` : null}
         actions={
           <div className="flex items-center gap-2 text-xs">
             <select
-              aria-label="Filter source"
+              aria-label={t('embeddings.filterSource')}
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
               className="ui-input w-auto min-h-[36px] text-xs"
             >
-              <option value="">All sources</option>
+              <option value="">{t('embeddings.allSources')}</option>
               <option value="whatsapp">WhatsApp</option>
               <option value="telegram">Telegram</option>
               <option value="sms">SMS</option>
             </select>
             <select
-              aria-label="Sample size"
+              aria-label={t('embeddings.sampleSize')}
               value={limit}
               onChange={(e) => setLimit(Number(e.target.value))}
               className="ui-input w-auto min-h-[36px] text-xs"
@@ -83,7 +85,7 @@ export function EmbeddingsPage({ account }: EmbeddingsPageProps) {
         <div className="mx-auto w-full max-w-6xl space-y-4">
         <div className="relative rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           {isLoading ? (
-            <LoadingSpinner label="Computing 2D PCA projection..." />
+            <LoadingSpinner label={t('embeddings.computing')} />
           ) : error ? (
             <ErrorState
               testId="embeddings-error-state"
@@ -93,8 +95,8 @@ export function EmbeddingsPage({ account }: EmbeddingsPageProps) {
           ) : points.length === 0 ? (
             <EmptyState
               icon={<Sparkles className="h-10 w-10" />}
-              title="No embeddings indexed yet."
-              subtitle="Enable [search.vector] in mymessages.toml to build semantic embeddings."
+              title={t('embeddings.empty.title')}
+              subtitle={t('embeddings.empty.subtitle')}
             />
           ) : (
             <svg
@@ -107,7 +109,7 @@ export function EmbeddingsPage({ account }: EmbeddingsPageProps) {
                 <a
                   key={pt.id}
                   href={`/chats/${encodeURIComponent(pt.conversation_id)}`}
-                  aria-label={`Open conversation ${pt.conversation_id}`}
+                  aria-label={t('embeddings.openConversation', { id: pt.conversation_id })}
                   onMouseEnter={() => setHovered(pt)}
                   onMouseLeave={() => setHovered(null)}
                   onFocus={() => setHovered(pt)}
@@ -136,7 +138,7 @@ export function EmbeddingsPage({ account }: EmbeddingsPageProps) {
             <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-950">
               <div className="flex items-center justify-between font-semibold">
                 <span>
-                  {hovered.conversation_name ?? hovered.conversation_id} · {hovered.sender_name ?? 'Unknown'}
+                  {hovered.conversation_name ?? hovered.conversation_id} · {hovered.sender_name ?? t('common.unknown')}
                 </span>
                 <span className="text-slate-400">{formatDate(hovered.timestamp)}</span>
               </div>

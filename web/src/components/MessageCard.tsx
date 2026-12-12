@@ -4,16 +4,18 @@ import { formatDate } from '../lib/format';
 import { linkify } from '../lib/linkify';
 import type { SearchResult } from '../types';
 import { SpaLink } from './ui/SpaLink';
+import { useI18n } from '../i18n';
 
 export interface MessageCardProps {
   msg: SearchResult;
   hideViewInChat?: boolean;
 }
 
-export function MessageCard({ msg, hideViewInChat = false }: MessageCardProps) {
+export function MessageCard({ msg, hideViewInChat = false }: MessageCardProps) {  const { t } = useI18n();
+
   const senderLabel = msg.is_from_me
-    ? 'Me'
-    : msg.sender_name || msg.conversation_name || 'Unknown';
+    ? t('message.me')
+    : msg.sender_name || msg.conversation_name || t('message.unknown');
   const badge =
     msg.source === 'sms' ? 'SMS' : msg.source === 'telegram' ? 'TG' : null;
 

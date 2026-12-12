@@ -1,5 +1,7 @@
 import { X } from 'lucide-react';
 import type { SearchFilters } from '../../types';
+import { useI18n } from '../../i18n';
+import type { MessageKey } from '../../i18n';
 
 export interface DateRangeRowProps {
   from?: string;
@@ -18,14 +20,14 @@ function daysAgo(n: number): string {
   return isoDate(d);
 }
 
-const PRESETS: Array<{ label: string; range: () => Pick<SearchFilters, 'from_date' | 'to_date'> }> = [
-  { label: 'All', range: () => ({ from_date: undefined, to_date: undefined }) },
+const PRESETS: Array<{ labelKey: MessageKey; range: () => Pick<SearchFilters, 'from_date' | 'to_date'> }> = [
+  { labelKey: 'facets.all', range: () => ({ from_date: undefined, to_date: undefined }) },
   {
-    label: 'Today',
+    labelKey: 'date.today',
     range: () => ({ from_date: isoDate(new Date()), to_date: isoDate(new Date()) }),
   },
-  { label: '7d', range: () => ({ from_date: daysAgo(6), to_date: isoDate(new Date()) }) },
-  { label: '30d', range: () => ({ from_date: daysAgo(29), to_date: isoDate(new Date()) }) },
+  { labelKey: 'date.last7', range: () => ({ from_date: daysAgo(6), to_date: isoDate(new Date()) }) },
+  { labelKey: 'date.last30', range: () => ({ from_date: daysAgo(29), to_date: isoDate(new Date()) }) },
 ];
 
 /**
@@ -33,7 +35,8 @@ const PRESETS: Array<{ label: string; range: () => Pick<SearchFilters, 'from_dat
  * Enter in either input applies immediately (blur) and the inputs are
  * inclusive on both ends (`to` covers the whole day server-side).
  */
-export function DateRangeRow({ from, to, onChange }: DateRangeRowProps) {
+export function DateRangeRow({ from, to, onChange }: DateRangeRowProps) {  const { t } = useI18n();
+
   const active = Boolean(from || to);
 
   return (
@@ -43,19 +46,19 @@ export function DateRangeRow({ from, to, onChange }: DateRangeRowProps) {
       data-facet-group="date"
     >
       <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-        Date:
+        {t('facets.date')}:
       </span>
       <div className="flex flex-wrap items-center gap-1">
         {PRESETS.map((p) => {
           const range = p.range();
           const presetActive =
-            p.label === 'All' ? !active : from === range.from_date && to === range.to_date;
+            p.labelKey === 'facets.all' ? !active : from === range.from_date && to === range.to_date;
           return (
             <button
-              key={p.label}
+              key={p.labelKey}
               type="button"
-              data-testid={`facet-date-preset-${p.label.toLowerCase()}`}
-              data-facet-value={p.label.toLowerCase()}
+              data-testid={`facet-date-preset-${p.labelKey.split('.').pop()}`}
+              data-facet-value={p.labelKey.split('.').pop()}
               aria-pressed={presetActive}
               onClick={() => onChange(range)}
               className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors whitespace-nowrap ${
@@ -64,12 +67,12 @@ export function DateRangeRow({ from, to, onChange }: DateRangeRowProps) {
                   : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700'
               }`}
             >
-              {p.label}
+              {t(p.labelKey)}
             </button>
           );
         })}
         <label className="sr-only" htmlFor="facet-date-from">
-          From date
+          {t('date.from')}
         </label>
         <input
           id="facet-date-from"
@@ -87,7 +90,7 @@ export function DateRangeRow({ from, to, onChange }: DateRangeRowProps) {
           –
         </span>
         <label className="sr-only" htmlFor="facet-date-to">
-          To date
+          {t('date.to')}
         </label>
         <input
           id="facet-date-to"
@@ -105,7 +108,7 @@ export function DateRangeRow({ from, to, onChange }: DateRangeRowProps) {
           <button
             type="button"
             data-testid="facet-date-clear"
-            aria-label="Clear date filter"
+            aria-label={t('date.clear')}
             onClick={() => onChange({ from_date: undefined, to_date: undefined })}
             className="rounded-full p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
           >

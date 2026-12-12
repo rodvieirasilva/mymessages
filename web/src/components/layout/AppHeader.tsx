@@ -6,6 +6,7 @@ import { getVersionLabel } from '../../lib/format';
 import type { AccountSummary, AccountTreeNode } from '../../types';
 import { SearchExamples } from '../search/SearchExamples';
 import { AccountSwitcher } from './AccountSwitcher';
+import { useI18n } from '../../i18n';
 
 export interface AppHeaderProps {
   theme: 'dark' | 'light';
@@ -44,7 +45,8 @@ export function AppHeader({
   onSelectAccount,
   ingestion,
   update,
-}: AppHeaderProps) {
+}: AppHeaderProps) {  const { t } = useI18n();
+
   const versionLabel = getVersionLabel();
   const repoUrl = update?.repo_url ?? 'https://github.com/rodvieirasilva/mymessages';
   const currentReleaseUrl = `${repoUrl}/releases/tag/${versionLabel.split(' ')[0]}`;
@@ -59,7 +61,7 @@ export function AppHeader({
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 ui-btn-primary"
       >
-        Skip to main content
+        {t('nav.skipToContent')}
       </a>
       <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 sm:gap-3">
         <div className="flex items-center gap-2 shrink-0">
@@ -67,7 +69,7 @@ export function AppHeader({
             type="button"
             onClick={onOpenNav}
             data-testid="nav-menu-button"
-            aria-label="Open navigation menu"
+            aria-label={t('nav.menu')}
             aria-expanded={navOpen}
             className="ui-btn-ghost p-2 min-h-[40px] min-w-[40px]"
           >
@@ -92,7 +94,7 @@ export function AppHeader({
             target="_blank"
             rel="noopener noreferrer"
             data-testid="version-badge"
-            title={`View ${versionLabel} on GitHub Releases`}
+            title={t('header.versionBadge', { version: versionLabel })}
             className="hidden md:inline-flex items-center rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 transition-colors"
           >
             {versionLabel}
@@ -103,7 +105,7 @@ export function AppHeader({
               target="_blank"
               rel="noopener noreferrer"
               data-testid="update-available-badge"
-              title={`Update available: v${update.latest_version} — run 'mymessages update'`}
+              title={t('header.updateAvailable', { version: update.latest_version ?? '' })}
               className="hidden lg:inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors"
             >
               <ArrowUpCircle className="h-3 w-3" aria-hidden="true" />
@@ -127,7 +129,7 @@ export function AppHeader({
               value={searchValue}
               onChange={(e) => onSearchChange(e.target.value)}
               data-testid="search-input"
-              placeholder="Search people, chats, messages (/)..."
+              placeholder={t('header.searchPlaceholder')}
               className="ui-input min-h-[40px] pl-8 pr-8"
             />
             {searchValue && (
@@ -135,7 +137,7 @@ export function AppHeader({
                 type="button"
                 onClick={onSearchClear}
                 data-testid="clear-search-button"
-                aria-label="Clear search"
+                aria-label={t('header.clearSearch')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
               >
                 <X className="h-3.5 w-3.5" />
@@ -148,7 +150,7 @@ export function AppHeader({
             data-testid="search-button"
             className="ui-btn-primary min-h-[40px] shrink-0"
           >
-            <span className="hidden sm:inline">Search</span>
+            <span className="hidden sm:inline">{t('header.search')}</span>
             <Search className="h-4 w-4 sm:hidden" />
           </button>
         </form>
@@ -177,7 +179,7 @@ export function AppHeader({
             type="button"
             onClick={onToggleTheme}
             data-testid="theme-toggle-button"
-            aria-label="Toggle theme"
+            aria-label={t('header.toggleTheme')}
             className="ui-btn-ghost p-2 min-h-[40px] min-w-[40px]"
           >
             {theme === 'dark' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
