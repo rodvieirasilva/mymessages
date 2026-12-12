@@ -121,10 +121,7 @@ phone = "5511999990000"
     );
 
     // Session/phone equivalence resolution.
-    assert_eq!(
-        cfg.accounts.resolve_account("bob", None),
-        "phone_a"
-    );
+    assert_eq!(cfg.accounts.resolve_account("bob", None), "phone_a");
     assert_eq!(
         cfg.accounts
             .resolve_account("unknown", Some("+55 11 99999-0000")),

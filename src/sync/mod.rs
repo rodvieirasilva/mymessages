@@ -128,6 +128,26 @@ pub fn message_captured(state: &AppState, msg: &CanonicalMessage) -> bool {
         .unwrap_or(false)
 }
 
+/// Remember LID -> phone so future messages resolve without manual config.
+pub fn remember_lid(conn: &Connection, lid: &str, phone: &str, source: &str) -> Result<()> {
+    let phone = crate::models::canonical_phone(phone).unwrap_or_else(|| phone.to_string());
+    conn.execute(
+        "INSERT INTO lid_map (lid, phone, source, updated_at)
+         VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP)
+         ON CONFLICT(lid) DO UPDATE SET
+           phone = excluded.phone, source = excluded.source, updated_at = CURRENT_TIMESTAMP",
+        [lid, &phone, source],
+    )?;
+    Ok(())
+}
+
+pub fn lookup_lid(conn: &Connection, lid: &str) -> Option<String> {
+    conn.query_row("SELECT phone FROM lid_map WHERE lid = ?1", [lid], |r| {
+        r.get(0)
+    })
+    .ok()
+}
+
 pub fn get_checkpoint(conn: &Connection, adapter: &str, scope: &str) -> Result<Option<String>> {
     let mut stmt = conn
         .prepare_cached("SELECT cursor FROM sync_checkpoints WHERE adapter = ?1 AND scope = ?2")?;

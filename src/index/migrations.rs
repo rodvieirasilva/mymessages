@@ -84,6 +84,16 @@ const MIGRATIONS: &[Migration] = &[
     },
 ];
 
+const LID_MAP_SQL: &str = "
+    CREATE TABLE IF NOT EXISTS lid_map (
+        lid TEXT PRIMARY KEY,
+        phone TEXT NOT NULL,
+        source TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+";
+
 const TIMESTAMP_TABLES: &[&str] = &[
     "sources",
     "accounts",
@@ -242,6 +252,18 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             [],
         )?;
     }
+    let v13_done: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 13)",
+        [],
+        |r| r.get(0),
+    )?;
+    if !v13_done {
+        conn.execute_batch(LID_MAP_SQL)?;
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name) VALUES (13, '013_lid_map')",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -258,7 +280,7 @@ mod tests {
             .conn()
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, (MIGRATIONS.len() + 5) as i64);
+        assert_eq!(count, (MIGRATIONS.len() + 6) as i64);
         for table in TIMESTAMP_TABLES {
             assert!(
                 has_column(db.conn(), table, "created_at").unwrap(),

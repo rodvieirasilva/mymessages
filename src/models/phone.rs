@@ -93,11 +93,11 @@ mod tests {
     #[test]
     fn test_canonical_phone_variants() {
         for raw in [
-            "01515997771897",
+            "01111999990000",
             "+551111999990000",
             "+55 11 99999-0000",
             "5511999990000",
-            "15997771897",
+            "11999990000",
         ] {
             assert_eq!(
                 canonical_phone(raw).as_deref(),
@@ -108,9 +108,9 @@ mod tests {
         assert_eq!(canonical_phone("27547").as_deref(), Some("27547"));
         assert_eq!(canonical_phone("abc"), None);
 
-        let variants = phone_variants("01515997771897");
+        let variants = phone_variants("01111999990000");
         assert!(variants.contains(&"5511999990000".to_string()));
-        assert!(variants.contains(&"15997771897".to_string()));
-        assert!(variants.contains(&"97771897".to_string()));
+        assert!(variants.contains(&"11999990000".to_string()));
+        assert!(variants.contains(&"99990000".to_string()));
     }
 }

@@ -138,6 +138,14 @@ mise run web:dev     # Run frontend Vite dev server
      ```
   4. When optimizing slow queries (especially on large DBs over SMB/NAS), prefer materialized trigger-maintained tables (`src/index/materialized.rs`), covering indexes, batched `json_each` hydration (zero N+1 loops), `tokio::task::spawn_blocking` on heavy DB work, bounded `AppState` response caching, and configurable top-K limits in `[search]`.
 
+### Rule 13: Always Fake Phone Numbers and Names
+- **Never use real personal data** in code, tests, fixtures, docs, examples, comments or commit messages. Always use clearly fictional values:
+  - phones: `5511999990000`, `5511888880000`, `+55 11 99999-0000`
+  - names: `Alice`, `Bob`, `Example Corp`
+  - accounts/sessions: `acct_a`, `phone_a`, `device_one`
+- Real numbers, names, accounts and credentials belong only in untracked local configuration on the deployment host (`~/.credentials`, the NAS `mymessages.windows.toml`) - never in the repository.
+- When adding an example or test that needs a phone/name, copy the fake ones above instead of a real contact from the vault.
+
 ---
 
 ## 3. Directory Layout

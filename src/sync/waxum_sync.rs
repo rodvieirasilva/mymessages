@@ -90,6 +90,8 @@ pub fn resolve_lid_conversation(state: &AppState, msg: &mut CanonicalMessage) {
                 .as_ref()
                 .and_then(|c| c.lid_phone_map.get(&lid).cloned())
         })
+        // Learned automatically from previous webhooks or the WhatsApp jid_map.
+        .or_else(|| crate::sync::lookup_lid(conn, &lid))
         .or_else(|| {
             conn.query_row(
                 "SELECT phone_number FROM contacts
@@ -100,6 +102,7 @@ pub fn resolve_lid_conversation(state: &AppState, msg: &mut CanonicalMessage) {
             .ok()
         });
     let Some(phone) = phone else { return };
+    let _ = crate::sync::remember_lid(conn, &lid, &phone, "waxum");
     let pn: Option<(String, Option<String>)> = conn
         .query_row(
             "SELECT remote_id, display_name FROM contacts
@@ -753,10 +756,36 @@ mod tests {
         assert_eq!(msg.conversation_id, "5511888880000@s.whatsapp.net");
         assert_eq!(msg.conversation_name.as_deref(), Some("Alice"));
 
+        // The pair is remembered for later messages and the WhatsApp jid_map.
+        let mapped: String = state
+            .db
+            .lock()
+            .unwrap()
+            .conn()
+            .query_row(
+                "SELECT phone FROM lid_map WHERE lid='136305098883231@lid'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(mapped, "5511888880000");
+
         // Phone from the stored LID contact when the payload has none.
         let mut msg2 = make("136305098883231@lid", None, false);
         resolve_lid_conversation(&state, &mut msg2);
         assert_eq!(msg2.conversation_id, "5511888880000@s.whatsapp.net");
+
+        // Even without the contact phone, the learned lid_map resolves it.
+        state
+            .db
+            .lock()
+            .unwrap()
+            .conn()
+            .execute("UPDATE contacts SET phone_number=NULL", [])
+            .unwrap();
+        let mut msg2b = make("136305098883231@lid", None, false);
+        resolve_lid_conversation(&state, &mut msg2b);
+        assert_eq!(msg2b.conversation_id, "5511888880000@s.whatsapp.net");
 
         // Explicit LID mapping (no stored contact phone needed).
         let mut cfg = AppConfig::default();

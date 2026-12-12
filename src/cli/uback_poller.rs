@@ -159,6 +159,7 @@ fn run_uback_pass_cached(
     let summary = adapter.scan_all_filtered(&existing_hashes)?;
     let scan_ms = t_pass.elapsed().as_millis();
     refresh_conversation_names(st, &adapter.take_chat_names());
+    persist_lid_map(st, &adapter.take_lid_map());
     for w in &summary.warnings {
         warn!("UBack poller warning: {}", w);
     }
@@ -314,6 +315,26 @@ fn media_already_referenced(st: &AppState, msg: &CanonicalMessage) -> bool {
     };
     stmt.exists([ext.to_string_lossy().as_ref()])
         .unwrap_or(false)
+}
+
+/// Persist LID -> phone pairs from the WhatsApp `jid_map` so LID chats resolve
+/// to real contacts without any manual configuration.
+fn persist_lid_map(st: &AppState, pairs: &std::collections::HashMap<String, String>) {
+    if pairs.is_empty() {
+        return;
+    }
+    let Ok(guard) = st.db.lock() else { return };
+    let mut saved = 0usize;
+    for (lid, pn_jid) in pairs {
+        let phone = pn_jid.split('@').next().unwrap_or(pn_jid);
+        if crate::sync::remember_lid(guard.conn(), lid, phone, "uback").is_ok() {
+            saved += 1;
+        }
+    }
+    if saved > 0 {
+        info!("Stored {} LID -> phone mapping(s) from WhatsApp", saved);
+        st.invalidate_cache();
+    }
 }
 
 /// Refresh conversation names from msgstore chat subjects. Only fills missing
@@ -596,6 +617,43 @@ mod tests {
             &state,
             &media_msg("whatsapp:acct:3EB0", path)
         ));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_persist_lid_map() {
+        let dir =
+            std::env::temp_dir().join(format!("mymessages_poller_lids_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(dir.join("messages.sqlite3")).unwrap();
+        let state = AppState::new(db, dir.clone(), AppConfig::default());
+
+        let mut pairs = std::collections::HashMap::new();
+        pairs.insert(
+            "123@lid".to_string(),
+            "5511999999999@s.whatsapp.net".to_string(),
+        );
+        pairs.insert(
+            "456@lid".to_string(),
+            "5511888888888@s.whatsapp.net".to_string(),
+        );
+        persist_lid_map(&state, &pairs);
+        persist_lid_map(&state, &std::collections::HashMap::new());
+
+        {
+            let guard = state.db.lock().unwrap();
+            assert_eq!(
+                crate::sync::lookup_lid(guard.conn(), "123@lid").as_deref(),
+                Some("5511999999999")
+            );
+            assert_eq!(
+                crate::sync::lookup_lid(guard.conn(), "456@lid").as_deref(),
+                Some("5511888888888")
+            );
+            assert_eq!(crate::sync::lookup_lid(guard.conn(), "nope@lid"), None);
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
