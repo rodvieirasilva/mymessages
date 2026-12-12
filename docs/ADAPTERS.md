@@ -84,7 +84,7 @@ WAHA (`devlikeapro/waha`) provides another self-hosted WhatsApp HTTP engine (sup
 ### History Sync (pull)
 `[adapters.waxum.history]` walks `GET /api/v1/sessions/{id}/messages` page by page (newest first) using a per-session cursor stored in the `sync_checkpoints` table, stopping at `days` old or the previous cursor. Sessions can be limited with `accounts`. Webhook and history overlap is deduplicated by message id.
 
-**Cursors and the safe margin.** `sync_checkpoints` is keyed by `(adapter, scope)`: waxum keeps one cursor per session, telegram one per chat plus one for the event log (`<chat>:events`). A pass only commits its cursor after every message in it was processed, and `history.overlap` (default `20`) re-reads that many messages *behind* the cursor on the next pass. Re-reading is free: messages already captured are skipped by id/hash before any media download, so a message indexed just before a crash or a failed cursor write is picked up again instead of being lost.
+**Cursors and the safe margin.** `sync_checkpoints` is keyed by `(adapter, scope)`: waxum keeps one cursor per session, telegram one per chat plus one for the event log (`<chat>:events`). A pass only commits its cursor after every message in it was processed, and `history.overlap` (default `20`) re-reads that many messages *behind* the cursor on the next pass. Re-reading is free: messages already captured are skipped by id/hash before any media download, so a message indexed just before a crash or a failed cursor write is picked up again instead of being lost. If a message in that window still fails to process, the cursor is committed just before it (never past it), so the next pass retries it.
 
 ### Multiple sessions, multiple destinations
 Waxum hosts several sessions (several phones/numbers). Each session can be routed independently:
@@ -101,7 +101,16 @@ media_dir = "./data/media/second_phone"
 enabled = false                       # skip this session entirely
 ```
 
-The effective account is: session override → `[accounts.identities]` (session name or phone) → session id. There is no adapter-wide media dir: each session declares its own destination (falling back to `<data_dir>/media/waxum`), and every configured dir is an allowed media root so attachments stream correctly from all of them.
+The effective account is: session override → `[accounts.identities]` (session name or phone) → session id.
+
+WhatsApp sometimes addresses a *person* by LID instead of their phone number. Map each LID to the phone once and its messages are filed into the person's phone-number conversation:
+
+```toml
+[adapters.waxum.lid_phone_map]
+"136305098883231@lid" = "5511888880000"
+```
+
+`mymessages merge-chat <from-conversation-id> <to-conversation-id>` merges a chat that was already split this way. There is no adapter-wide media dir: each session declares its own destination (falling back to `<data_dir>/media/waxum`), and every configured dir is an allowed media root so attachments stream correctly from all of them.
 
 ### Webhook Registration
 With `register_webhook = true` and `webhook_base_url` set, the server ensures every waxum session has a webhook pointing at `<webhook_base_url><webhook_path>` on startup. Set `webhook_secret_env` to have deliveries HMAC-signed (`X-Webhook-Timestamp` + `X-Webhook-Signature: sha256=<hex>`); the adapter verifies it when configured.

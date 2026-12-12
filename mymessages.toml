@@ -9,6 +9,8 @@ check_for_updates = true         # non-blocking GitHub Releases check (disable f
 response_cache_entries = 64      # Max bounded in-memory HTTP response cache entries (0 = disabled)
 update_check_timeout_seconds = 5 # HTTP timeout (s) for GitHub Releases version check
 update_download_timeout_seconds = 60 # HTTP timeout (s) for binary download in `mymessages update`
+rate_limit_per_second = 0        # Per-IP API rate limit (0 = disabled); health & webhooks are exempt
+rate_limit_burst = 0             # Burst allowance (0 = same as the per-second rate)
 
 # External media path remapping (optional)
 # Use when the indexer and runner (e.g. Docker) mount the same backup folder at different paths:
@@ -144,6 +146,11 @@ overlap = 20                      # safe margin: re-check N messages behind the 
 # [adapters.waxum.sessions.second_phone]
 # account = "other_account"
 # media_dir = "./data/media/second_phone"
+#
+# WhatsApp may address a person by LID instead of the phone number; map it to
+# file those messages in the person's phone-number chat:
+# [adapters.waxum.lid_phone_map]
+# "136305098883231@lid" = "5511888880000"
 
 # Telegram Adapter (telegram-mcp over Streamable HTTP: http://telegram.home.arpa/mcp)
 [adapters.telegram]

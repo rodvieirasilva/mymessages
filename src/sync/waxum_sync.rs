@@ -56,6 +56,57 @@ pub fn session_enabled(cfg: &WaxumAdapterConfig, session_id: &str) -> bool {
         .unwrap_or(true)
 }
 
+/// WhatsApp addresses chats by LID now. For direct chats whose phone is known
+/// (waxum resolves it, or a stored contact has it), route the message to the
+/// phone-number conversation so history stays in a single chat.
+pub fn resolve_lid_conversation(state: &AppState, msg: &mut CanonicalMessage) {
+    if msg.is_group || !msg.conversation_id.ends_with("@lid") {
+        return;
+    }
+    let lid = msg.conversation_id.clone();
+    let Ok(db) = state.db.lock() else { return };
+    let conn = db.conn();
+    // Phone from the payload, an explicit `[adapters.waxum.lid_phone_map]`
+    // entry for this LID, or a stored contact.
+    let phone = msg
+        .sender
+        .phone_number
+        .clone()
+        .or_else(|| {
+            state
+                .config
+                .adapters
+                .waxum
+                .as_ref()
+                .and_then(|c| c.lid_phone_map.get(&lid).cloned())
+        })
+        .or_else(|| {
+            conn.query_row(
+                "SELECT phone_number FROM contacts
+                 WHERE remote_id = ?1 AND phone_number IS NOT NULL LIMIT 1",
+                [&lid],
+                |r| r.get(0),
+            )
+            .ok()
+        });
+    let Some(phone) = phone else { return };
+    let pn: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT remote_id, display_name FROM contacts
+             WHERE (phone_number = ?1 OR remote_id = ?2) AND remote_id LIKE '%@s.whatsapp.net'
+             ORDER BY display_name IS NULL LIMIT 1",
+            rusqlite::params![phone, format!("{}@s.whatsapp.net", phone)],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+    if let Some((pn_jid, name)) = pn {
+        msg.conversation_id = pn_jid;
+        if msg.conversation_name.is_none() {
+            msg.conversation_name = name;
+        }
+    }
+}
+
 /// Download the media pointer of a waxum message (webhook `data.media` or a
 /// history hit's `media`), persist it under `media_dir`, and swap in
 /// zero-duplication attachments. Never fails the message: errors are logged.
@@ -195,6 +246,7 @@ pub(crate) fn run_waxum_history_pass_with_api(
                 msg.account = account.clone();
                 msg.sender.phone_number = accounts.resolve_contact_phone(msg.sender.phone_number.as_deref());
                 msg.set_capture("polling");
+                resolve_lid_conversation(state, &mut msg);
                 if crate::sync::message_captured(state, &msg) {
                     continue;
                 }
@@ -541,6 +593,86 @@ mod tests {
         let third = run_waxum_history_pass_with_api(&state, &overlap_cfg, &AccountsConfig::default(), &api).unwrap();
         assert_eq!(third, 0);
         assert_eq!(media_calls.load(Ordering::SeqCst), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_resolve_lid_conversation_merges_into_phone_chat() {
+        use crate::models::CanonicalParticipant;
+
+        let dir = std::env::temp_dir().join(format!("mymessages_waxum_lid_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = test_state(&dir);
+        {
+            let guard = state.db.lock().unwrap();
+            guard.conn().execute_batch(
+                "INSERT INTO sources (id, name) VALUES ('whatsapp','WhatsApp');
+                 INSERT INTO contacts (id, source_id, account_id, remote_id, display_name, phone_number)
+                   VALUES ('whatsapp:a:136305098883231@lid','whatsapp','a','136305098883231@lid', NULL, '5511888880000'),
+                          ('whatsapp:a:5511888880000@s.whatsapp.net','whatsapp','a','5511888880000@s.whatsapp.net','Alice','5511888880000');",
+            ).unwrap();
+        }
+
+        let make = |chat: &str, phone: Option<&str>, is_group: bool| CanonicalMessage {
+            id: "m1".into(),
+            source: "whatsapp".into(),
+            account: "a".into(),
+            conversation_id: chat.into(),
+            conversation_name: None,
+            is_group,
+            sender: CanonicalParticipant { id: chat.into(), name: None, phone_number: phone.map(str::to_string) },
+            recipients: vec![],
+            timestamp: chrono::Utc::now(),
+            body: Some("oi".into()),
+            attachments: vec![],
+            reply_to_id: None,
+            is_from_me: false,
+            raw_payload: serde_json::json!({}),
+        };
+
+        // LID direct chat with a known phone -> merged into the phone conversation.
+        let mut msg = make("136305098883231@lid", Some("5511888880000"), false);
+        resolve_lid_conversation(&state, &mut msg);
+        assert_eq!(msg.conversation_id, "5511888880000@s.whatsapp.net");
+        assert_eq!(msg.conversation_name.as_deref(), Some("Alice"));
+
+        // Phone from the stored LID contact when the payload has none.
+        let mut msg2 = make("136305098883231@lid", None, false);
+        resolve_lid_conversation(&state, &mut msg2);
+        assert_eq!(msg2.conversation_id, "5511888880000@s.whatsapp.net");
+
+        // Explicit LID mapping (no stored contact phone needed).
+        let mut cfg = AppConfig::default();
+        cfg.adapters.waxum = Some(WaxumAdapterConfig {
+            lid_phone_map: [("999@lid".to_string(), "5511888880000".to_string())].into(),
+            ..Default::default()
+        });
+        let state2 = AppState::new(
+            Database::open(dir.join("db2.sqlite3")).unwrap(),
+            dir.clone(),
+            cfg,
+        );
+        {
+            let guard = state2.db.lock().unwrap();
+            guard.conn().execute_batch(
+                "INSERT INTO sources (id, name) VALUES ('whatsapp','WhatsApp');
+                 INSERT INTO contacts (id, source_id, account_id, remote_id, display_name, phone_number)
+                   VALUES ('whatsapp:a:5511888880000@s.whatsapp.net','whatsapp','a','5511888880000@s.whatsapp.net','Alice',NULL);",
+            ).unwrap();
+        }
+        let mut msg3 = make("999@lid", None, false);
+        resolve_lid_conversation(&state2, &mut msg3);
+        assert_eq!(msg3.conversation_id, "5511888880000@s.whatsapp.net");
+
+        // Groups and already-resolved chats are untouched.
+        let mut group = make("120363@g.us", Some("5511888880000"), true);
+        resolve_lid_conversation(&state, &mut group);
+        assert_eq!(group.conversation_id, "120363@g.us");
+        let mut normal = make("5511888880000@s.whatsapp.net", Some("5511888880000"), false);
+        resolve_lid_conversation(&state, &mut normal);
+        assert_eq!(normal.conversation_id, "5511888880000@s.whatsapp.net");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

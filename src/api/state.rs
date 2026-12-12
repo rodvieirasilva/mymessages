@@ -78,6 +78,7 @@ pub struct AppState {
     pub ingestion: Arc<Mutex<IngestionStatus>>,
     pub db_dirty: Arc<AtomicBool>,
     pub metrics: Arc<MetricsRegistry>,
+    pub rate_limiter: Arc<crate::api::rate_limit::RateLimiter>,
     pub update_status: Arc<Mutex<crate::cli::update::UpdateStatus>>,
 }
 
@@ -108,6 +109,7 @@ impl AppState {
             config.observability.max_slow_samples,
         ));
         let response_cache_entries = config.server.response_cache_entries;
+        let config_rate_limit = (config.server.rate_limit_per_second, config.server.rate_limit_burst);
         let initial_update = if crate::cli::update::debug_forced_latest_version().is_some() {
             crate::cli::update::check_for_update(&config.server.update_repo, None, None)
                 .unwrap_or_else(|_| {
@@ -135,6 +137,10 @@ impl AppState {
             })),
             db_dirty: Arc::new(AtomicBool::new(false)),
             metrics,
+            rate_limiter: Arc::new(crate::api::rate_limit::RateLimiter::new(
+                config_rate_limit.0,
+                config_rate_limit.1,
+            )),
             update_status: Arc::new(Mutex::new(initial_update)),
         }
     }

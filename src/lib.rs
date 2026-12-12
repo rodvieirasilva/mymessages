@@ -13,14 +13,10 @@ use clap::Parser;
 use crate::cli::{execute_command, Cli};
 
 pub async fn run_app() -> Result<()> {
+    let cli = Cli::parse();
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info".into()),
-        )
+        .with_env_filter(tracing_subscriber::EnvFilter::new(cli.log_filter()))
         .init();
-
-    let cli = Cli::parse();
     execute_command(cli.command).await
 }

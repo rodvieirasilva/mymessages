@@ -263,6 +263,53 @@ pub async fn execute_command(command: Commands) -> Result<()> {
             crate::index::materialized::backfill_materialized_stats(db.conn())?;
             println!("Repaired {} message timestamp(s) ({} ms, {} us); stats rebuilt", millis + micros, millis, micros);
         }
+
+        Commands::MergeChat { from, to, config, dry_run } => {
+            let cfg = AppConfig::load_or_default(config.as_deref());
+            let db_path = cfg
+                .get_storage_path("sqlite")
+                .unwrap_or_else(|| PathBuf::from("./data/messages.sqlite3"));
+            if !db_path_exists(&db_path) {
+                println!("No database found at {:?}", db_path);
+                return Ok(());
+            }
+            let db = Database::open(&db_path)?;
+            let count: i64 = db.conn().query_row(
+                "SELECT count(*) FROM messages WHERE conversation_id = ?1",
+                [&from],
+                |r| r.get(0),
+            )?;
+            let target_exists: bool = db.conn().query_row(
+                "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = ?1)",
+                [&to],
+                |r| r.get(0),
+            )?;
+            if !target_exists {
+                anyhow::bail!("target conversation {:?} does not exist", to);
+            }
+            if dry_run {
+                println!("{} message(s) would move from {} to {}", count, from, to);
+                return Ok(());
+            }
+            let moved = db
+                .conn()
+                .execute("UPDATE messages SET conversation_id = ?2 WHERE conversation_id = ?1", [&from, &to])?;
+            db.conn().execute("DELETE FROM conversations WHERE id = ?1", [&from])?;
+            crate::index::materialized::backfill_materialized_stats(db.conn())?;
+            println!("Moved {} message(s) from {} to {}; stats rebuilt", moved, from, to);
+        }
+
+        Commands::Completions { shell } => {
+            use clap::CommandFactory;
+            let mut cmd = crate::cli::Cli::command();
+            clap_complete::generate(shell, &mut cmd, "mymessages", &mut std::io::stdout());
+        }
+
+        Commands::Man => {
+            use clap::CommandFactory;
+            let cmd = crate::cli::Cli::command();
+            clap_mangen::Man::new(cmd).render(&mut std::io::stdout())?;
+        }
     }
 
     Ok(())

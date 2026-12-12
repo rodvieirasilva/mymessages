@@ -32,8 +32,12 @@ pub fn canonical_phone(raw: &str) -> Option<String> {
         return Some(format!("55{}", stripped));
     }
     if stripped.len() > 13 {
-        let tail = &stripped[stripped.len() - 11..];
-        return Some(format!("55{}", tail));
+        if stripped.starts_with("55") {
+            let tail = &stripped[stripped.len() - 11..];
+            return Some(format!("55{}", tail));
+        }
+        // Not a Brazilian number (e.g. a LID or an international number): keep as-is.
+        return Some(stripped.to_string());
     }
     Some(stripped.to_string())
 }

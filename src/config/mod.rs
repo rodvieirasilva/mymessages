@@ -47,6 +47,12 @@ pub struct ServerConfig {
     /// HTTP timeout in seconds when downloading a release binary during `mymessages update` (default 60).
     #[serde(default = "default_update_download_timeout_seconds")]
     pub update_download_timeout_seconds: u64,
+    /// Max API requests per second per client IP (`0` = disabled).
+    #[serde(default)]
+    pub rate_limit_per_second: u32,
+    /// Burst allowance for the rate limiter (defaults to the per-second rate).
+    #[serde(default)]
+    pub rate_limit_burst: u32,
 }
 
 impl Default for ServerConfig {
@@ -63,6 +69,8 @@ impl Default for ServerConfig {
             response_cache_entries: default_response_cache_entries(),
             update_check_timeout_seconds: default_update_check_timeout_seconds(),
             update_download_timeout_seconds: default_update_download_timeout_seconds(),
+            rate_limit_per_second: 0,
+            rate_limit_burst: 0,
         }
     }
 }

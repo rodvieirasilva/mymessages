@@ -271,6 +271,7 @@ pub async fn waxum_webhook_handler(
         .accounts
         .resolve_contact_phone(msg.sender.phone_number.as_deref());
     msg.set_capture("webhook");
+    crate::sync::waxum_sync::resolve_lid_conversation(&state, &mut msg);
 
     // Download media in the background thread pool so the webhook stays responsive.
     if cfg.download_media {

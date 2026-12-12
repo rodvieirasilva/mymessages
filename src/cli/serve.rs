@@ -216,7 +216,8 @@ where
             }
             let path = req.uri().path();
             let elapsed_ms = t_start.elapsed().as_millis() as u64;
-            if path == "/health" || path == "/v1/health" || path == "/api/v1/health" {
+            if path == "/health" || path == "/v1/health" || path == "/api/v1/health"
+                || path == "/healthz" || path == "/readyz" {
                 return (
                     axum::http::StatusCode::OK,
                     axum::Json(serde_json::json!({
@@ -254,9 +255,12 @@ where
         }
     });
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown)
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await?;
 
     info!("Shutting down cleanly: persisting SQLite DB and cleaning temp files...");
     let shutdown_state_opt = shutdown_state_slot.lock().ok().and_then(|mut g| g.take());

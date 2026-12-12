@@ -34,6 +34,16 @@ describe('api module', () => {
     globalThis.fetch = originalFetch;
   });
 
+  it('surfaces RFC 9457 problem details in API errors', async () => {
+    (globalThis.fetch as any).mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      headers: { get: () => 'application/problem+json' },
+      json: async () => ({ title: 'Forbidden', detail: 'adapter is disabled', status: 403 }),
+    });
+    await expect(searchMessages({ query: 'x' })).rejects.toThrow('adapter is disabled');
+  });
+
   it('builds attachment url', () => {
     expect(getAttachmentUrl('att_123/xyz')).toBe('/v1/attachments/att_123%2Fxyz');
   });

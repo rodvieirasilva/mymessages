@@ -169,6 +169,11 @@ pub struct WaxumAdapterConfig {
     /// Per-session destinations (account + media dir), keyed by waxum session id/name.
     #[serde(default)]
     pub sessions: std::collections::BTreeMap<String, WaxumSessionConfig>,
+    /// WhatsApp LID -> phone number of the same person, e.g.
+    /// `"136305098883231@lid" = "5511888880000"`. Used to file LID messages into
+    /// the person's phone-number conversation instead of a separate chat.
+    #[serde(default)]
+    pub lid_phone_map: std::collections::BTreeMap<String, String>,
 }
 
 fn default_ignored_chats() -> Vec<String> {
@@ -197,6 +202,7 @@ impl Default for WaxumAdapterConfig {
             ignored_chats: default_ignored_chats(),
             webhook_base_url: None,
             sessions: Default::default(),
+            lid_phone_map: Default::default(),
         }
     }
 }

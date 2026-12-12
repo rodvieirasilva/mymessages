@@ -146,3 +146,16 @@ magick /tmp/mm-fav-16.png /tmp/mm-fav-32.png /tmp/mm-fav-48.png web/public/favic
 rsvg-convert -w 180 -h 180 web/public/logo.svg -o web/public/apple-touch-icon.png
 rm -f /tmp/mm-fav-16.png /tmp/mm-fav-32.png /tmp/mm-fav-48.png
 """
+
+[tasks.dupes]
+description = "Alias for lint:dup - copy/paste detection"
+depends = ["lint:dup"]
+
+[tasks."test:e2e"]
+description = "Run end-to-end integration tests (alias of e2e)"
+depends = ["web:build"]
+run = "cargo test --test e2e_*"
+
+[tasks.check]
+description = "Run all pre-commit checks (lint, unit/integration tests, e2e)"
+depends = ["lint", "test", "e2e"]

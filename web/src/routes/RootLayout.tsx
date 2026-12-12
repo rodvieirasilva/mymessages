@@ -15,6 +15,7 @@ import { AppHeader } from '../components/layout/AppHeader';
 import { BootGate } from '../components/layout/BootGate';
 import { NavDrawer } from '../components/layout/NavDrawer';
 import { registerSpaNavigate } from '../components/ui/SpaLink';
+import { ErrorBoundary } from '../components/ui/ErrorBoundary';
 import { useAccountScope } from '../hooks/useAccountScope';
 import { useDebounce } from '../hooks/useDebounce';
 import { useGlobalShortcuts } from '../hooks/useGlobalShortcuts';
@@ -291,7 +292,9 @@ function RootShell() {
                 }}
               />
             )}
-            <Outlet />
+            <ErrorBoundary>
+              <Outlet />
+            </ErrorBoundary>
           </main>
         </div>
       </div>

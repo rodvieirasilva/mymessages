@@ -99,6 +99,7 @@ fn pull_history(
     let overlap = cfg.history.overlap as i64;
     let mut after = checkpoint.map(|c| (c - overlap).max(0));
     let mut newest = checkpoint;
+    let mut failed_min: Option<i64> = None;
     let mut indexed = 0usize;
     for _ in 0..100 {
         let text = mcp.call_tool(
@@ -129,7 +130,12 @@ fn pull_history(
             match process_record(state, cfg, mcp, adapter, account, accounts, record, media_dir) {
                 Ok(Some(n)) => indexed += n,
                 Ok(None) => {}
-                Err(e) => warn!("telegram message {} failed: {}", record.get("id").map(|v| v.to_string()).unwrap_or_default(), e),
+                Err(e) => {
+                    warn!("telegram message {} failed: {}", record.get("id").map(|v| v.to_string()).unwrap_or_default(), e);
+                    if let Some(id) = record.get("id").and_then(|v| v.as_i64()) {
+                        failed_min = Some(failed_min.map_or(id, |m: i64| m.min(id)));
+                    }
+                }
             }
         }
         after = page
@@ -142,8 +148,17 @@ fn pull_history(
         }
     }
     if let Some(id) = newest {
+        // A failed message rewinds the cursor just before it, so the next pass
+        // retries it instead of silently moving past it.
+        let cursor = next_cursor(id, failed_min);
+        if cursor < id {
+            warn!(
+                "telegram cursor for {} moved back to {} (failed at {})",
+                chat, cursor, failed_min.unwrap_or(0)
+            );
+        }
         let db = state.db.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
-        set_checkpoint(db.conn(), "telegram", chat, &id.to_string())?;
+        set_checkpoint(db.conn(), "telegram", chat, &cursor.to_string())?;
     }
     Ok(indexed)
 }
@@ -191,6 +206,7 @@ fn pull_events(
         .unwrap_or_default();
     let mut indexed = 0usize;
     let mut last_seq = seq;
+    let mut had_failure = false;
     for event in &events {
         if let Some(seq) = event.get("seq").and_then(|s| s.as_i64()) {
             last_seq = last_seq.max(seq);
@@ -207,8 +223,15 @@ fn pull_events(
         match process_record(state, cfg, mcp, adapter, account, accounts, &record, media_dir) {
             Ok(Some(n)) => indexed += n,
             Ok(None) => {}
-            Err(e) => warn!("telegram event failed: {}", e),
+            Err(e) => {
+                warn!("telegram event failed: {}", e);
+                had_failure = true;
+            }
         }
+    }
+    if had_failure {
+        // Keep the old cursor so the failed event is retried on the next pass.
+        return Ok(indexed);
     }
     // The server reports the log head even when nothing matched this chat.
     if let Some(server_last) = page.get("last_seq").and_then(|v| v.as_i64()) {
@@ -228,6 +251,15 @@ fn pull_events(
         set_checkpoint(db.conn(), "telegram", &scope, &format!("{}:{}", boot, last_seq))?;
     }
     Ok(indexed)
+}
+
+/// Cursor to commit after a pass: the newest message, or just before the
+/// oldest failed one so the next pass retries it.
+fn next_cursor(newest: i64, failed_min: Option<i64>) -> i64 {
+    match failed_min {
+        Some(failed) => newest.min(failed.saturating_sub(1).max(0)),
+        None => newest,
+    }
 }
 
 fn record_date(record: &Value) -> Option<chrono::DateTime<chrono::Utc>> {
@@ -595,5 +627,13 @@ mod tests {
     fn test_ensure_telegram_events_skips_without_https_callback() {
         let cfg = TelegramAdapterConfig::default();
         assert!(!ensure_telegram_events(&cfg).unwrap());
+    }
+
+    #[test]
+    fn test_next_cursor_rewinds_to_failed_message() {
+        assert_eq!(next_cursor(7, None), 7);
+        assert_eq!(next_cursor(7, Some(6)), 5);
+        assert_eq!(next_cursor(7, Some(3)), 2);
+        assert_eq!(next_cursor(7, Some(0)), 0);
     }
 }

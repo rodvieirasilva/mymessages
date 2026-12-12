@@ -14,11 +14,47 @@ pub use handlers::execute_command;
 #[command(
     name = "mymessages",
     version = concat!(env!("CARGO_PKG_VERSION"), " (", env!("MYMESSAGES_BUILD_TIME"), " · ", env!("MYMESSAGES_GIT_SHA"), ")"),
+    long_version = concat!(
+        env!("CARGO_PKG_VERSION"), " (", env!("MYMESSAGES_BUILD_TIME"), " · ", env!("MYMESSAGES_GIT_SHA"), ")\n",
+        "https://github.com/rodvieirasilva/mymessages"
+    ),
     about = "Local-first personal messaging vault and search engine"
 )]
 pub struct Cli {
+    /// Suppress non-error output.
+    #[arg(short, long, global = true)]
+    pub quiet: bool,
+
+    /// Verbose (debug) logging to stderr.
+    #[arg(short, long, global = true)]
+    pub verbose: bool,
+
+    /// Disable ANSI colors and interactive formatting.
+    #[arg(long, global = true)]
+    pub no_color: bool,
+
+    /// Explicit log level (silent|error|warn|info|debug|trace); overrides -q/-v.
+    #[arg(long, global = true, env = "MYMESSAGES_LOG_LEVEL")]
+    pub log_level: Option<String>,
+
     #[command(subcommand)]
     pub command: Commands,
+}
+
+impl Cli {
+    /// Effective tracing filter from `--log-level` > `--quiet`/`--verbose` > `RUST_LOG` > `info`.
+    pub fn log_filter(&self) -> String {
+        if let Some(level) = &self.log_level {
+            return level.clone();
+        }
+        if self.quiet {
+            return "error".to_string();
+        }
+        if self.verbose {
+            return "debug".to_string();
+        }
+        std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_string())
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -199,6 +235,31 @@ pub enum Commands {
         #[arg(long, default_value_t = false)]
         dry_run: bool,
     },
+
+    /// Merge one conversation into another (moves messages, removes the empty chat)
+    MergeChat {
+        /// Conversation id to move messages from
+        from: String,
+        /// Conversation id to move messages into
+        to: String,
+
+        #[arg(short, long, env = "MYMESSAGES_CONFIG")]
+        config: Option<PathBuf>,
+
+        /// Only report how many messages would move
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+    },
+
+    /// Print shell completions to stdout
+    Completions {
+        /// Shell to generate completions for
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
+
+    /// Print the man page to stdout
+    Man,
 }
 
 #[derive(Subcommand, Debug)]
@@ -247,6 +308,16 @@ pub enum StorageCommands {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_log_filter_precedence() {
+        let parse = |args: &[&str]| Cli::parse_from(args);
+        assert_eq!(parse(&["mymessages", "stats"]).log_filter(), std::env::var("RUST_LOG").unwrap_or_else(|_| "info".into()));
+        assert_eq!(parse(&["mymessages", "-q", "stats"]).log_filter(), "error");
+        assert_eq!(parse(&["mymessages", "--verbose", "stats"]).log_filter(), "debug");
+        assert_eq!(parse(&["mymessages", "-q", "-v", "--log-level", "trace", "stats"]).log_filter(), "trace");
+        assert!(parse(&["mymessages", "--no-color", "stats"]).no_color);
+    }
 
     #[test]
     fn test_cli_parsing() {

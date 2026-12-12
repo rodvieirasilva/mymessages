@@ -12,6 +12,8 @@ pub mod mcp;
 pub mod metrics;
 pub mod openapi;
 pub mod people;
+pub mod problem;
+pub mod rate_limit;
 pub mod search;
 pub mod search_facets;
 pub mod state;
@@ -56,6 +58,8 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
 
     let api_routes = Router::new()
         .route("/health", get(health::health_handler))
+        .route("/healthz", get(health::health_handler))
+        .route("/readyz", get(health::health_handler))
         .route("/bootstrap", get(bootstrap::bootstrap_handler))
         .route("/stats", get(stats::stats_handler))
         .route("/stats/activity", get(stats::stats_activity_handler))
@@ -85,12 +89,19 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
 
     let app = Router::new()
         .route("/health", get(health::health_handler))
+        .route("/healthz", get(health::health_handler))
+        .route("/readyz", get(health::health_handler))
         .route("/bootstrap", get(bootstrap::bootstrap_handler))
         .route("/metrics", get(metrics::prometheus_metrics_handler))
         .nest("/v1", api_routes.clone())
         .nest("/api/v1", api_routes)
         // Webhook media payloads (base64) can be large; cap everything at 32 MiB.
         .layer(RequestBodyLimitLayer::new(32 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(problem::problem_details_middleware))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            rate_limit::rate_limit_middleware,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             timing::api_timing_middleware,
@@ -128,7 +139,15 @@ mod tests {
         let router = create_router(state, None);
 
         // 1. Versioned routes (/v1) and legacy (/api/v1)
-        for path in ["/v1/chats", "/api/v1/chats", "/v1/search?query=hello", "/v1/chats/chat_test/messages"] {
+        for path in [
+            "/v1/chats",
+            "/api/v1/chats",
+            "/v1/search?query=hello",
+            "/v1/chats/chat_test/messages",
+            "/healthz",
+            "/readyz",
+            "/v1/healthz",
+        ] {
             let req = Request::builder().uri(path).body(Body::empty()).unwrap();
             let resp = router.clone().oneshot(req).await.unwrap();
             assert_eq!(resp.status(), StatusCode::OK, "Failed on route {}", path);
@@ -165,5 +184,35 @@ mod tests {
         let css_req = Request::builder().uri("/swagger-ui/swagger-ui.css").body(Body::empty()).unwrap();
         let css_resp = router.oneshot(css_req).await.unwrap();
         assert_eq!(css_resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_rate_limit_middleware_throttles_api_but_not_health_or_webhooks() {
+        let db = Database::in_memory().unwrap();
+        let mut cfg = AppConfig::default();
+        cfg.server.rate_limit_per_second = 1;
+        cfg.server.rate_limit_burst = 1;
+        let state = AppState::new(db, std::env::temp_dir(), cfg);
+        let router = create_router(state, None);
+
+        let call = |method: &str, path: &str| {
+            let router = router.clone();
+            let method = method.to_string();
+            let path = path.to_string();
+            async move {
+                let req = Request::builder().method(method.as_str()).uri(path).body(Body::empty()).unwrap();
+                router.oneshot(req).await.unwrap()
+            }
+        };
+
+        // One token: the first API call passes, the next is throttled.
+        assert_eq!(call("GET", "/v1/chats").await.status(), StatusCode::OK);
+        let throttled = call("GET", "/v1/chats").await;
+        assert_eq!(throttled.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(throttled.headers().get("retry-after").unwrap(), "1");
+
+        // Health and webhook receivers are exempt from the bucket.
+        assert_eq!(call("GET", "/health").await.status(), StatusCode::OK);
+        assert_ne!(call("GET", "/v1/webhook/waxum").await.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 }

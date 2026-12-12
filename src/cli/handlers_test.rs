@@ -203,3 +203,77 @@ async fn test_cli_repair_timestamps_command() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_cli_merge_chat() {
+    let dir = std::env::temp_dir().join(format!("mymessages_cli_merge_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let (cfg_path, db_path) = setup_vault(&dir);
+
+    // A second conversation with its own message.
+    {
+        let mut db = Database::open(&db_path).unwrap();
+        let msg = CanonicalMessage {
+            id: "msg_other_chat".into(),
+            source: "whatsapp".into(),
+            account: "acct_a".into(),
+            conversation_id: "chat_2".into(),
+            conversation_name: Some("Other".into()),
+            is_group: false,
+            sender: CanonicalParticipant { id: "u2".into(), name: Some("Bob".into()), phone_number: None },
+            recipients: vec![],
+            timestamp: Utc::now(),
+            body: Some("second chat".into()),
+            attachments: vec![],
+            reply_to_id: None,
+            is_from_me: false,
+            raw_payload: serde_json::json!({}),
+        };
+        index_message(db.conn_mut(), &msg, "hash_other", "").unwrap();
+    }
+
+    let from = "whatsapp:acct_a:chat_2";
+    let to = "whatsapp:acct_a:chat_1";
+    execute_command(Commands::MergeChat {
+        from: from.into(),
+        to: to.into(),
+        config: Some(cfg_path.clone()),
+        dry_run: true,
+    })
+    .await
+    .unwrap();
+
+    execute_command(Commands::MergeChat {
+        from: from.into(),
+        to: to.into(),
+        config: Some(cfg_path.clone()),
+        dry_run: false,
+    })
+    .await
+    .unwrap();
+
+    let db = Database::open(&db_path).unwrap();
+    let moved: i64 = db
+        .conn()
+        .query_row("SELECT count(*) FROM messages WHERE conversation_id = ?1", [to], |r| r.get(0))
+        .unwrap();
+    assert_eq!(moved, 3);
+    let old: i64 = db
+        .conn()
+        .query_row("SELECT count(*) FROM conversations WHERE id = ?1", [from], |r| r.get(0))
+        .unwrap();
+    assert_eq!(old, 0);
+
+    // Unknown target is an error.
+    let err = execute_command(Commands::MergeChat {
+        from: from.into(),
+        to: "whatsapp:acct_a:nope".into(),
+        config: Some(cfg_path),
+        dry_run: false,
+    })
+    .await;
+    assert!(err.is_err());
+
+    let _ = fs::remove_dir_all(&dir);
+}

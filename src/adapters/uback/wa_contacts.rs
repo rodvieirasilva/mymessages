@@ -39,10 +39,15 @@ pub fn read_wa_contacts(wa_db_path: &Path) -> Result<HashMap<String, WaContact>>
 
     for row in rows.flatten() {
         let (jid, display_name, number) = row;
-        let phone_number = number
-            .as_deref()
-            .and_then(crate::models::canonical_phone)
-            .or_else(|| crate::models::canonical_phone(&jid));
+        // A LID is a linked-device identifier, never a phone number.
+        let phone_number = if jid.ends_with("@lid") {
+            None
+        } else {
+            number
+                .as_deref()
+                .and_then(crate::models::canonical_phone)
+                .or_else(|| crate::models::canonical_phone(&jid))
+        };
         contacts.insert(
             jid,
             WaContact {
