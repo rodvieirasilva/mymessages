@@ -30,6 +30,9 @@ export const en = {
   'header.search': 'Search',
   'header.clearSearch': 'Clear search',
   'header.toggleTheme': 'Toggle theme',
+  'header.syncing': 'Sync in progress - view dashboard',
+  'header.syncingLabel': 'Syncing',
+  'nav.breadcrumb': 'Breadcrumb',
   'header.versionBadge': 'View {version} on GitHub Releases',
   'header.updateAvailable': 'Update available: v{version} - run \'mymessages update\'',
 
@@ -137,11 +140,86 @@ export const en = {
 
   // Account switcher & boot gate
   'accounts.all': 'All Accounts',
+  'accounts.list': 'Accounts',
   'accounts.expand': 'Expand {label}',
   'accounts.collapse': 'Collapse {label}',
   'boot.checkService': 'Check that the mymessages service is running and reachable.',
   'boot.failedAccounts': 'Failed to load vault accounts from the server.',
   'boot.loadingAccounts': 'Loading accounts...',
+
+
+  // Splash / boot
+  'splash.unreachable': 'Unable to reach the mymessages server',
+  'splash.initializing': 'Initializing ({phase})...',
+
+  // Error boundary
+  'errors.title': 'Something went wrong',
+  'errors.retry': 'Try again',
+
+  // Chats page
+  'chats.pageTitle': 'Chats',
+  'chats.browse': 'Browse and open conversations',
+  'chats.select.title': 'Select a chat',
+  'chats.select.subtitle': 'Choose any conversation on the left to browse messages.',
+
+  // People page
+  'people.title': 'People',
+  'people.subtitle': 'Contacts ranked by activity or name',
+  'people.filterAria': 'Filter contacts by name or phone',
+  'people.filterPlaceholder': 'Filter by name or phone...',
+  'people.sortAria': 'Sort contacts',
+  'people.sort.messages': 'Most messages',
+  'people.sort.chats': 'Most chats',
+  'people.sort.name': 'Name (A-Z)',
+  'people.loading': 'Loading people...',
+  'people.failed': 'Failed to load contacts.',
+  'people.select.title': 'Select a person',
+  'people.select.subtitle': 'Click any contact on the left to see their summary, chats, and message counts.',
+
+  // Dashboard charts
+  'dashboard.hoverBar': 'Hover or tap a bar',
+
+  // Chat info
+  'chatInfo.title': 'Chat Info',
+  'chatInfo.props': 'Chat properties and statistics',
+  'chatInfo.close': 'Close chat info',
+  'chatInfo.sections': 'Chat info sections',
+  'chatInfo.overview': 'Overview',
+  'chatInfo.participantsTab': 'Participants',
+  'chatInfo.activity': 'Activity',
+  'chatInfo.loading': 'Loading chat stats...',
+  'chatInfo.failed': 'Failed to load chat info.',
+  'chatInfo.unknown': 'Unknown',
+  'chatInfo.groupChat': 'Group chat',
+  'chatInfo.directChat': 'Direct chat',
+  'chatInfo.type': 'Type',
+  'chatInfo.group': 'Group',
+  'chatInfo.direct': 'Direct',
+  'chatInfo.source': 'Source',
+  'chatInfo.account': 'Account',
+  'chatInfo.created': 'Created',
+  'chatInfo.firstMessage': 'First message',
+  'chatInfo.lastMessage': 'Last message',
+  'chatInfo.historySpan': 'History span',
+  'chatInfo.days': '{count} days',
+  'chatInfo.busiestDay': 'Busiest day',
+  'chatInfo.noParticipantMessages': 'No participant messages recorded in this chat.',
+  'chatInfo.leaderboard': 'Leaderboard ({count})',
+  'chatInfo.others': 'Others ({count})',
+  'chatInfo.messageShare': 'Message Share by Participant',
+  'chatInfo.mediaTypes': 'Media Types',
+  'chatInfo.mediaType.image': 'Image',
+  'chatInfo.mediaType.audio': 'Audio',
+  'chatInfo.mediaType.video': 'Video',
+  'chatInfo.mediaType.document': 'Document',
+  'chatInfo.mediaType.sticker': 'Sticker',
+  'chatInfo.mediaType.other': 'Other',
+
+  // API client
+  'api.requestFailed': 'Request failed',
+  'api.searchFailed': 'Search failed',
+  'api.facetsFailed': 'Failed to fetch search facets',
+  'api.globalSearchFailed': 'Global search failed',
 
   // Messages / chat list
   'messages.title': 'Messages',

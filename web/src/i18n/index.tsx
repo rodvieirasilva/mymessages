@@ -35,6 +35,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
+/** Translate outside React (class components, api modules). */
+export function translate(key: MessageKey, vars?: Record<string, string | number>): string {
+  return interpolate(en[key] ?? key, vars);
+}
+
 export function useI18n(): I18nValue {
   return useContext(I18nContext);
 }

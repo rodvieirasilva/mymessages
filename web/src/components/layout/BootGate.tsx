@@ -3,8 +3,10 @@ import type { ReactNode } from 'react';
 import { fetchAccounts, fetchAccountTree, fetchBootstrap, fetchHealth } from '../../api';
 import { queryKeys } from '../../api/queries';
 import { SplashScreen } from './SplashScreen';
+import { useI18n } from '../../i18n';
 
 export function BootGate({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
@@ -39,7 +41,7 @@ export function BootGate({ children }: { children: ReactNode }) {
     const msg =
       healthQuery.error instanceof Error
         ? healthQuery.error.message
-        : 'Check that the mymessages service is running and reachable.';
+        : t('boot.checkService');
     return <SplashScreen error={msg} onRetry={() => void healthQuery.refetch()} />;
   }
 
@@ -51,7 +53,7 @@ export function BootGate({ children }: { children: ReactNode }) {
     const msg =
       bootstrapQuery.error instanceof Error
         ? bootstrapQuery.error.message
-        : 'Failed to load vault accounts from the server.';
+        : t('boot.failedAccounts');
     return <SplashScreen error={msg} onRetry={() => void bootstrapQuery.refetch()} />;
   }
 
@@ -61,7 +63,7 @@ export function BootGate({ children }: { children: ReactNode }) {
         health={{
           status: 'loading',
           phase: 'loading_accounts',
-          message: 'Loading accounts...',
+          message: t('boot.loadingAccounts'),
         }}
       />
     );

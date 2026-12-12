@@ -1,6 +1,7 @@
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import type { HealthStatus } from '../../types';
 import { BrandMark } from '../ui/BrandMark';
+import { useI18n } from '../../i18n';
 
 interface SplashScreenProps {
   health?: HealthStatus;
@@ -9,6 +10,7 @@ interface SplashScreenProps {
 }
 
 export function SplashScreen({ health, error, onRetry }: SplashScreenProps) {
+  const { t } = useI18n();
   const secs = health?.elapsed_ms ? Math.floor(health.elapsed_ms / 1000) : 0;
   const phase = health?.phase?.replace(/_/g, ' ') || 'starting server';
 
@@ -26,7 +28,7 @@ export function SplashScreen({ health, error, onRetry }: SplashScreenProps) {
           <div data-testid="boot-splash-error" className="flex flex-col items-center gap-3 w-full">
             <div className="flex items-center gap-2 text-sm font-medium text-red-700 dark:text-red-400">
               <AlertTriangle className="h-4 w-4 shrink-0" />
-              <span>Unable to reach the mymessages server</span>
+              <span>{t('splash.unreachable')}</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400">{error}</p>
             {onRetry && (
@@ -46,7 +48,7 @@ export function SplashScreen({ health, error, onRetry }: SplashScreenProps) {
             <div className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
               <Loader2 className="h-4 w-4 animate-spin text-blue-600 dark:text-blue-400 shrink-0" />
               <span data-testid="boot-splash-phase" className="capitalize">
-                {health?.message || `Initializing (${phase})...`}
+                {health?.message || t('splash.initializing', { phase })}
               </span>
             </div>
             <div

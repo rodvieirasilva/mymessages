@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Folder, FolderOpen, Users } from 'lucide-react';
 import type { AccountSummary, AccountTreeNode } from '../../types';
+import { useI18n } from '../../i18n';
 
 export interface AccountSwitcherProps {
   accounts: AccountSummary[];
@@ -51,6 +52,7 @@ function TreeBranch({
   onToggleCollapse,
   onChoose,
 }: TreeBranchProps) {
+  const { t } = useI18n();
   return (
     <>
       {nodes.map((node) => {
@@ -75,7 +77,7 @@ function TreeBranch({
                 <button
                   type="button"
                   data-testid={`account-toggle-${node.id}`}
-                  aria-label={isExpanded ? `Collapse ${node.label}` : `Expand ${node.label}`}
+                  aria-label={isExpanded ? t('accounts.collapse', { label: node.label }) : t('accounts.expand', { label: node.label })}
                   onClick={(e) => {
                     e.stopPropagation();
                     onToggleCollapse(pathKey);
@@ -130,6 +132,7 @@ function TreeBranch({
 }
 
 export function AccountSwitcher({ accounts, tree, selected, onSelect }: AccountSwitcherProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const rootRef = useRef<HTMLDivElement>(null);
@@ -164,7 +167,7 @@ export function AccountSwitcher({ accounts, tree, selected, onSelect }: AccountS
   }, [open]);
 
   const activeMeta = findNodeMeta(effectiveTree, selected);
-  const label = activeMeta?.label ?? (selected || 'All Accounts');
+  const label = activeMeta?.label ?? (selected || t('accounts.all'));
 
   return (
     <div ref={rootRef} className="relative">
@@ -190,7 +193,7 @@ export function AccountSwitcher({ accounts, tree, selected, onSelect }: AccountS
           data-testid="account-switcher-menu"
           className="absolute right-0 mt-1.5 w-72 sm:w-80 max-w-[calc(100vw-1.5rem)] max-h-[70vh] overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-1.5 z-50"
         >
-          <ul aria-label="Accounts" className="space-y-0.5">
+          <ul aria-label={t('accounts.list')} className="space-y-0.5">
             <li>
               <button
                 type="button"
@@ -205,7 +208,7 @@ export function AccountSwitcher({ accounts, tree, selected, onSelect }: AccountS
                     : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
-                <span>All Accounts</span>
+                <span>{t('accounts.all')}</span>
                 <span className="text-[11px] text-slate-400">
                   {accounts.length || countUniqueLeaves(effectiveTree)}
                 </span>

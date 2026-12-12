@@ -13,6 +13,7 @@ import { PeopleList } from '../components/people/PeopleList';
 import { PersonProfileCard } from '../components/people/PersonProfileCard';
 import { EmptyState, ErrorState, LoadingSpinner } from '../components/ui/States';
 import { useDebounce } from '../hooks/useDebounce';
+import { useI18n } from '../i18n';
 
 const PEOPLE_PAGE_SIZE = 50;
 
@@ -22,6 +23,7 @@ export interface PeoplePageProps {
 }
 
 export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
+  const { t } = useI18n();
   const urlId =
     initialPersonId ??
     (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('id') : null);
@@ -76,9 +78,9 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
     <div data-testid="people-page" className="ui-page">
       <PageHeader
         icon={<Users className="h-4 w-4" />}
-        title="People"
+        title={t('people.title')}
         badge={total != null ? total.toLocaleString() : people.length > 0 ? people.length : null}
-        subtitle="Contacts ranked by activity or name"
+        subtitle={t('people.subtitle')}
         actions={
           <div className="flex items-center gap-2">
             <input
@@ -86,20 +88,20 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               data-testid="people-search-input"
-              aria-label="Filter contacts by name or phone"
-              placeholder="Filter by name or phone..."
+              aria-label={t('people.filterAria')}
+              placeholder={t('people.filterPlaceholder')}
               className="ui-input w-44 sm:w-56 min-h-[38px]"
             />
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as PeopleSort)}
               data-testid="people-sort"
-              aria-label="Sort contacts"
+              aria-label={t('people.sortAria')}
               className="ui-input w-auto shrink-0 min-h-[38px]"
             >
-              <option value="messages">Most messages</option>
-              <option value="chats">Most chats</option>
-              <option value="name">Name (A–Z)</option>
+              <option value="messages">{t('people.sort.messages')}</option>
+              <option value="chats">{t('people.sort.chats')}</option>
+              <option value="name">{t('people.sort.name')}</option>
             </select>
           </div>
         }
@@ -108,14 +110,14 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
         <div className="max-w-5xl w-full mx-auto flex-1 min-h-0 flex flex-col gap-4">
 
         {peopleQuery.isLoading ? (
-          <LoadingSpinner label="Loading people..." />
+          <LoadingSpinner label={t('people.loading')} />
         ) : peopleQuery.isError ? (
           <ErrorState
             testId="people-error-state"
             message={
               peopleQuery.error instanceof Error
                 ? peopleQuery.error.message
-                : 'Failed to load contacts.'
+                : t('people.failed')
             }
             onRetry={() => void peopleQuery.refetch()}
           />
@@ -138,8 +140,8 @@ export function PeoplePage({ initialPersonId, account }: PeoplePageProps) {
             >
               {!selectedPerson ? (
                 <EmptyState
-                  title="Select a person"
-                  subtitle="Click any contact on the left to see their summary, chats, and message counts."
+                  title={t('people.select.title')}
+                  subtitle={t('people.select.subtitle')}
                 />
               ) : (
                 <PersonProfileCard

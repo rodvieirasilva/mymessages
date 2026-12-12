@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { MonthlyActivityPoint, SourceStats } from '../../api';
 import { SpaLink } from '../ui/SpaLink';
+import { useI18n } from '../../i18n';
 
 const PALETTE = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6'];
 
@@ -79,6 +80,7 @@ export function SourceDonutChart({ sources }: { sources: SourceStats[] }) {
 }
 
 export function MonthlyActivityChart({ data }: { data: MonthlyActivityPoint[] }) {
+  const { t } = useI18n();
   const [selected, setSelected] = useState<MonthlyActivityPoint | null>(null);
   if (data.length === 0) return null;
 
@@ -98,7 +100,7 @@ export function MonthlyActivityChart({ data }: { data: MonthlyActivityPoint[] })
               <span className="text-emerald-500">{selected.received.toLocaleString()} received</span>
             </span>
           ) : (
-            <span>Hover or tap a bar</span>
+            <span>{t('dashboard.hoverBar')}</span>
           )}
         </div>
       </div>

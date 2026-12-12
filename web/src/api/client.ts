@@ -1,3 +1,5 @@
+import { translate } from '../i18n';
+
 export const BASE_URL = '/v1';
 
 export class ApiError extends Error {
@@ -41,7 +43,7 @@ async function toApiError(res: Response, fallbackMsg: string): Promise<ApiError>
 export async function fetchJson<T>(
   path: string,
   init?: RequestInit,
-  fallbackMsg = 'Request failed',
+  fallbackMsg = translate('api.requestFailed'),
 ): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, withTimeoutSignal(init));
   if (!res.ok) {
@@ -53,7 +55,7 @@ export async function fetchJson<T>(
 export async function fetchJsonWithTotal<T>(
   path: string,
   init?: RequestInit,
-  fallbackMsg = 'Request failed',
+  fallbackMsg = translate('api.requestFailed'),
 ): Promise<{ data: T; total: number | null }> {
   const res = await fetch(`${BASE_URL}${path}`, withTimeoutSignal(init));
   if (!res.ok) {

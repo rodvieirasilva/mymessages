@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { translate } from '../../i18n';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -35,7 +36,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           data-testid="error-boundary-fallback"
           className="m-4 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200"
         >
-          <h2 className="mb-1 font-semibold">Something went wrong</h2>
+          <h2 className="mb-1 font-semibold">{translate('errors.title')}</h2>
           <p className="mb-3 break-words">{this.state.error.message}</p>
           <button
             type="button"
@@ -43,7 +44,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             onClick={() => this.setState({ error: null })}
             className="ui-btn-primary"
           >
-            Try again
+            {translate('errors.retry')}
           </button>
         </div>
       );

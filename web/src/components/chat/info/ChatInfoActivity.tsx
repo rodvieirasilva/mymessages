@@ -1,9 +1,11 @@
 import type { ChatInfo } from '../../../api';
 import { DonutChart } from '../../charts/DonutChart';
+import { useI18n } from '../../../i18n';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function ChatInfoActivity({ info }: { info: ChatInfo }) {
+  const { t } = useI18n();
   const maxHour = Math.max(1, ...info.by_hour.map((h) => h.count));
   const maxWeekday = Math.max(1, ...info.by_weekday.map((w) => w.count));
   const maxMonth = Math.max(1, ...info.monthly_activity.map((m) => m.total));
@@ -115,7 +117,7 @@ export function ChatInfoActivity({ info }: { info: ChatInfo }) {
 
       {info.media_types.length > 0 && (
         <DonutChart
-          title="Media Types"
+          title={t('chatInfo.mediaTypes')}
           slices={info.media_types.map((mt) => ({
             id: mt.media_type,
             label: mt.media_type,

@@ -2,6 +2,7 @@ import type { ChatInfo } from '../../../api';
 import { formatDate } from '../../../lib/format';
 import { Badge } from '../../ui/Badge';
 import { SpaLink } from '../../ui/SpaLink';
+import { useI18n } from '../../../i18n';
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -15,6 +16,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 export function ChatInfoOverview({ info }: { info: ChatInfo }) {
+  const { t } = useI18n();
   const sentPct =
     info.total_messages > 0
       ? Math.round((info.sent_messages / info.total_messages) * 100)
@@ -23,7 +25,7 @@ export function ChatInfoOverview({ info }: { info: ChatInfo }) {
     ? info.created_at
     : info.first_message_at
       ? formatDate(info.first_message_at)
-      : 'Unknown';
+      : t('chatInfo.unknown');
 
   return (
     <div data-testid="chat-info-overview" className="space-y-4">
@@ -61,16 +63,16 @@ export function ChatInfoOverview({ info }: { info: ChatInfo }) {
             {info.participants.length}
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            {info.is_group ? 'Group chat' : 'Direct chat'}
+            {info.is_group ? t('chatInfo.groupChat') : t('chatInfo.directChat')}
           </div>
         </div>
       </div>
 
       <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 px-3 py-1.5">
-        <Row label="Type" value={<Badge tone={info.is_group ? 'blue' : 'slate'}>{info.is_group ? 'Group' : 'Direct'}</Badge>} />
-        <Row label="Source" value={<Badge tone="emerald">{info.source_id}</Badge>} />
+        <Row label={t('chatInfo.type')} value={<Badge tone={info.is_group ? 'blue' : 'slate'}>{info.is_group ? t('chatInfo.group') : t('chatInfo.direct')}</Badge>} />
+        <Row label={t('chatInfo.source')} value={<Badge tone="emerald">{info.source_id}</Badge>} />
         <Row
-          label="Account"
+          label={t('chatInfo.account')}
           value={
             <SpaLink
               href={`/?account=${encodeURIComponent(info.account_id)}`}
@@ -81,13 +83,13 @@ export function ChatInfoOverview({ info }: { info: ChatInfo }) {
           }
         />
         <Row label="Remote ID" value={<span className="font-mono text-[11px]">{info.remote_id}</span>} />
-        <Row label="Created" value={createdDisplay} />
-        {info.first_message_at && <Row label="First message" value={formatDate(info.first_message_at)} />}
-        {info.last_message_at && <Row label="Last message" value={formatDate(info.last_message_at)} />}
-        <Row label="History span" value={`${info.span_days.toLocaleString()} days`} />
+        <Row label={t('chatInfo.created')} value={createdDisplay} />
+        {info.first_message_at && <Row label={t('chatInfo.firstMessage')} value={formatDate(info.first_message_at)} />}
+        {info.last_message_at && <Row label={t('chatInfo.lastMessage')} value={formatDate(info.last_message_at)} />}
+        <Row label={t('chatInfo.historySpan')} value={t('chatInfo.days', { count: info.span_days.toLocaleString() })} />
         {info.busiest_day && (
           <Row
-            label="Busiest day"
+            label={t('chatInfo.busiestDay')}
             value={`${info.busiest_day.date} (${info.busiest_day.count.toLocaleString()} msgs)`}
           />
         )}

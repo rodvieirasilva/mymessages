@@ -63,9 +63,9 @@ export function EmbeddingsPage({ account }: EmbeddingsPageProps) {
               className="ui-input w-auto min-h-[36px] text-xs"
             >
               <option value="">{t('embeddings.allSources')}</option>
-              <option value="whatsapp">WhatsApp</option>
-              <option value="telegram">Telegram</option>
-              <option value="sms">SMS</option>
+              <option value="whatsapp">{t('facets.source.whatsapp')}</option>
+              <option value="telegram">{t('facets.source.telegram')}</option>
+              <option value="sms">{t('facets.source.sms')}</option>
             </select>
             <select
               aria-label={t('embeddings.sampleSize')}

@@ -75,7 +75,7 @@ export function AppHeader({
           >
             <Menu className="h-4 w-4" />
           </button>
-          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 min-w-0">
+          <nav aria-label={t('nav.breadcrumb')} className="flex items-center gap-1.5 min-w-0">
             <Link to="/" className="flex items-center gap-2 font-bold text-slate-900 dark:text-white shrink-0">
               <BrandMark className="h-7 w-7 shrink-0" />
               <span className="text-base tracking-tight hidden sm:inline">mymessages</span>
@@ -161,7 +161,7 @@ export function AppHeader({
               to="/dashboard"
               data-testid="sync-indicator"
               aria-live="polite"
-              aria-label="Sync in progress — view dashboard"
+              aria-label={t('header.syncing')}
               className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-1 min-h-[36px] text-xs font-semibold text-blue-600 dark:text-blue-400 animate-pulse hover:bg-blue-500/20 transition-colors"
             >
               ⏳ {ingestion.scanned_total > 0 ? `${pct}%` : 'Syncing'}

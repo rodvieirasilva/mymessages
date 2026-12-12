@@ -1,16 +1,18 @@
 import type { ChatInfoParticipant } from '../../../api';
 import { CHART_PALETTE, DonutChart, type DonutSlice } from '../../charts/DonutChart';
 import { SpaLink } from '../../ui/SpaLink';
+import { useI18n } from '../../../i18n';
 
 export function ChatInfoParticipants({
   participants,
 }: {
   participants: ChatInfoParticipant[];
 }) {
+  const { t } = useI18n();
   if (participants.length === 0) {
     return (
       <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
-        No participant messages recorded in this chat.
+        {t('chatInfo.noParticipantMessages')}
       </p>
     );
   }
@@ -27,7 +29,7 @@ export function ChatInfoParticipants({
   if (rest.length > 0) {
     slices.push({
       id: '__others__',
-      label: `Others (${rest.length})`,
+      label: t('chatInfo.others', { count: rest.length }),
       value: rest.reduce((s, p) => s + p.message_count, 0),
     });
   }
@@ -37,15 +39,15 @@ export function ChatInfoParticipants({
   return (
     <div data-testid="chat-info-participants" className="space-y-5">
       <DonutChart
-        title="Message Share by Participant"
+        title={t('chatInfo.messageShare')}
         slices={slices}
         testId="chat-participants-pie"
-        centerLabel="messages"
+        centerLabel={t('common.messages')}
       />
 
       <div className="space-y-2">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          Leaderboard ({participants.length})
+          {t('chatInfo.leaderboard', { count: participants.length })}
         </h3>
         <div className="space-y-2">
           {participants.map((p, idx) => {
