@@ -1,7 +1,7 @@
+use crate::config::SearchConfig;
+use crate::index::query_dsl::{CompiledQuery, parse_csv_list};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use crate::config::SearchConfig;
-use crate::index::query_dsl::{parse_csv_list, CompiledQuery};
 
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 pub struct SearchQuery {
@@ -88,8 +88,14 @@ impl SearchQuery {
             media_type: self.media_type.clone(),
             media_types: parse_csv_list(self.media_types.as_deref()),
             is_from_me: self.is_from_me,
-            from_timestamp: self.from_date.as_deref().and_then(crate::index::lucene::parse_flexible_date),
-            to_timestamp: self.to_date.as_deref().and_then(crate::index::lucene::parse_end_date),
+            from_timestamp: self
+                .from_date
+                .as_deref()
+                .and_then(crate::index::lucene::parse_flexible_date),
+            to_timestamp: self
+                .to_date
+                .as_deref()
+                .and_then(crate::index::lucene::parse_end_date),
             limit: self.limit.unwrap_or(50).clamp(1, 100),
             offset: self.offset.unwrap_or(0),
             ..Default::default()

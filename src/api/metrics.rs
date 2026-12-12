@@ -1,10 +1,10 @@
 use axum::extract::State;
-use axum::http::{header, StatusCode};
+use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use serde::Serialize;
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use crate::api::state::AppState;
 
@@ -158,7 +158,9 @@ impl MetricsRegistry {
 
     pub fn render_prometheus(&self) -> String {
         let mut out = String::with_capacity(4096);
-        out.push_str("# HELP mymessages_http_requests_in_flight Current in-flight HTTP API requests.\n");
+        out.push_str(
+            "# HELP mymessages_http_requests_in_flight Current in-flight HTTP API requests.\n",
+        );
         out.push_str("# TYPE mymessages_http_requests_in_flight gauge\n");
         out.push_str(&format!(
             "mymessages_http_requests_in_flight {}\n",
@@ -176,7 +178,9 @@ impl MetricsRegistry {
             "mymessages_cache_misses_total {}\n",
             self.cache_misses.load(Ordering::Relaxed)
         ));
-        out.push_str("# HELP mymessages_cache_entries Current entries in bounded response cache.\n");
+        out.push_str(
+            "# HELP mymessages_cache_entries Current entries in bounded response cache.\n",
+        );
         out.push_str("# TYPE mymessages_cache_entries gauge\n");
         out.push_str(&format!(
             "mymessages_cache_entries {}\n",
@@ -266,7 +270,10 @@ pub async fn prometheus_metrics_handler(State(state): State<AppState>) -> impl I
         return (StatusCode::NOT_FOUND, "Prometheus metrics disabled").into_response();
     }
     (
-        [(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
         state.metrics.render_prometheus(),
     )
         .into_response()

@@ -55,6 +55,8 @@ impl TestHttpServer {
                 });
             }
         });
-        Self { base_url: format!("http://{}", addr) }
+        Self {
+            base_url: format!("http://{}", addr),
+        }
     }
 }

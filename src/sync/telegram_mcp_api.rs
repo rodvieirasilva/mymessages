@@ -3,8 +3,8 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
-use serde_json::{json, Value};
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
 
 use crate::config::{CredentialsStore, TelegramAdapterConfig};
 
@@ -23,7 +23,9 @@ impl TelegramMcp {
             url: cfg.mcp_url.clone(),
             token: creds.get(&cfg.token_env).filter(|t| !t.trim().is_empty()),
             session_id: Mutex::new(None),
-            agent: ureq::AgentBuilder::new().timeout(Duration::from_secs(60)).build(),
+            agent: ureq::AgentBuilder::new()
+                .timeout(Duration::from_secs(60))
+                .build(),
             next_id: Mutex::new(1),
         }
     }
@@ -38,7 +40,9 @@ impl TelegramMcp {
             url: url.to_string(),
             token: token.map(str::to_string),
             session_id: Mutex::new(None),
-            agent: ureq::AgentBuilder::new().timeout(Duration::from_secs(5)).build(),
+            agent: ureq::AgentBuilder::new()
+                .timeout(Duration::from_secs(5))
+                .build(),
             next_id: Mutex::new(1),
         }
     }
@@ -59,15 +63,28 @@ impl TelegramMcp {
         if let Some(token) = &self.token {
             req = req.set("Authorization", &format!("Bearer {}", token));
         }
-        if let Some(sid) = self.session_id.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        if let Some(sid) = self
+            .session_id
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
             req = req.set("Mcp-Session-Id", &sid);
         }
-        let resp = req.send_json(body.clone()).context("telegram-mcp HTTP request failed")?;
+        let resp = req
+            .send_json(body.clone())
+            .context("telegram-mcp HTTP request failed")?;
         if let Some(sid) = resp.header("mcp-session-id").map(str::to_string) {
             *self.session_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(sid);
         }
-        let text = resp.into_string().context("telegram-mcp response was not text")?;
-        Ok(if text.trim().is_empty() { None } else { Some(text) })
+        let text = resp
+            .into_string()
+            .context("telegram-mcp response was not text")?;
+        Ok(if text.trim().is_empty() {
+            None
+        } else {
+            Some(text)
+        })
     }
 
     fn rpc(&self, method: &str, params: Value) -> Result<Value> {
@@ -80,7 +97,9 @@ impl TelegramMcp {
         for line in text.lines() {
             let line = line.trim();
             let json_part = line.strip_prefix("data:").map(str::trim).unwrap_or(line);
-            let Ok(frame) = serde_json::from_str::<Value>(json_part) else { continue };
+            let Ok(frame) = serde_json::from_str::<Value>(json_part) else {
+                continue;
+            };
             if frame.get("id") != Some(&json!(id)) {
                 continue;
             }
@@ -95,7 +114,9 @@ impl TelegramMcp {
         bail!(
             "telegram-mcp returned no result for {}{}",
             method,
-            last_error.map(|e| format!(" (error: {})", e)).unwrap_or_default()
+            last_error
+                .map(|e| format!(" (error: {})", e))
+                .unwrap_or_default()
         )
     }
 
@@ -114,7 +135,10 @@ impl TelegramMcp {
 
     /// Call one MCP tool and return its text result (often JSON).
     pub fn call_tool(&self, name: &str, arguments: Value) -> Result<String> {
-        let result = self.rpc("tools/call", json!({ "name": name, "arguments": arguments }))?;
+        let result = self.rpc(
+            "tools/call",
+            json!({ "name": name, "arguments": arguments }),
+        )?;
         if result.get("isError").and_then(|e| e.as_bool()) == Some(true) {
             bail!("telegram-mcp tool {} failed: {}", name, result);
         }
@@ -168,9 +192,21 @@ mod tests {
             let req: Value = serde_json::from_str(body).unwrap_or(Value::Null);
             let id = req.get("id").cloned().unwrap_or(Value::Null);
             if req.get("method").and_then(|m| m.as_str()) == Some("initialize") {
-                (200, format!("event: message\ndata: {}\n\n", json!({"jsonrpc":"2.0","id":id,"result":{}})))
+                (
+                    200,
+                    format!(
+                        "event: message\ndata: {}\n\n",
+                        json!({"jsonrpc":"2.0","id":id,"result":{}})
+                    ),
+                )
             } else if req.get("method").and_then(|m| m.as_str()) == Some("tools/call") {
-                (200, format!("event: message\ndata: {}\n\n", json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"bad tool"}})))
+                (
+                    200,
+                    format!(
+                        "event: message\ndata: {}\n\n",
+                        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"bad tool"}})
+                    ),
+                )
             } else {
                 (200, String::new())
             }

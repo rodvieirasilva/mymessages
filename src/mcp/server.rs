@@ -2,9 +2,9 @@ use anyhow::Result;
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-use crate::index::Database;
 use super::protocol::{JsonRpcRequest, JsonRpcResponse};
 use super::tools::{execute_tool, get_available_tools};
+use crate::index::Database;
 
 pub fn handle_request(db: &Database, req: &JsonRpcRequest) -> Option<JsonRpcResponse> {
     match req.method.as_str() {
@@ -28,14 +28,27 @@ pub fn handle_request(db: &Database, req: &JsonRpcRequest) -> Option<JsonRpcResp
 
         "tools/list" => {
             let tools = get_available_tools();
-            Some(JsonRpcResponse::success(req.id.clone(), json!({ "tools": tools })))
+            Some(JsonRpcResponse::success(
+                req.id.clone(),
+                json!({ "tools": tools }),
+            ))
         }
 
         "tools/call" => {
-            let name = req.params.get("name").and_then(|n| n.as_str()).unwrap_or("");
-            let args = req.params.get("arguments").unwrap_or(&serde_json::Value::Null);
+            let name = req
+                .params
+                .get("name")
+                .and_then(|n| n.as_str())
+                .unwrap_or("");
+            let args = req
+                .params
+                .get("arguments")
+                .unwrap_or(&serde_json::Value::Null);
             let result = execute_tool(db, name, args);
-            Some(JsonRpcResponse::success(req.id.clone(), serde_json::to_value(result).unwrap_or_default()))
+            Some(JsonRpcResponse::success(
+                req.id.clone(),
+                serde_json::to_value(result).unwrap_or_default(),
+            ))
         }
 
         _ => Some(JsonRpcResponse::error(

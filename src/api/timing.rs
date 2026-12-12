@@ -5,7 +5,7 @@ use axum::response::Response;
 use std::time::Instant;
 use tracing::{debug, warn};
 
-use crate::api::metrics::{normalize_route_label, SlowRequestSample};
+use crate::api::metrics::{SlowRequestSample, normalize_route_label};
 use crate::api::state::AppState;
 
 /// Reuse the caller's `X-Request-Id` (sanitized) or mint a short unique one, and
@@ -64,7 +64,9 @@ pub async fn api_timing_middleware(
     state.metrics.dec_in_flight();
 
     let status = resp.status().as_u16();
-    state.metrics.observe_http(&method, &route, status, elapsed_ms);
+    state
+        .metrics
+        .observe_http(&method, &route, status, elapsed_ms);
 
     let existing_timing = resp
         .headers()
@@ -97,7 +99,10 @@ pub async fn api_timing_middleware(
             server_timing: Some(combined_timing),
         });
     } else {
-        debug!("API {} {}{} -> {} in {}ms", method, path, query, status, elapsed_ms);
+        debug!(
+            "API {} {}{} -> {} in {}ms",
+            method, path, query, status, elapsed_ms
+        );
     }
 
     resp

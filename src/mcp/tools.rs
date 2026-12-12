@@ -1,10 +1,10 @@
-use serde_json::{json, Value};
-use crate::index::{
-    apply_account_scope_to_query, get_chat_messages_window, list_accounts, list_chats_paginated,
-    resolve_account_scope, Database, SearchRequest,
-};
 use super::protocol::{McpCallToolResult, McpTool};
 use super::tools_extra::{execute_extra_tool, get_extra_tools};
+use crate::index::{
+    Database, SearchRequest, apply_account_scope_to_query, get_chat_messages_window, list_accounts,
+    list_chats_paginated, resolve_account_scope,
+};
+use serde_json::{Value, json};
 
 pub fn get_available_tools() -> Vec<McpTool> {
     let mut tools = vec![
@@ -112,28 +112,68 @@ fn parse_string_list(val: Option<&Value>) -> Option<Vec<String>> {
 pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResult {
     match name {
         "search_messages" => {
-            let limit = args.get("limit").and_then(|l| l.as_u64()).map(|u| u as usize).unwrap_or(20);
-            let offset = args.get("offset").and_then(|l| l.as_u64()).map(|u| u as usize);
+            let limit = args
+                .get("limit")
+                .and_then(|l| l.as_u64())
+                .map(|u| u as usize)
+                .unwrap_or(20);
+            let offset = args
+                .get("offset")
+                .and_then(|l| l.as_u64())
+                .map(|u| u as usize);
             let mut req = if let Some(dsl) = args.get("query_dsl") {
-                SearchRequest { query: Some(dsl.clone()), ..Default::default() }
+                SearchRequest {
+                    query: Some(dsl.clone()),
+                    ..Default::default()
+                }
             } else {
-                let query_str = args.get("query").and_then(|q| q.as_str()).map(|s| s.to_string());
-                SearchRequest { query_string: query_str, ..Default::default() }
+                let query_str = args
+                    .get("query")
+                    .and_then(|q| q.as_str())
+                    .map(|s| s.to_string());
+                SearchRequest {
+                    query_string: query_str,
+                    ..Default::default()
+                }
             };
 
-            req.from_date = args.get("from_date").and_then(|d| d.as_str()).map(|s| s.to_string());
-            req.to_date = args.get("to_date").and_then(|d| d.as_str()).map(|s| s.to_string());
-            req.sender = args.get("sender").and_then(|s| s.as_str()).map(|s| s.to_string());
-            req.sender_id = args.get("sender_id").and_then(|s| s.as_str()).map(|s| s.to_string());
+            req.from_date = args
+                .get("from_date")
+                .and_then(|d| d.as_str())
+                .map(|s| s.to_string());
+            req.to_date = args
+                .get("to_date")
+                .and_then(|d| d.as_str())
+                .map(|s| s.to_string());
+            req.sender = args
+                .get("sender")
+                .and_then(|s| s.as_str())
+                .map(|s| s.to_string());
+            req.sender_id = args
+                .get("sender_id")
+                .and_then(|s| s.as_str())
+                .map(|s| s.to_string());
             req.sender_ids = parse_string_list(args.get("sender_ids"));
-            req.chat_id = args.get("chat_id").and_then(|c| c.as_str()).map(|s| s.to_string());
+            req.chat_id = args
+                .get("chat_id")
+                .and_then(|c| c.as_str())
+                .map(|s| s.to_string());
             req.chat_ids = parse_string_list(args.get("chat_ids"));
-            req.source = args.get("source").and_then(|s| s.as_str()).map(|s| s.to_string());
+            req.source = args
+                .get("source")
+                .and_then(|s| s.as_str())
+                .map(|s| s.to_string());
             req.sources = parse_string_list(args.get("sources"));
-            req.account = args.get("account").and_then(|a| a.as_str()).map(|s| s.to_string());
+            req.account = args
+                .get("account")
+                .and_then(|a| a.as_str())
+                .map(|s| s.to_string());
             req.accounts = parse_string_list(args.get("accounts"));
             req.has_media = args.get("has_media").and_then(|h| h.as_bool());
-            req.media_type = args.get("media_type").and_then(|m| m.as_str()).map(|s| s.to_string());
+            req.media_type = args
+                .get("media_type")
+                .and_then(|m| m.as_str())
+                .map(|s| s.to_string());
             req.media_types = parse_string_list(args.get("media_types"));
             req.is_from_me = args.get("is_from_me").and_then(|f| f.as_bool());
             req.limit = Some(limit);
@@ -142,7 +182,10 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             if let Some(meta_obj) = args.get("metadata").and_then(|m| m.as_object()) {
                 let mut map = std::collections::HashMap::new();
                 for (k, v) in meta_obj {
-                    let val_str = v.as_str().map(|s| s.to_string()).unwrap_or_else(|| v.to_string());
+                    let val_str = v
+                        .as_str()
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| v.to_string());
                     map.insert(k.clone(), val_str);
                 }
                 req.metadata = Some(map);
@@ -162,12 +205,24 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             }
             let cfg = crate::index::search_models::effective_search_config(
                 &crate::config::SearchConfig::default(),
-                args.get("fts_candidate_limit").and_then(|v| v.as_u64()).map(|u| u as usize),
-                args.get("vector_top_k").and_then(|v| v.as_u64()).map(|u| u as usize),
-                args.get("vector_scan_limit").and_then(|v| v.as_u64()).map(|u| u as usize),
-                args.get("hybrid_weight").and_then(|v| v.as_f64()).map(|f| f as f32),
+                args.get("fts_candidate_limit")
+                    .and_then(|v| v.as_u64())
+                    .map(|u| u as usize),
+                args.get("vector_top_k")
+                    .and_then(|v| v.as_u64())
+                    .map(|u| u as usize),
+                args.get("vector_scan_limit")
+                    .and_then(|v| v.as_u64())
+                    .map(|u| u as usize),
+                args.get("hybrid_weight")
+                    .and_then(|v| v.as_f64())
+                    .map(|f| f as f32),
             );
-            let ctx_win = args.get("context_messages").and_then(|v| v.as_u64()).map(|u| u as usize).unwrap_or(0);
+            let ctx_win = args
+                .get("context_messages")
+                .and_then(|v| v.as_u64())
+                .map(|u| u as usize)
+                .unwrap_or(0);
             match crate::index::vector::execute_hybrid_search(
                 db.conn(),
                 &cfg,
@@ -179,10 +234,18 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             ) {
                 Ok(mut results) => {
                     if ctx_win > 0 {
-                        let _ = crate::index::fts::attach_context_windows(db.conn(), &mut results, ctx_win);
+                        let _ = crate::index::fts::attach_context_windows(
+                            db.conn(),
+                            &mut results,
+                            ctx_win,
+                        );
                     }
                     let json_text = serde_json::to_string_pretty(&results).unwrap_or_default();
-                    McpCallToolResult::text(format!("Found {} messages:\n{}", results.len(), json_text))
+                    McpCallToolResult::text(format!(
+                        "Found {} messages:\n{}",
+                        results.len(),
+                        json_text
+                    ))
                 }
                 Err(crate::index::vector::SearchExecError::InvalidRequest(msg)) => {
                     McpCallToolResult::error(format!("Invalid request: {}", msg))
@@ -196,20 +259,41 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
         "list_accounts" => match list_accounts(db.conn()) {
             Ok(accounts) => {
                 let json_text = serde_json::to_string_pretty(&accounts).unwrap_or_default();
-                McpCallToolResult::text(format!("Retrieved {} accounts:\n{}", accounts.len(), json_text))
+                McpCallToolResult::text(format!(
+                    "Retrieved {} accounts:\n{}",
+                    accounts.len(),
+                    json_text
+                ))
             }
             Err(e) => McpCallToolResult::error(format!("Failed to list accounts: {}", e)),
         },
         "get_embeddings_projection" => {
             let source = args.get("source").and_then(|s| s.as_str());
             let account = args.get("account").and_then(|a| a.as_str());
-            let limit = args.get("limit").and_then(|l| l.as_u64()).map(|u| u as usize).unwrap_or(200);
-            let model = args.get("model").and_then(|m| m.as_str()).unwrap_or("local-minilm-384");
+            let limit = args
+                .get("limit")
+                .and_then(|l| l.as_u64())
+                .map(|u| u as usize)
+                .unwrap_or(200);
+            let model = args
+                .get("model")
+                .and_then(|m| m.as_str())
+                .unwrap_or("local-minilm-384");
             let scope = resolve_account_scope(db.conn(), &[], account).unwrap_or(None);
-            match crate::index::pca::project_embeddings_pca_for_accounts(db.conn(), model, source, scope.as_deref(), limit) {
+            match crate::index::pca::project_embeddings_pca_for_accounts(
+                db.conn(),
+                model,
+                source,
+                scope.as_deref(),
+                limit,
+            ) {
                 Ok(points) => {
                     let json_text = serde_json::to_string_pretty(&points).unwrap_or_default();
-                    McpCallToolResult::text(format!("Projected {} embedding points:\n{}", points.len(), json_text))
+                    McpCallToolResult::text(format!(
+                        "Projected {} embedding points:\n{}",
+                        points.len(),
+                        json_text
+                    ))
                 }
                 Err(e) => McpCallToolResult::error(format!("Failed to project embeddings: {}", e)),
             }
@@ -219,17 +303,43 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             let source = args.get("source").and_then(|s| s.as_str());
             let account = args.get("account").and_then(|a| a.as_str());
             let query = args.get("query").and_then(|q| q.as_str());
-            let limit = args.get("limit").and_then(|v| v.as_u64()).map(|v| v as usize);
-            let offset = args.get("offset").and_then(|v| v.as_u64()).map(|v| v as usize);
-            let include_last = args.get("include_last_message").and_then(|v| v.as_bool()).unwrap_or(true);
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as usize);
+            let offset = args
+                .get("offset")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as usize);
+            let include_last = args
+                .get("include_last_message")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
             let scope = match resolve_account_scope(db.conn(), &[], account) {
                 Ok(s) => s,
                 Err(e) => return McpCallToolResult::error(format!("Account scope error: {}", e)),
             };
-            match list_chats_paginated(db.conn(), source, None, scope.as_deref(), query, None, None, None, limit, offset, include_last) {
+            match list_chats_paginated(
+                db.conn(),
+                source,
+                None,
+                scope.as_deref(),
+                query,
+                None,
+                None,
+                None,
+                limit,
+                offset,
+                include_last,
+            ) {
                 Ok((chats, total)) => {
                     let json_text = serde_json::to_string_pretty(&chats).unwrap_or_default();
-                    McpCallToolResult::text(format!("Retrieved {} conversations (total: {}):\n{}", chats.len(), total, json_text))
+                    McpCallToolResult::text(format!(
+                        "Retrieved {} conversations (total: {}):\n{}",
+                        chats.len(),
+                        total,
+                        json_text
+                    ))
                 }
                 Err(e) => McpCallToolResult::error(format!("Failed to list chats: {}", e)),
             }
@@ -240,7 +350,11 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
                 Some(id) => id,
                 None => return McpCallToolResult::error("Missing required parameter: chat_id"),
             };
-            let limit = args.get("limit").and_then(|l| l.as_u64()).map(|u| u as usize).unwrap_or(30);
+            let limit = args
+                .get("limit")
+                .and_then(|l| l.as_u64())
+                .map(|u| u as usize)
+                .unwrap_or(30);
             let before = args.get("before").and_then(|b| b.as_i64());
             let after = args.get("after").and_then(|b| b.as_i64());
             let around = args.get("around").and_then(|b| b.as_i64());
@@ -248,9 +362,16 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             match get_chat_messages_window(db.conn(), chat_id, limit, before, after, around) {
                 Ok(messages) => {
                     let json_text = serde_json::to_string_pretty(&messages).unwrap_or_default();
-                    McpCallToolResult::text(format!("Retrieved {} messages for chat '{}':\n{}", messages.len(), chat_id, json_text))
+                    McpCallToolResult::text(format!(
+                        "Retrieved {} messages for chat '{}':\n{}",
+                        messages.len(),
+                        chat_id,
+                        json_text
+                    ))
                 }
-                Err(e) => McpCallToolResult::error(format!("Failed to retrieve chat messages: {}", e)),
+                Err(e) => {
+                    McpCallToolResult::error(format!("Failed to retrieve chat messages: {}", e))
+                }
             }
         }
 
@@ -289,7 +410,11 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             }
             let att_id = match args.get("attachment_id").and_then(|a| a.as_str()) {
                 Some(id) => id,
-                None => return McpCallToolResult::error("Missing required parameter: attachment_id or attachment_ids"),
+                None => {
+                    return McpCallToolResult::error(
+                        "Missing required parameter: attachment_id or attachment_ids",
+                    );
+                }
             };
 
             let sql = "
@@ -318,7 +443,9 @@ pub fn execute_tool(db: &Database, name: &str, args: &Value) -> McpCallToolResul
             });
 
             match res {
-                Ok(info) => McpCallToolResult::text(serde_json::to_string_pretty(&info).unwrap_or_default()),
+                Ok(info) => {
+                    McpCallToolResult::text(serde_json::to_string_pretty(&info).unwrap_or_default())
+                }
                 Err(_) => McpCallToolResult::error(format!("Attachment '{}' not found", att_id)),
             }
         }

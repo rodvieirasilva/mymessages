@@ -1,6 +1,6 @@
 use anyhow::Result;
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
@@ -14,15 +14,17 @@ impl EvolutionApiAdapter {
         Self
     }
 
-    fn extract_media(msg_val: &Value, key: &str, default_mime: &str) -> Option<CanonicalAttachment> {
+    fn extract_media(
+        msg_val: &Value,
+        key: &str,
+        default_mime: &str,
+    ) -> Option<CanonicalAttachment> {
         let media_obj = msg_val.get(key)?;
         let mime = media_obj["mimetype"]
             .as_str()
             .unwrap_or(default_mime)
             .to_string();
-        let fname = media_obj["fileName"]
-            .as_str()
-            .map(|s| s.to_string());
+        let fname = media_obj["fileName"].as_str().map(|s| s.to_string());
 
         let raw_b64 = media_obj["base64"]
             .as_str()
@@ -106,7 +108,9 @@ impl SourceAdapter for EvolutionApiAdapter {
             .map(|s| s.to_string())
             .or_else(|| if is_from_me { Some("Me".into()) } else { None });
 
-        let ts_sec = data["messageTimestamp"].as_i64().unwrap_or_else(|| Utc::now().timestamp());
+        let ts_sec = data["messageTimestamp"]
+            .as_i64()
+            .unwrap_or_else(|| Utc::now().timestamp());
         let timestamp = DateTime::from_timestamp(ts_sec, 0).unwrap_or_else(Utc::now);
 
         let msg_val = data.get("message").unwrap_or(&Value::Null);
@@ -120,19 +124,27 @@ impl SourceAdapter for EvolutionApiAdapter {
 
         if let Some(att) = Self::extract_media(msg_val, "imageMessage", "image/jpeg") {
             if body.is_none() {
-                body = msg_val["imageMessage"]["caption"].as_str().map(|s| s.to_string());
+                body = msg_val["imageMessage"]["caption"]
+                    .as_str()
+                    .map(|s| s.to_string());
             }
             attachments.push(att);
         } else if let Some(att) = Self::extract_media(msg_val, "audioMessage", "audio/ogg") {
             attachments.push(att);
         } else if let Some(att) = Self::extract_media(msg_val, "videoMessage", "video/mp4") {
             if body.is_none() {
-                body = msg_val["videoMessage"]["caption"].as_str().map(|s| s.to_string());
+                body = msg_val["videoMessage"]["caption"]
+                    .as_str()
+                    .map(|s| s.to_string());
             }
             attachments.push(att);
-        } else if let Some(att) = Self::extract_media(msg_val, "documentMessage", "application/octet-stream") {
+        } else if let Some(att) =
+            Self::extract_media(msg_val, "documentMessage", "application/octet-stream")
+        {
             if body.is_none() {
-                body = msg_val["documentMessage"]["caption"].as_str().map(|s| s.to_string());
+                body = msg_val["documentMessage"]["caption"]
+                    .as_str()
+                    .map(|s| s.to_string());
             }
             attachments.push(att);
         } else if let Some(att) = Self::extract_media(msg_val, "stickerMessage", "image/webp") {
@@ -155,26 +167,29 @@ impl SourceAdapter for EvolutionApiAdapter {
             .unwrap_or("default")
             .to_string();
 
-        Ok(Some(CanonicalMessage {
-            id: message_id,
-            source: "whatsapp".to_string(),
-            account,
-            conversation_id: remote_jid,
-            conversation_name,
-            is_group,
-            sender: CanonicalParticipant {
-                id: sender_id,
-                name: sender_name,
-                phone_number: None,
-            },
-            recipients: Vec::new(),
-            timestamp,
-            body,
-            attachments,
-            reply_to_id,
-            is_from_me,
-            raw_payload: payload.clone(),
-        }.tag_adapter("evolution")))
+        Ok(Some(
+            CanonicalMessage {
+                id: message_id,
+                source: "whatsapp".to_string(),
+                account,
+                conversation_id: remote_jid,
+                conversation_name,
+                is_group,
+                sender: CanonicalParticipant {
+                    id: sender_id,
+                    name: sender_name,
+                    phone_number: None,
+                },
+                recipients: Vec::new(),
+                timestamp,
+                body,
+                attachments,
+                reply_to_id,
+                is_from_me,
+                raw_payload: payload.clone(),
+            }
+            .tag_adapter("evolution"),
+        ))
     }
 }
 

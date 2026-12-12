@@ -1,7 +1,7 @@
+use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use anyhow::Result;
 
 #[derive(Debug, Clone)]
 pub struct MediaEntry {
@@ -81,9 +81,10 @@ impl UbackMediaIndex {
                 path_says_sent = true;
             }
             if let Some(fname) = norm.rsplit('/').next()
-                && !fname.is_empty() {
-                    candidates.push(fname.to_lowercase());
-                }
+                && !fname.is_empty()
+            {
+                candidates.push(fname.to_lowercase());
+            }
         }
         if let Some(name) = media_name {
             let clean = name.trim();
@@ -162,7 +163,10 @@ fn walk_media_dir(dir: &Path, default_is_sent: bool, index: &mut UbackMediaIndex
                 modified_ts,
             };
             let lower = name.to_lowercase();
-            index.by_dir_and_name.entry((default_is_sent, lower.clone())).or_insert_with(|| media.clone());
+            index
+                .by_dir_and_name
+                .entry((default_is_sent, lower.clone()))
+                .or_insert_with(|| media.clone());
             index.by_name.entry(lower).or_insert_with(|| media.clone());
             index.all_entries.push(media);
         }

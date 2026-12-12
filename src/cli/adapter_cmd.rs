@@ -1,12 +1,12 @@
+use anyhow::Result;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use anyhow::Result;
 
 use crate::adapters::UbackAdapter;
 use crate::cli::AdapterCommands;
-use crate::config::{expand_tilde, AppConfig, CredentialsStore};
-use crate::index::{is_hash_indexed, reindex_from_folder, Database};
+use crate::config::{AppConfig, CredentialsStore, expand_tilde};
+use crate::index::{Database, is_hash_indexed, reindex_from_folder};
 use crate::storage::{MaildirStorage, StoragePipeline};
 
 pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
@@ -40,7 +40,10 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
                 println!("   - Enabled:            {}", waxum_cfg.enabled);
                 println!("   - API URL:            {}", waxum_cfg.api_url);
                 println!("   - Webhook Path:       {}", waxum_cfg.webhook_path);
-                println!("   - History Sync:       {} ({} days, batch {})", waxum_cfg.history.enabled, waxum_cfg.history.days, waxum_cfg.history.batch_size);
+                println!(
+                    "   - History Sync:       {} ({} days, batch {})",
+                    waxum_cfg.history.enabled, waxum_cfg.history.days, waxum_cfg.history.batch_size
+                );
                 for (session, sc) in &waxum_cfg.sessions {
                     println!(
                         "   - Session '{}': account={:?} media_dir={:?} enabled={}",
@@ -56,7 +59,10 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
                 println!("   - Enabled:            {}", tg_cfg.enabled);
                 println!("   - MCP URL:            {}", tg_cfg.mcp_url);
                 println!("   - Webhook Path:       {}", tg_cfg.webhook_path);
-                println!("   - History Sync:       {} ({} days, batch {})", tg_cfg.history.enabled, tg_cfg.history.days, tg_cfg.history.batch_size);
+                println!(
+                    "   - History Sync:       {} ({} days, batch {})",
+                    tg_cfg.history.enabled, tg_cfg.history.days, tg_cfg.history.batch_size
+                );
                 println!("   - Chats:              {:?}", tg_cfg.history.chats);
                 println!("   - Media Dir:          {:?}", tg_cfg.media_dir);
             }
@@ -72,8 +78,12 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
             let cfg = AppConfig::load_or_default(config.as_deref());
             let base_data_dir = PathBuf::from("./data");
             fs::create_dir_all(&base_data_dir)?;
-            let db_path = cfg.get_storage_path("sqlite").unwrap_or_else(|| base_data_dir.join("messages.sqlite3"));
-            let mail_path = cfg.get_storage_path("maildir").unwrap_or_else(|| base_data_dir.join("mail"));
+            let db_path = cfg
+                .get_storage_path("sqlite")
+                .unwrap_or_else(|| base_data_dir.join("messages.sqlite3"));
+            let mail_path = cfg
+                .get_storage_path("maildir")
+                .unwrap_or_else(|| base_data_dir.join("mail"));
 
             let db = Database::open(&db_path)?;
             let db_arc = Arc::new(Mutex::new(db));
@@ -86,7 +96,10 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
                     .unwrap_or_else(|| PathBuf::from("./tests/test_messages"));
                 println!("Running folder adapter on {:?}...", folder_path);
                 let report = reindex_from_folder(&pipeline, &folder_path)?;
-                println!("Ingested {} messages ({} skipped).", report.newly_indexed, report.duplicates_skipped);
+                println!(
+                    "Ingested {} messages ({} skipped).",
+                    report.newly_indexed, report.duplicates_skipped
+                );
             } else if name == "uback" {
                 let uback_cfg = cfg.adapters.uback.clone().unwrap_or_default();
                 let backup_root = path
@@ -102,10 +115,17 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
 
                 let creds_path = credentials.or(uback_cfg.credentials_file);
                 let creds = CredentialsStore::load(creds_path.as_deref());
-                let acct_filter = if let Some(a) = account { vec![a] } else { uback_cfg.accounts };
+                let acct_filter = if let Some(a) = account {
+                    vec![a]
+                } else {
+                    uback_cfg.accounts
+                };
                 let media_fallback = index_media_without_db || uback_cfg.index_media_without_db;
 
-                println!("Running UBack adapter on {:?} (zero-duplication media mode)...", backup_root);
+                println!(
+                    "Running UBack adapter on {:?} (zero-duplication media mode)...",
+                    backup_root
+                );
                 let adapter = UbackAdapter::new(backup_root, creds, acct_filter, media_fallback);
                 let summary = adapter.scan_all()?;
 
@@ -118,7 +138,9 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
                 for msg in &summary.messages {
                     let hash = msg.compute_content_hash();
                     let already = {
-                        let guard = db_arc.lock().map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
+                        let guard = db_arc
+                            .lock()
+                            .map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
                         is_hash_indexed(guard.conn(), &hash)?
                     };
                     if already {
@@ -127,7 +149,9 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
                     }
                     pipeline.write_all(msg, &hash)?;
                     if !msg.id.starts_with("uback_media_") {
-                        let guard = db_arc.lock().map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
+                        let guard = db_arc
+                            .lock()
+                            .map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
                         for att in &msg.attachments {
                             if let Some(ref ext) = att.external_path {
                                 let ext_str = ext.to_string_lossy();
@@ -147,19 +171,31 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
                 );
             } else if name == "waxum" || name == "telegram" {
                 let cli_db = Database::open(&db_path)?;
-                let state = crate::api::state::AppState::new(cli_db, base_data_dir.clone(), cfg.clone());
+                let state =
+                    crate::api::state::AppState::new(cli_db, base_data_dir.clone(), cfg.clone());
                 let n = if name == "waxum" {
                     let mut waxum_cfg = cfg.adapters.waxum.clone().unwrap_or_default();
                     waxum_cfg.history.enabled = true;
-                    crate::sync::waxum_sync::run_waxum_history_pass(&state, &waxum_cfg, &cfg.accounts)?
+                    crate::sync::waxum_sync::run_waxum_history_pass(
+                        &state,
+                        &waxum_cfg,
+                        &cfg.accounts,
+                    )?
                 } else {
                     let mut tg_cfg = cfg.adapters.telegram.clone().unwrap_or_default();
                     tg_cfg.history.enabled = true;
-                    crate::sync::telegram_mcp_sync::run_telegram_history_pass(&state, &tg_cfg, &cfg.accounts)?
+                    crate::sync::telegram_mcp_sync::run_telegram_history_pass(
+                        &state,
+                        &tg_cfg,
+                        &cfg.accounts,
+                    )?
                 };
                 println!("{} history sync indexed {} messages.", name, n);
             } else {
-                println!("Adapter '{}' is an event-driven webhook adapter. Start with 'serve' to receive webhooks.", name);
+                println!(
+                    "Adapter '{}' is an event-driven webhook adapter. Start with 'serve' to receive webhooks.",
+                    name
+                );
             }
         }
     }

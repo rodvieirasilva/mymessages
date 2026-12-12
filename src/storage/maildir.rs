@@ -1,8 +1,8 @@
+use anyhow::{Context, Result};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use anyhow::{Context, Result};
 
 pub struct MaildirStorage {
     pub root_dir: PathBuf,
@@ -20,7 +20,13 @@ impl MaildirStorage {
     pub fn sanitize_name(name: &str) -> String {
         let cleaned: String = name
             .chars()
-            .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' || c == '@' { c } else { '_' })
+            .map(|c| {
+                if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' || c == '@' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
             return "unknown".to_string();
@@ -55,9 +61,10 @@ impl MaildirStorage {
     pub fn init_chat_folders(&self, source: &str, account: &str, chat_id: &str) -> Result<PathBuf> {
         let chat_dir = self.get_chat_dir_for_account(source, account, chat_id);
         if let Ok(cache) = self.initialized_dirs.lock()
-            && cache.contains(&chat_dir) {
-                return Ok(chat_dir);
-            }
+            && cache.contains(&chat_dir)
+        {
+            return Ok(chat_dir);
+        }
         fs::create_dir_all(chat_dir.join("tmp"))
             .with_context(|| format!("Failed to create maildir tmp in {:?}", chat_dir))?;
         fs::create_dir_all(chat_dir.join("new"))
@@ -79,7 +86,15 @@ impl MaildirStorage {
         content_hash: &str,
         eml_content: &str,
     ) -> Result<PathBuf> {
-        self.write_message_for_account(source, "default", chat_id, message_id, timestamp, content_hash, eml_content)
+        self.write_message_for_account(
+            source,
+            "default",
+            chat_id,
+            message_id,
+            timestamp,
+            content_hash,
+            eml_content,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -94,7 +109,11 @@ impl MaildirStorage {
     ) -> PathBuf {
         let chat_dir = self.get_chat_dir_for_account(source, account, chat_id);
         let clean_msg_id = Self::sanitize_name(message_id);
-        let hash_prefix = if content_hash.len() >= 8 { &content_hash[..8] } else { content_hash };
+        let hash_prefix = if content_hash.len() >= 8 {
+            &content_hash[..8]
+        } else {
+            content_hash
+        };
         let filename = format!("{}.{}.{}.eml", timestamp, clean_msg_id, hash_prefix);
         let cur_path = chat_dir.join("cur").join(&filename);
         let base_dir = if self.root_dir.ends_with("mail") {
@@ -121,7 +140,11 @@ impl MaildirStorage {
     ) -> Result<PathBuf> {
         let chat_dir = self.init_chat_folders(source, account, chat_id)?;
         let clean_msg_id = Self::sanitize_name(message_id);
-        let hash_prefix = if content_hash.len() >= 8 { &content_hash[..8] } else { content_hash };
+        let hash_prefix = if content_hash.len() >= 8 {
+            &content_hash[..8]
+        } else {
+            content_hash
+        };
         let filename = format!("{}.{}.{}.eml", timestamp, clean_msg_id, hash_prefix);
 
         let tmp_path = chat_dir.join("tmp").join(&filename);

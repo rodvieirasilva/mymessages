@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
@@ -16,7 +16,10 @@ impl WahaAdapter {
 
     fn parse_media(media_val: &Value) -> Option<CanonicalAttachment> {
         let mimetype = media_val.get("mimetype")?.as_str()?.to_string();
-        let filename = media_val.get("filename").and_then(|f| f.as_str()).map(|s| s.to_string());
+        let filename = media_val
+            .get("filename")
+            .and_then(|f| f.as_str())
+            .map(|s| s.to_string());
 
         let data = if let Some(b64) = media_val.get("data").and_then(|d| d.as_str()) {
             let clean_b64 = if let Some(idx) = b64.find(";base64,") {
@@ -50,26 +53,46 @@ impl SourceAdapter for WahaAdapter {
             return Ok(None);
         }
 
-        let p = payload.get("payload").context("Missing WAHA payload object")?;
-        let msg_id = p.get("id").and_then(|id| id.as_str()).context("Missing message id")?.to_string();
+        let p = payload
+            .get("payload")
+            .context("Missing WAHA payload object")?;
+        let msg_id = p
+            .get("id")
+            .and_then(|id| id.as_str())
+            .context("Missing message id")?
+            .to_string();
 
-        let ts_sec = p.get("timestamp").and_then(|t| t.as_i64()).unwrap_or_else(|| Utc::now().timestamp());
+        let ts_sec = p
+            .get("timestamp")
+            .and_then(|t| t.as_i64())
+            .unwrap_or_else(|| Utc::now().timestamp());
         let timestamp = DateTime::from_timestamp(ts_sec, 0).unwrap_or_else(Utc::now);
 
         let from_me = p.get("fromMe").and_then(|f| f.as_bool()).unwrap_or(false);
-        let from_jid = p.get("from").and_then(|f| f.as_str()).unwrap_or("unknown@c.us");
-        let to_jid = p.get("to").and_then(|t| t.as_str()).unwrap_or("unknown@c.us");
+        let from_jid = p
+            .get("from")
+            .and_then(|f| f.as_str())
+            .unwrap_or("unknown@c.us");
+        let to_jid = p
+            .get("to")
+            .and_then(|t| t.as_str())
+            .unwrap_or("unknown@c.us");
 
         let is_group = from_jid.ends_with("@g.us") || to_jid.ends_with("@g.us");
         let conversation_id = if is_group {
-            if from_jid.ends_with("@g.us") { from_jid.to_string() } else { to_jid.to_string() }
+            if from_jid.ends_with("@g.us") {
+                from_jid.to_string()
+            } else {
+                to_jid.to_string()
+            }
         } else if from_me {
             to_jid.to_string()
         } else {
             from_jid.to_string()
         };
 
-        let notify_name = p.get("_data")
+        let notify_name = p
+            .get("_data")
             .and_then(|d| d.get("notifyName"))
             .and_then(|n| n.as_str());
 
@@ -86,22 +109,42 @@ impl SourceAdapter for WahaAdapter {
         let sender = CanonicalParticipant {
             id: sender_id.clone(),
             name: notify_name.map(|n| n.to_string()),
-            phone_number: Some(sender_id.split('@').next().unwrap_or(&sender_id).to_string()),
+            phone_number: Some(
+                sender_id
+                    .split('@')
+                    .next()
+                    .unwrap_or(&sender_id)
+                    .to_string(),
+            ),
         };
 
-        let body = p.get("body").and_then(|b| b.as_str()).map(|s| s.to_string());
-        let reply_to_id = p.get("replyTo").and_then(|r| r.get("id")).and_then(|id| id.as_str()).map(|s| s.to_string());
+        let body = p
+            .get("body")
+            .and_then(|b| b.as_str())
+            .map(|s| s.to_string());
+        let reply_to_id = p
+            .get("replyTo")
+            .and_then(|r| r.get("id"))
+            .and_then(|id| id.as_str())
+            .map(|s| s.to_string());
 
         let mut attachments = Vec::new();
         let has_media = p.get("hasMedia").and_then(|h| h.as_bool()).unwrap_or(false);
         if has_media
             && let Some(media_val) = p.get("media")
-                && let Some(att) = Self::parse_media(media_val) {
-                    attachments.push(att);
-                }
+            && let Some(att) = Self::parse_media(media_val)
+        {
+            attachments.push(att);
+        }
 
         let conv_name = if is_group {
-            Some(format!("Group ({})", conversation_id.split('@').next().unwrap_or(&conversation_id)))
+            Some(format!(
+                "Group ({})",
+                conversation_id
+                    .split('@')
+                    .next()
+                    .unwrap_or(&conversation_id)
+            ))
         } else {
             notify_name.map(|n| n.to_string())
         };
@@ -113,22 +156,25 @@ impl SourceAdapter for WahaAdapter {
             .unwrap_or("default")
             .to_string();
 
-        Ok(Some(CanonicalMessage {
-            id: msg_id,
-            source: self.source_id().to_string(),
-            account,
-            conversation_id,
-            conversation_name: conv_name,
-            sender,
-            recipients: Vec::new(),
-            timestamp,
-            body,
-            attachments,
-            reply_to_id,
-            is_group,
-            is_from_me: from_me,
-            raw_payload: payload.clone(),
-        }.tag_adapter("waha")))
+        Ok(Some(
+            CanonicalMessage {
+                id: msg_id,
+                source: self.source_id().to_string(),
+                account,
+                conversation_id,
+                conversation_name: conv_name,
+                sender,
+                recipients: Vec::new(),
+                timestamp,
+                body,
+                attachments,
+                reply_to_id,
+                is_group,
+                is_from_me: from_me,
+                raw_payload: payload.clone(),
+            }
+            .tag_adapter("waha"),
+        ))
     }
 }
 
@@ -197,7 +243,10 @@ mod tests {
         assert!(msg.is_group);
         assert!(msg.is_from_me);
         assert_eq!(msg.attachments.len(), 1);
-        assert_eq!(msg.attachments[0].filename.as_deref(), Some("screenshot.png"));
+        assert_eq!(
+            msg.attachments[0].filename.as_deref(),
+            Some("screenshot.png")
+        );
         assert_eq!(msg.attachments[0].media_type, MediaType::Image);
         assert!(!msg.attachments[0].data.is_empty());
     }

@@ -1,12 +1,12 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::protocol::{McpCallToolResult, McpTool};
 use crate::api::chat_info::query_chat_info;
 use crate::index::{
-    account_ids_json, build_account_tree, get_vault_stats_for_accounts, resolve_account_scope,
-    Database,
+    Database, account_ids_json, build_account_tree, get_vault_stats_for_accounts,
+    resolve_account_scope,
 };
 
 pub fn get_extra_tools() -> Vec<McpTool> {
@@ -97,9 +97,9 @@ pub fn execute_extra_tool(db: &Database, name: &str, args: &Value) -> McpCallToo
                 return McpCallToolResult::error("Missing required parameter: chat_id or chat_ids");
             };
             match query_chat_info(conn, &BTreeMap::new(), chat_id) {
-                Ok(info) => McpCallToolResult::text(
-                    serde_json::to_string_pretty(&info).unwrap_or_default(),
-                ),
+                Ok(info) => {
+                    McpCallToolResult::text(serde_json::to_string_pretty(&info).unwrap_or_default())
+                }
                 Err((_, msg)) => McpCallToolResult::error(msg),
             }
         }
@@ -122,9 +122,19 @@ pub fn execute_extra_tool(db: &Database, name: &str, args: &Value) -> McpCallToo
 fn exec_list_people(conn: &rusqlite::Connection, args: &Value) -> McpCallToolResult {
     let account = args.get("account").and_then(|v| v.as_str());
     let source = args.get("source").and_then(|v| v.as_str());
-    let query = args.get("query").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty());
-    let sort = args.get("sort").and_then(|v| v.as_str()).unwrap_or("messages");
-    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(50).min(200) as i64;
+    let query = args
+        .get("query")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty());
+    let sort = args
+        .get("sort")
+        .and_then(|v| v.as_str())
+        .unwrap_or("messages");
+    let limit = args
+        .get("limit")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(50)
+        .min(200) as i64;
     let offset = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as i64;
     let scope = resolve_account_scope(conn, &[], account).unwrap_or(None);
     let acct_json = account_ids_json(scope.as_deref());
@@ -232,7 +242,10 @@ fn fetch_single_person_profile(
 fn exec_person_profile(conn: &rusqlite::Connection, args: &Value) -> McpCallToolResult {
     let account = args.get("account").and_then(|v| v.as_str());
     let source = args.get("source").and_then(|v| v.as_str());
-    let include_chats = args.get("include_chats").and_then(|v| v.as_bool()).unwrap_or(true);
+    let include_chats = args
+        .get("include_chats")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
     let scope = resolve_account_scope(conn, &[], account).unwrap_or(None);
     let acct_json = account_ids_json(scope.as_deref());
 
@@ -240,7 +253,9 @@ fn exec_person_profile(conn: &rusqlite::Connection, args: &Value) -> McpCallTool
         let ids: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).take(50).collect();
         let profiles: Vec<Value> = ids
             .into_iter()
-            .filter_map(|pid| fetch_single_person_profile(conn, pid, acct_json.as_deref(), source, include_chats))
+            .filter_map(|pid| {
+                fetch_single_person_profile(conn, pid, acct_json.as_deref(), source, include_chats)
+            })
             .collect();
         return McpCallToolResult::text(
             serde_json::to_string_pretty(&profiles).unwrap_or_default(),
@@ -249,8 +264,11 @@ fn exec_person_profile(conn: &rusqlite::Connection, args: &Value) -> McpCallTool
     let Some(person_id) = args.get("person_id").and_then(|v| v.as_str()) else {
         return McpCallToolResult::error("Missing required parameter: person_id or person_ids");
     };
-    match fetch_single_person_profile(conn, person_id, acct_json.as_deref(), source, include_chats) {
-        Some(profile) => McpCallToolResult::text(serde_json::to_string_pretty(&profile).unwrap_or_default()),
+    match fetch_single_person_profile(conn, person_id, acct_json.as_deref(), source, include_chats)
+    {
+        Some(profile) => {
+            McpCallToolResult::text(serde_json::to_string_pretty(&profile).unwrap_or_default())
+        }
         None => McpCallToolResult::error(format!("Person '{}' not found", person_id)),
     }
 }

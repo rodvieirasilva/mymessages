@@ -1,9 +1,9 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use http_body_util::BodyExt;
-use mymessages::api::{create_router, AppState};
+use mymessages::api::{AppState, create_router};
 use mymessages::config::AppConfig;
 use mymessages::index::Database;
 use serde_json::Value;
@@ -112,7 +112,11 @@ async fn test_e2e_webhook_sync_dedup_search_and_attachment() {
     let status = resp_att.status();
     let downloaded_bytes = resp_att.into_body().collect().await.unwrap().to_bytes();
     if status != StatusCode::OK {
-        panic!("Attachment error {}: {}", status, String::from_utf8_lossy(&downloaded_bytes));
+        panic!(
+            "Attachment error {}: {}",
+            status,
+            String::from_utf8_lossy(&downloaded_bytes)
+        );
     }
     assert_eq!(status, StatusCode::OK);
     assert_eq!(&downloaded_bytes[..], image_bytes);
@@ -137,7 +141,12 @@ async fn test_e2e_webhook_sync_dedup_search_and_attachment() {
         .unwrap();
     let resp_chat_msgs = router.clone().oneshot(req_chat_msgs).await.unwrap();
     assert_eq!(resp_chat_msgs.status(), StatusCode::OK);
-    let msgs_bytes = resp_chat_msgs.into_body().collect().await.unwrap().to_bytes();
+    let msgs_bytes = resp_chat_msgs
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes();
     let msgs: Value = serde_json::from_slice(&msgs_bytes).unwrap();
     assert_eq!(msgs.as_array().unwrap().len(), 1);
 
@@ -170,7 +179,12 @@ async fn test_e2e_webhook_sync_dedup_search_and_attachment() {
         .unwrap();
     let resp_search_waha = router.clone().oneshot(req_search_waha).await.unwrap();
     assert_eq!(resp_search_waha.status(), StatusCode::OK);
-    let waha_search_bytes = resp_search_waha.into_body().collect().await.unwrap().to_bytes();
+    let waha_search_bytes = resp_search_waha
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes();
     let waha_res: Value = serde_json::from_slice(&waha_search_bytes).unwrap();
     assert_eq!(waha_res.as_array().unwrap().len(), 1);
     assert_eq!(waha_res[0]["sender_name"], "Diana");
@@ -197,7 +211,12 @@ async fn test_e2e_webhook_sync_dedup_search_and_attachment() {
         .unwrap();
     let resp_query_dsl = router.clone().oneshot(req_query_dsl).await.unwrap();
     assert_eq!(resp_query_dsl.status(), StatusCode::OK);
-    let q_bytes = resp_query_dsl.into_body().collect().await.unwrap().to_bytes();
+    let q_bytes = resp_query_dsl
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes();
     let q_res: Value = serde_json::from_slice(&q_bytes).unwrap();
     assert_eq!(q_res.as_array().unwrap().len(), 1);
     assert_eq!(q_res[0]["sender_name"], "Charlie");

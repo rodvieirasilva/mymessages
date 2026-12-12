@@ -75,15 +75,27 @@ fn test_execute_mcp_tools() {
 
     let res_chats = execute_tool(&db, "list_chats", &json!({}));
     assert!(!res_chats.is_error);
-    assert!(res_chats.content[0].text.contains("Retrieved 1 conversations"));
+    assert!(
+        res_chats.content[0]
+            .text
+            .contains("Retrieved 1 conversations")
+    );
 
     let res_chats_filter = execute_tool(&db, "list_chats", &json!({ "query": "Project" }));
     assert!(!res_chats_filter.is_error);
-    assert!(res_chats_filter.content[0].text.contains("Retrieved 1 conversations"));
+    assert!(
+        res_chats_filter.content[0]
+            .text
+            .contains("Retrieved 1 conversations")
+    );
 
     let res_chats_none = execute_tool(&db, "list_chats", &json!({ "query": "Nonexistent" }));
     assert!(!res_chats_none.is_error);
-    assert!(res_chats_none.content[0].text.contains("Retrieved 0 conversations"));
+    assert!(
+        res_chats_none.content[0]
+            .text
+            .contains("Retrieved 0 conversations")
+    );
 
     // 5. get_chat_history
     let res_hist = execute_tool(
@@ -95,7 +107,10 @@ fn test_execute_mcp_tools() {
     assert!(res_hist.content[0].text.contains("Retrieved 1 messages"));
 
     // 6. get_attachment_info
-    let att_id: String = db.conn().query_row("SELECT id FROM attachments LIMIT 1", [], |r| r.get(0)).unwrap();
+    let att_id: String = db
+        .conn()
+        .query_row("SELECT id FROM attachments LIMIT 1", [], |r| r.get(0))
+        .unwrap();
     let res_att = execute_tool(
         &db,
         "get_attachment_info",
@@ -107,7 +122,14 @@ fn test_execute_mcp_tools() {
     // Error handling
     assert!(execute_tool(&db, "get_chat_history", &json!({})).is_error);
     assert!(execute_tool(&db, "get_attachment_info", &json!({})).is_error);
-    assert!(execute_tool(&db, "get_attachment_info", &json!({ "attachment_id": "none" })).is_error);
+    assert!(
+        execute_tool(
+            &db,
+            "get_attachment_info",
+            &json!({ "attachment_id": "none" })
+        )
+        .is_error
+    );
     assert!(execute_tool(&db, "random_tool", &json!({})).is_error);
 }
 
@@ -121,7 +143,11 @@ fn test_mcp_vector_projection_and_validation() {
         conversation_id: "c1".into(),
         conversation_name: Some("MCP Chat".into()),
         is_group: false,
-        sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+        sender: CanonicalParticipant {
+            id: "u1".into(),
+            name: Some("Alice".into()),
+            phone_number: None,
+        },
         recipients: vec![],
         timestamp: Utc::now(),
         body: Some("MCP vector test message".into()),
@@ -171,7 +197,11 @@ fn test_mcp_extra_tools_and_parity() {
     assert!(!tree.is_error);
     assert!(tree.content[0].text.contains("default"));
 
-    let info = execute_tool(&db, "get_chat_info", &json!({ "chat_id": "whatsapp:chat_mcp_1" }));
+    let info = execute_tool(
+        &db,
+        "get_chat_info",
+        &json!({ "chat_id": "whatsapp:chat_mcp_1" }),
+    );
     assert!(!info.is_error);
     assert!(info.content[0].text.contains("Project MCP"));
     assert!(execute_tool(&db, "get_chat_info", &json!({})).is_error);
@@ -193,7 +223,14 @@ fn test_mcp_extra_tools_and_parity() {
     assert!(!prof.is_error);
     assert!(prof.content[0].text.contains("Project MCP"));
     assert!(execute_tool(&db, "get_person_profile", &json!({})).is_error);
-    assert!(execute_tool(&db, "get_person_profile", &json!({ "person_id": "missing" })).is_error);
+    assert!(
+        execute_tool(
+            &db,
+            "get_person_profile",
+            &json!({ "person_id": "missing" })
+        )
+        .is_error
+    );
 
     let stats = execute_tool(&db, "get_vault_stats", &json!({ "account": "default" }));
     assert!(!stats.is_error);
@@ -205,7 +242,11 @@ fn test_mcp_extra_tools_and_parity() {
         &json!({ "limit": 10, "offset": 0, "include_last_message": false }),
     );
     assert!(!chats_fast.is_error);
-    assert!(chats_fast.content[0].text.contains("Retrieved 1 conversations"));
+    assert!(
+        chats_fast.content[0]
+            .text
+            .contains("Retrieved 1 conversations")
+    );
 }
 
 #[test]
@@ -232,7 +273,11 @@ fn test_mcp_batch_lists_rag_overrides_and_context() {
             "offset": 0
         }),
     );
-    assert!(!res.is_error, "search_messages error: {}", res.content[0].text);
+    assert!(
+        !res.is_error,
+        "search_messages error: {}",
+        res.content[0].text
+    );
     assert!(res.content[0].text.contains("Found 1 messages"));
     assert!(res.content[0].text.contains("\"context\""));
 

@@ -1,9 +1,9 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
-use mymessages::api::{create_router, AppState};
+use mymessages::api::{AppState, create_router};
 use mymessages::config::{AppConfig, StorageEntry};
-use mymessages::index::{reindex_from_folder, reindex_from_maildir, Database};
+use mymessages::index::{Database, reindex_from_folder, reindex_from_maildir};
 use mymessages::storage::{MaildirStorage, StoragePipeline};
 use serde_json::Value;
 use std::fs;
@@ -13,7 +13,8 @@ use tower::ServiceExt;
 
 #[tokio::test]
 async fn test_e2e_folder_adapter_ingest_and_reindex() {
-    let temp_dir = std::env::temp_dir().join(format!("mymessages_folder_e2e_{}", std::process::id()));
+    let temp_dir =
+        std::env::temp_dir().join(format!("mymessages_folder_e2e_{}", std::process::id()));
     let _ = fs::remove_dir_all(&temp_dir);
     fs::create_dir_all(&temp_dir).unwrap();
 
@@ -60,7 +61,12 @@ async fn test_e2e_folder_adapter_ingest_and_reindex() {
         .unwrap();
     let resp_contract = router.clone().oneshot(req_contract).await.unwrap();
     assert_eq!(resp_contract.status(), StatusCode::OK);
-    let bytes_contract = resp_contract.into_body().collect().await.unwrap().to_bytes();
+    let bytes_contract = resp_contract
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes();
     let contract_res: Value = serde_json::from_slice(&bytes_contract).unwrap();
     assert_eq!(contract_res.as_array().unwrap().len(), 1);
 
@@ -73,7 +79,10 @@ async fn test_e2e_folder_adapter_ingest_and_reindex() {
     let restore_report = reindex_from_maildir(restored_db.conn_mut(), &mail_dir).unwrap();
     assert_eq!(restore_report.newly_indexed, report.total_found);
 
-    let restored_count: i64 = restored_db.conn().query_row("SELECT count(*) FROM messages", [], |r| r.get(0)).unwrap();
+    let restored_count: i64 = restored_db
+        .conn()
+        .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(restored_count, report.total_found as i64);
 
     let _ = fs::remove_dir_all(&temp_dir);

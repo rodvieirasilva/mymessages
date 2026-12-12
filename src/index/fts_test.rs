@@ -1,5 +1,5 @@
 use super::*;
-use crate::index::{index_message, Database};
+use crate::index::{Database, index_message};
 use crate::models::{CanonicalAttachment, CanonicalMessage, CanonicalParticipant};
 use chrono::Utc;
 

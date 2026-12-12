@@ -1,7 +1,7 @@
 //! Black-box CLI contract tests: spawn the compiled binary and assert exit
 //! codes, stdout and clean stderr (see the CLI engineering checklist).
 
-use mymessages::index::{index_message, Database};
+use mymessages::index::{Database, index_message};
 use mymessages::models::{CanonicalMessage, CanonicalParticipant};
 use std::process::Command;
 
@@ -38,7 +38,11 @@ fn seed_vault(db_path: &std::path::Path) {
         conversation_id: "chat_1".into(),
         conversation_name: Some("Alice".into()),
         is_group: false,
-        sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+        sender: CanonicalParticipant {
+            id: "u1".into(),
+            name: Some("Alice".into()),
+            phone_number: None,
+        },
         recipients: vec![],
         timestamp: chrono::DateTime::from_timestamp(1_797_000_000, 0).unwrap(),
         body: Some("hello from the cli contract test".into()),
@@ -65,7 +69,16 @@ fn test_cli_version_help_and_usage_errors() {
     let out = Command::new(bin()).arg("--help").output().unwrap();
     assert!(out.status.success());
     let help = String::from_utf8_lossy(&out.stdout);
-    for cmd in ["serve", "search", "mcp", "adapter", "storage", "stats", "update", "repair-timestamps"] {
+    for cmd in [
+        "serve",
+        "search",
+        "mcp",
+        "adapter",
+        "storage",
+        "stats",
+        "update",
+        "repair-timestamps",
+    ] {
         assert!(help.contains(cmd), "help is missing {cmd}: {help}");
     }
 
@@ -73,10 +86,16 @@ fn test_cli_version_help_and_usage_errors() {
     let out = Command::new(bin()).arg("--version").output().unwrap();
     assert!(out.status.success());
     let long_version = String::from_utf8_lossy(&out.stdout);
-    assert!(long_version.contains("github.com/rodvieirasilva/mymessages"), "{long_version}");
+    assert!(
+        long_version.contains("github.com/rodvieirasilva/mymessages"),
+        "{long_version}"
+    );
 
     // Shell completions and the man page are generated from the same CLI definition.
-    let out = Command::new(bin()).args(["completions", "bash"]).output().unwrap();
+    let out = Command::new(bin())
+        .args(["completions", "bash"])
+        .output()
+        .unwrap();
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("mymessages"));
     let out = Command::new(bin()).arg("man").output().unwrap();
@@ -125,7 +144,13 @@ fn test_cli_storage_stats_search_json_and_repair() {
 
     // search --json is valid JSON with the seeded message
     let out = Command::new(bin())
-        .args(["search", "hello", "--json", "--config", cfg.to_str().unwrap()])
+        .args([
+            "search",
+            "hello",
+            "--json",
+            "--config",
+            cfg.to_str().unwrap(),
+        ])
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -141,7 +166,12 @@ fn test_cli_storage_stats_search_json_and_repair() {
             .unwrap();
     }
     let out = Command::new(bin())
-        .args(["repair-timestamps", "--config", cfg.to_str().unwrap(), "--dry-run"])
+        .args([
+            "repair-timestamps",
+            "--config",
+            cfg.to_str().unwrap(),
+            "--dry-run",
+        ])
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -154,7 +184,10 @@ fn test_cli_storage_stats_search_json_and_repair() {
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("Repaired 1"));
     let db = Database::open(&db_path).unwrap();
-    let ts: i64 = db.conn().query_row("SELECT timestamp FROM messages", [], |r| r.get(0)).unwrap();
+    let ts: i64 = db
+        .conn()
+        .query_row("SELECT timestamp FROM messages", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(ts, 1_797_000_000);
 
     let _ = std::fs::remove_dir_all(&dir);

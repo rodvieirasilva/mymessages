@@ -1,10 +1,10 @@
+use crate::index::fts::{SearchResult, attach_message_attachments_batch};
+use crate::index::lucene::parse_lucene_string;
+use crate::index::query_dsl::CompiledQuery;
 use anyhow::Result;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use crate::index::fts::{attach_message_attachments_batch, SearchResult};
-use crate::index::lucene::parse_lucene_string;
-use crate::index::query_dsl::CompiledQuery;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ChatSummary {
@@ -346,9 +346,15 @@ mod tests {
         assert_eq!(around[3].id, "m1");
 
         let after = get_chat_messages_window(db.conn(), "c1", 10, None, Some(200), None).unwrap();
-        assert_eq!(after.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["m4", "m3"]);
+        assert_eq!(
+            after.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            vec!["m4", "m3"]
+        );
 
         let before = get_chat_messages_window(db.conn(), "c1", 10, Some(300), None, None).unwrap();
-        assert_eq!(before.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["m2", "m1"]);
+        assert_eq!(
+            before.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            vec!["m2", "m1"]
+        );
     }
 }

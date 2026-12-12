@@ -1,11 +1,11 @@
+use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::Deserialize;
 
 use crate::api::state::AppState;
-use crate::index::pca::{project_embeddings_pca_for_accounts, EmbeddingPoint};
+use crate::index::pca::{EmbeddingPoint, project_embeddings_pca_for_accounts};
 
 #[derive(Debug, Deserialize, Default)]
 pub struct ProjectionParams {
@@ -39,16 +39,23 @@ pub async fn embeddings_projection_handler(
         ));
     }
     let points = tokio::task::spawn_blocking(move || {
-        let guard = state
-            .reader_db()
-            .lock()
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e)))?;
+        let guard = state.reader_db().lock().map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB lock error: {}", e),
+            )
+        })?;
         let scope = crate::index::resolve_account_scope(
             guard.conn(),
             &state.config.accounts.groups,
             params.account.as_deref(),
         )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Account scope error: {}", e),
+            )
+        })?;
         project_embeddings_pca_for_accounts(
             guard.conn(),
             &state.config.search.vector.model,
@@ -56,10 +63,20 @@ pub async fn embeddings_projection_handler(
             scope.as_deref(),
             params.limit.unwrap_or(500),
         )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("PCA projection failed: {}", e)))
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("PCA projection failed: {}", e),
+            )
+        })
     })
     .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("PCA task error: {}", e)))??;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("PCA task error: {}", e),
+        )
+    })??;
 
     Ok(Json(points))
 }
@@ -70,18 +87,27 @@ mod tests {
     use crate::config::AppConfig;
     use crate::index::embeddings::LocalRustEmbeddingProvider;
     use crate::index::vector::backfill_embeddings_batch;
-    use crate::index::{index_message, Database};
+    use crate::index::{Database, index_message};
     use crate::models::{CanonicalMessage, CanonicalParticipant};
     use chrono::Utc;
 
     #[tokio::test]
     async fn test_embeddings_projection_handler() {
-        let disabled_state = AppState::new(Database::in_memory().unwrap(), std::env::temp_dir(), AppConfig::default());
+        let disabled_state = AppState::new(
+            Database::in_memory().unwrap(),
+            std::env::temp_dir(),
+            AppConfig::default(),
+        );
         let Err((code, _)) = embeddings_projection_handler(
             State(disabled_state),
-            Query(ProjectionParams { source: None, account: None, limit: None }),
+            Query(ProjectionParams {
+                source: None,
+                account: None,
+                limit: None,
+            }),
         )
-        .await else {
+        .await
+        else {
             panic!("expected 400 Bad Request");
         };
         assert_eq!(code, StatusCode::BAD_REQUEST);
@@ -94,7 +120,11 @@ mod tests {
             conversation_id: "c1".into(),
             conversation_name: Some("Chat".into()),
             is_group: false,
-            sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+            sender: CanonicalParticipant {
+                id: "u1".into(),
+                name: Some("Alice".into()),
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: Utc::now(),
             body: Some("Hello vector projection".into()),
@@ -114,7 +144,11 @@ mod tests {
         let state = AppState::new(db, std::env::temp_dir(), cfg);
         let resp = embeddings_projection_handler(
             State(state),
-            Query(ProjectionParams { source: Some("whatsapp".into()), account: Some("default".into()), limit: Some(10) }),
+            Query(ProjectionParams {
+                source: Some("whatsapp".into()),
+                account: Some("default".into()),
+                limit: Some(10),
+            }),
         )
         .await
         .unwrap()

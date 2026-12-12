@@ -2,8 +2,8 @@ use axum::extract::{Path, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use std::fs;
 use std::path::Path as StdPath;
 
@@ -29,7 +29,10 @@ pub async fn get_attachment_handler(
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (eml_rel_path, mimetype, filename, sha256, external_path) = {
         let db = state.reader_db().lock().map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB lock error: {}", e),
+            )
         })?;
 
         let sql = "
@@ -39,7 +42,10 @@ pub async fn get_attachment_handler(
             WHERE a.id = ?1
         ";
         let mut stmt = db.conn().prepare(sql).map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("Prepare error: {}", e))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Prepare error: {}", e),
+            )
         })?;
 
         stmt.query_row([&att_id], |row| {
@@ -69,8 +75,12 @@ fn read_external_attachment(
     ext_path: &StdPath,
 ) -> Result<Vec<u8>, (StatusCode, String)> {
     let resolved_path = state.config.resolve_external_media_path(ext_path);
-    let canonical_target = fs::canonicalize(&resolved_path)
-        .map_err(|_| (StatusCode::NOT_FOUND, "External attachment file not found".into()))?;
+    let canonical_target = fs::canonicalize(&resolved_path).map_err(|_| {
+        (
+            StatusCode::NOT_FOUND,
+            "External attachment file not found".into(),
+        )
+    })?;
 
     let mut allowed_roots = state.config.allowed_media_roots();
     allowed_roots.push(state.data_dir.clone());
@@ -135,16 +145,20 @@ fn read_eml_attachment(
     let mime_body = &eml_content[header_end..];
 
     let target_header = format!("X-Attachment-SHA256: {}", sha256);
-    let pos = mime_body
-        .find(&target_header)
-        .ok_or((StatusCode::NOT_FOUND, "Attachment part not found in EML".into()))?;
+    let pos = mime_body.find(&target_header).ok_or((
+        StatusCode::NOT_FOUND,
+        "Attachment part not found in EML".into(),
+    ))?;
 
     let after_header = &mime_body[pos + target_header.len()..];
     let body_start = after_header
         .find("\r\n\r\n")
         .map(|i| i + 4)
         .or_else(|| after_header.find("\n\n").map(|i| i + 2))
-        .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "Invalid MIME format in EML".into()))?;
+        .ok_or((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Invalid MIME format in EML".into(),
+        ))?;
 
     let body_slice = &after_header[body_start..];
     let end_pos = body_slice
@@ -180,7 +194,11 @@ fn build_attachment_headers(mimetype: &str, filename: Option<String>) -> HeaderM
         || mimetype.starts_with("video/")
         || mimetype == "application/pdf";
 
-    let disposition_type = if is_safe_inline { "inline" } else { "attachment" };
+    let disposition_type = if is_safe_inline {
+        "inline"
+    } else {
+        "attachment"
+    };
     if let Some(fname) = filename {
         let clean_fname: String = fname
             .chars()

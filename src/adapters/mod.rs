@@ -1,5 +1,5 @@
-use anyhow::Result;
 use crate::models::CanonicalMessage;
+use anyhow::Result;
 
 pub mod evolution;
 pub mod folder;

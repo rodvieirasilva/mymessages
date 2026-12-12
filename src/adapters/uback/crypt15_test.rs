@@ -1,10 +1,10 @@
-use std::io::Write;
-use aes_gcm::aead::consts::{U12, U16};
 use aes_gcm::aead::Aead;
+use aes_gcm::aead::consts::{U12, U16};
 use aes_gcm::aes::Aes256;
 use aes_gcm::{Aes256Gcm, AesGcm, KeyInit};
-use flate2::write::ZlibEncoder;
 use flate2::Compression;
+use flate2::write::ZlibEncoder;
+use std::io::Write;
 
 use super::*;
 
@@ -25,11 +25,15 @@ pub fn encrypt_crypt15_for_test(
     let ciphertext = match iv.len() {
         12 => {
             let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
-            cipher.encrypt(aes_gcm::Nonce::<U12>::from_slice(iv), compressed.as_slice()).unwrap()
+            cipher
+                .encrypt(aes_gcm::Nonce::<U12>::from_slice(iv), compressed.as_slice())
+                .unwrap()
         }
         16 => {
             let cipher = Aes256Gcm16::new_from_slice(&key).unwrap();
-            cipher.encrypt(aes_gcm::Nonce::<U16>::from_slice(iv), compressed.as_slice()).unwrap()
+            cipher
+                .encrypt(aes_gcm::Nonce::<U16>::from_slice(iv), compressed.as_slice())
+                .unwrap()
         }
         _ => panic!("test IV must be 12 or 16 bytes"),
     };

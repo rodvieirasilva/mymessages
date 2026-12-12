@@ -106,8 +106,16 @@ mod tests {
         let entries = extract_metadata(&payload);
         let text = format_metadata_text(&entries);
 
-        assert!(entries.iter().any(|(k, v)| k == "session" && v == "default"));
-        assert!(entries.iter().any(|(k, v)| k == "key.remoteJid" && v == "123@s.whatsapp.net"));
+        assert!(
+            entries
+                .iter()
+                .any(|(k, v)| k == "session" && v == "default")
+        );
+        assert!(
+            entries
+                .iter()
+                .any(|(k, v)| k == "key.remoteJid" && v == "123@s.whatsapp.net")
+        );
         assert!(entries.iter().any(|(k, v)| k == "pushName" && v == "Alice"));
         assert!(!entries.iter().any(|(k, _)| k == "base64"));
         assert!(text.contains("session:default"));

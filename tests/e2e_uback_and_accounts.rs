@@ -1,20 +1,26 @@
-use std::fs;
-use std::path::Path;
-use std::sync::{Arc, Mutex};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use rusqlite::Connection;
 use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
 use mymessages::adapters::UbackAdapter;
-use mymessages::api::{create_router, AppState};
+use mymessages::api::{AppState, create_router};
 use mymessages::config::{AppConfig, CredentialsStore, StorageEntry, UbackAdapterConfig};
-use mymessages::index::{reindex_from_maildir, Database};
+use mymessages::index::{Database, reindex_from_maildir};
 use mymessages::storage::{MaildirStorage, StoragePipeline};
 
-fn build_msgstore(path: &Path, chat_jid: &str, text: &str, media_path: Option<&str>, fname: Option<&str>) {
+fn build_msgstore(
+    path: &Path,
+    chat_jid: &str,
+    text: &str,
+    media_path: Option<&str>,
+    fname: Option<&str>,
+) {
     let conn = Connection::open(path).unwrap();
     conn.execute_batch(
         "
@@ -30,9 +36,18 @@ fn build_msgstore(path: &Path, chat_jid: &str, text: &str, media_path: Option<&s
             file_size INTEGER, media_duration INTEGER, file_hash TEXT
         );
         ",
-    ).unwrap();
-    conn.execute("INSERT INTO jid (_id, raw_string) VALUES (1, ?1)", [chat_jid]).unwrap();
-    conn.execute("INSERT INTO chat (_id, jid_row_id, subject) VALUES (1, 1, 'Shared Chat')", []).unwrap();
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO jid (_id, raw_string) VALUES (1, ?1)",
+        [chat_jid],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO chat (_id, jid_row_id, subject) VALUES (1, 1, 'Shared Chat')",
+        [],
+    )
+    .unwrap();
     conn.execute(
         "INSERT INTO message (_id, chat_row_id, from_me, key_id, sender_jid_row_id, timestamp, text_data)
          VALUES (1, 1, 0, 'SHARED_KEY_1', 1, 1740000000000, ?1)",
@@ -82,7 +97,12 @@ async fn test_e2e_uback_multi_account_zero_duplication_and_api() {
     );
 
     // Run UBack adapter into StoragePipeline (Maildir + SQLite)
-    let adapter = UbackAdapter::new(backup_root.clone(), CredentialsStore::default(), vec![], false);
+    let adapter = UbackAdapter::new(
+        backup_root.clone(),
+        CredentialsStore::default(),
+        vec![],
+        false,
+    );
     let summary = adapter.scan_all().unwrap();
     assert_eq!(summary.accounts_scanned, vec!["device_one", "device_two"]);
     assert_eq!(summary.messages.len(), 2);
@@ -124,61 +144,160 @@ async fn test_e2e_uback_multi_account_zero_duplication_and_api() {
     let router = create_router(state, None);
 
     // 1. GET /v1/accounts returns both accounts
-    let resp = router.clone().oneshot(Request::builder().uri("/v1/accounts").body(Body::empty()).unwrap()).await.unwrap();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/accounts")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let accts: Vec<Value> = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let accts: Vec<Value> =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(accts.len(), 2);
 
     // 2. Cross-account search finds BOTH accounts' messages
-    let resp = router.clone().oneshot(Request::builder().uri("/v1/search?query=itinerary").body(Body::empty()).unwrap()).await.unwrap();
-    let all_res: Vec<Value> = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/search?query=itinerary")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let all_res: Vec<Value> =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(all_res.len(), 2);
 
     // 3. Account-filtered search (query param & Lucene)
-    let resp = router.clone().oneshot(Request::builder().uri("/v1/search?query=itinerary&account=device_one").body(Body::empty()).unwrap()).await.unwrap();
-    let one_res: Vec<Value> = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/search?query=itinerary&account=device_one")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let one_res: Vec<Value> =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(one_res.len(), 1);
     assert_eq!(one_res[0]["account"], "device_one");
 
-    let resp = router.clone().oneshot(Request::builder().uri("/v1/search?query=itinerary%20account:device_two").body(Body::empty()).unwrap()).await.unwrap();
-    let two_res: Vec<Value> = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/search?query=itinerary%20account:device_two")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let two_res: Vec<Value> =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(two_res.len(), 1);
     assert_eq!(two_res[0]["account"], "device_two");
 
     // 4. Chats filtered by account, has_media (Text Only vs Media), and direction
-    let resp = router.clone().oneshot(Request::builder().uri("/v1/chats?account=device_two").body(Body::empty()).unwrap()).await.unwrap();
-    let chats_two: Vec<Value> = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/chats?account=device_two")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let chats_two: Vec<Value> =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(chats_two.len(), 1);
     assert_eq!(chats_two[0]["account_id"], "device_two");
 
     // Text-only chats filter (`has_media=false`) returns only device_two's text-only chat
-    let resp = router.clone().oneshot(Request::builder().uri("/v1/chats?has_media=false").body(Body::empty()).unwrap()).await.unwrap();
-    let text_chats: Vec<Value> = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/chats?has_media=false")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let text_chats: Vec<Value> =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(text_chats.len(), 1);
     assert_eq!(text_chats[0]["account_id"], "device_two");
 
     // Image chats filter (`media_type=image&has_media=true`) returns only device_one's image chat
-    let resp = router.clone().oneshot(Request::builder().uri("/v1/chats?has_media=true&media_type=image").body(Body::empty()).unwrap()).await.unwrap();
-    let img_chats: Vec<Value> = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/chats?has_media=true&media_type=image")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let img_chats: Vec<Value> =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(img_chats.len(), 1);
     assert_eq!(img_chats[0]["account_id"], "device_one");
 
     // Incoming direction filter (`is_from_me=false`) returns both chats
-    let resp = router.clone().oneshot(Request::builder().uri("/v1/chats?is_from_me=false").body(Body::empty()).unwrap()).await.unwrap();
-    let in_chats: Vec<Value> = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/chats?is_from_me=false")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let in_chats: Vec<Value> =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(in_chats.len(), 2);
 
     // Health endpoint includes version, build_time, and commit
-    let resp = router.clone().oneshot(Request::builder().uri("/health").body(Body::empty()).unwrap()).await.unwrap();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let health: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let health: Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(health["status"], "ok");
     assert!(health["build_time"].as_str().is_some());
     assert!(health["commit"].as_str().is_some());
 
     // 5. Attachment streams directly from UBack external path without duplication
     let att_id = one_res[0]["attachments"][0]["id"].as_str().unwrap();
-    let resp = router.clone().oneshot(Request::builder().uri(format!("/v1/attachments/{}", att_id)).body(Body::empty()).unwrap()).await.unwrap();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/attachments/{}", att_id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let streamed = resp.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(&streamed[..], media_bytes);
@@ -189,9 +308,14 @@ async fn test_e2e_uback_multi_account_zero_duplication_and_api() {
     assert_eq!(reindex_rep.newly_indexed, 2);
     let ext_path: Option<String> = fresh_db
         .conn()
-        .query_row("SELECT external_path FROM attachments LIMIT 1", [], |r| r.get(0))
+        .query_row("SELECT external_path FROM attachments LIMIT 1", [], |r| {
+            r.get(0)
+        })
         .unwrap();
-    assert_eq!(ext_path.as_deref(), Some(media_file.to_string_lossy().as_ref()));
+    assert_eq!(
+        ext_path.as_deref(),
+        Some(media_file.to_string_lossy().as_ref())
+    );
 
     let _ = fs::remove_dir_all(&base);
 }

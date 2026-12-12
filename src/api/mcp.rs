@@ -1,7 +1,7 @@
+use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 
 use crate::api::state::AppState;
 use crate::mcp::protocol::{JsonRpcRequest, JsonRpcResponse};
@@ -23,7 +23,10 @@ pub async fn mcp_http_handler(
     Json(req): Json<JsonRpcRequest>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("DB lock error: {}", e),
+        )
     })?;
 
     if let Some(resp) = handle_request(&db, &req) {
@@ -52,7 +55,10 @@ mod tests {
             params: json!({}),
         };
 
-        let resp = mcp_http_handler(State(state.clone()), Json(req)).await.unwrap().into_response();
+        let resp = mcp_http_handler(State(state.clone()), Json(req))
+            .await
+            .unwrap()
+            .into_response();
         assert_eq!(resp.status(), StatusCode::OK);
 
         // Test tools/list
@@ -62,7 +68,10 @@ mod tests {
             method: "tools/list".into(),
             params: json!({}),
         };
-        let resp2 = mcp_http_handler(State(state.clone()), Json(list_req)).await.unwrap().into_response();
+        let resp2 = mcp_http_handler(State(state.clone()), Json(list_req))
+            .await
+            .unwrap()
+            .into_response();
         assert_eq!(resp2.status(), StatusCode::OK);
 
         // Test notifications (id = None)
@@ -72,7 +81,10 @@ mod tests {
             method: "notifications/initialized".into(),
             params: json!({}),
         };
-        let resp3 = mcp_http_handler(State(state), Json(notif_req)).await.unwrap().into_response();
+        let resp3 = mcp_http_handler(State(state), Json(notif_req))
+            .await
+            .unwrap()
+            .into_response();
         assert_eq!(resp3.status(), StatusCode::NO_CONTENT);
     }
 }

@@ -69,7 +69,9 @@ async fn test_serve_lifecycle_static_files_and_graceful_shutdown() {
     let port = free_port();
     let cfg_path = write_cfg(&dir, port, |cfg| {
         cfg.server.static_dir = Some(dir.join("web"));
-        cfg.accounts.aliases.insert("acct_a".into(), "Account A".into());
+        cfg.accounts
+            .aliases
+            .insert("acct_a".into(), "Account A".into());
         cfg.accounts.groups.push(AccountGroupConfig {
             id: "grp".into(),
             name: "Group".into(),

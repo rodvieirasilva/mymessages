@@ -8,9 +8,9 @@ pub mod models;
 pub mod storage;
 pub mod sync;
 
+use crate::cli::{Cli, execute_command};
 use anyhow::Result;
 use clap::Parser;
-use crate::cli::{execute_command, Cli};
 
 pub async fn run_app() -> Result<()> {
     let cli = Cli::parse();

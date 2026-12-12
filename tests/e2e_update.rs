@@ -1,17 +1,17 @@
 use std::io::Write;
 use std::sync::Arc;
 
+use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::routing::get;
-use axum::Router;
-use flate2::write::GzEncoder;
 use flate2::Compression;
+use flate2::write::GzEncoder;
 use http_body_util::BodyExt;
 use mymessages::api::{create_router, state::AppState};
 use mymessages::cli::update::{
-    check_for_update, is_newer_version, parse_checksum_for_asset, parse_semver,
-    replace_binary_from_tar_gz, run_update_command, sha256_hex, UpdateStatus,
+    UpdateStatus, check_for_update, is_newer_version, parse_checksum_for_asset, parse_semver,
+    replace_binary_from_tar_gz, run_update_command, sha256_hex,
 };
 use mymessages::config::AppConfig;
 use mymessages::index::Database;
@@ -138,7 +138,8 @@ async fn test_e2e_mock_github_release_self_update_and_sha_check() {
     let fake_exe = dir.join("mymessages");
     std::fs::write(&fake_exe, b"old-binary-v0.5.0").unwrap();
 
-    let bad_err = replace_binary_from_tar_gz(&archive, "mymessages", &fake_exe, Some("0000badhash"));
+    let bad_err =
+        replace_binary_from_tar_gz(&archive, "mymessages", &fake_exe, Some("0000badhash"));
     assert!(bad_err.is_err());
     assert_eq!(std::fs::read(&fake_exe).unwrap(), b"old-binary-v0.5.0");
 
@@ -170,7 +171,12 @@ async fn test_e2e_mock_github_release_self_update_and_sha_check() {
     };
     let router = create_router(state, None);
     let resp = router
-        .oneshot(Request::builder().uri("/v1/bootstrap").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/v1/bootstrap")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);

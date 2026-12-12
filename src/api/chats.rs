@@ -1,11 +1,11 @@
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::Deserialize;
 
 use crate::api::state::AppState;
-use crate::index::{get_chat_messages_window, ChatSummary, SearchResult};
+use crate::index::{ChatSummary, SearchResult, get_chat_messages_window};
 
 #[derive(Debug, Deserialize)]
 pub struct ChatMessagesQuery {
@@ -62,7 +62,10 @@ pub async fn list_chats_handler(
     if let Some((body, total_hdr)) = state.cache_get(&cache_key) {
         return Ok((
             [
-                (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "application/json".to_string(),
+                ),
                 (
                     axum::http::header::HeaderName::from_static("x-total-count"),
                     total_hdr.unwrap_or_else(|| "0".into()),
@@ -76,7 +79,10 @@ pub async fn list_chats_handler(
     let cache_key_bg = cache_key.clone();
     let (body, total_str) = tokio::task::spawn_blocking(move || {
         let db = state_bg.reader_db().lock().map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB lock error: {}", e),
+            )
         })?;
 
         let scope_ids = crate::index::resolve_account_scope(
@@ -84,7 +90,12 @@ pub async fn list_chats_handler(
             &state_bg.config.accounts.groups,
             params.account.as_deref(),
         )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to resolve account scope: {}", e)))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to resolve account scope: {}", e),
+            )
+        })?;
 
         let (chats, total) = crate::index::list_chats_paginated(
             db.conn(),
@@ -98,8 +109,12 @@ pub async fn list_chats_handler(
             params.limit,
             params.offset,
             include_last,
-        ).map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to list chats: {}", e))
+        )
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to list chats: {}", e),
+            )
         })?;
 
         let body = serde_json::to_string(&chats).unwrap_or_else(|_| "[]".into());
@@ -108,10 +123,18 @@ pub async fn list_chats_handler(
         Ok::<(String, String), (StatusCode, String)>((body, total_str))
     })
     .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Chats task error: {}", e)))??;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Chats task error: {}", e),
+        )
+    })??;
     Ok((
         [
-            (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/json".to_string(),
+            ),
             (
                 axum::http::header::HeaderName::from_static("x-total-count"),
                 total_str,
@@ -145,7 +168,10 @@ pub async fn get_chat_messages_handler(
     let limit = params.limit.unwrap_or(50);
     let messages = tokio::task::spawn_blocking(move || {
         let db = state.reader_db().lock().map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB lock error: {}", e),
+            )
         })?;
         get_chat_messages_window(
             db.conn(),
@@ -156,11 +182,19 @@ pub async fn get_chat_messages_handler(
             params.around,
         )
         .map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to get chat messages: {}", e))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to get chat messages: {}", e),
+            )
         })
     })
     .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Messages task error: {}", e)))??;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Messages task error: {}", e),
+        )
+    })??;
 
     Ok(Json(messages))
 }
@@ -190,7 +224,10 @@ pub async fn get_chat_participants_handler(
     Path(chat_id): Path<String>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("DB lock error: {}", e),
+        )
     })?;
 
     let mut stmt = db
@@ -203,7 +240,12 @@ pub async fn get_chat_participants_handler(
              GROUP BY ct.id
              ORDER BY cnt DESC",
         )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query prepare error: {}", e)))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Query prepare error: {}", e),
+            )
+        })?;
 
     let rows = stmt
         .query_map(rusqlite::params![chat_id], |r| {
@@ -214,7 +256,12 @@ pub async fn get_chat_participants_handler(
                 message_count: r.get(3)?,
             })
         })
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query error: {}", e)))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Query error: {}", e),
+            )
+        })?;
 
     let mut participants = Vec::new();
     for row in rows.flatten() {
@@ -236,7 +283,11 @@ mod tests {
 
         let resp_list = list_chats_handler(
             State(state.clone()),
-            Query(ChatsFilter { limit: Some(50), offset: Some(0), ..Default::default() }),
+            Query(ChatsFilter {
+                limit: Some(50),
+                offset: Some(0),
+                ..Default::default()
+            }),
         )
         .await
         .unwrap();
@@ -259,7 +310,12 @@ mod tests {
         let resp_msgs = get_chat_messages_handler(
             State(state),
             Path("chat_123".into()),
-            Query(ChatMessagesQuery { limit: Some(10), before: None, after: None, around: None }),
+            Query(ChatMessagesQuery {
+                limit: Some(10),
+                before: None,
+                after: None,
+                around: None,
+            }),
         )
         .await
         .unwrap();

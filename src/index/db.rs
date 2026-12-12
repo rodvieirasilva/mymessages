@@ -1,8 +1,8 @@
+use anyhow::{Context, Result};
+use rusqlite::{Connection, OpenFlags, backup::Backup};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use anyhow::{Context, Result};
-use rusqlite::{backup::Backup, Connection, OpenFlags};
 
 pub struct Database {
     conn: Connection,
@@ -26,7 +26,10 @@ impl Database {
                         let (k, v) = kv.split_once('=')?;
                         if k.eq_ignore_ascii_case("journal_mode") {
                             let up = v.trim().to_ascii_uppercase();
-                            if matches!(up.as_str(), "DELETE" | "TRUNCATE" | "PERSIST" | "MEMORY" | "WAL" | "OFF") {
+                            if matches!(
+                                up.as_str(),
+                                "DELETE" | "TRUNCATE" | "PERSIST" | "MEMORY" | "WAL" | "OFF"
+                            ) {
                                 return Some(up);
                             }
                         }
@@ -95,9 +98,15 @@ impl Database {
     pub fn open_in_memory_from_disk<P: AsRef<Path>>(disk_path: P) -> Result<Self> {
         let path_ref = disk_path.as_ref();
         let mut mem_conn = Connection::open_in_memory()?;
-        if path_ref.is_file() && std::fs::metadata(path_ref).map(|m| m.len() > 0).unwrap_or(false) {
+        if path_ref.is_file()
+            && std::fs::metadata(path_ref)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false)
+        {
             let src = Connection::open_with_flags(path_ref, OpenFlags::SQLITE_OPEN_READ_ONLY)
-                .with_context(|| format!("Failed to open disk DB {:?} for RAM hydration", path_ref))?;
+                .with_context(|| {
+                    format!("Failed to open disk DB {:?} for RAM hydration", path_ref)
+                })?;
             let check: String = src.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
             if !check.eq_ignore_ascii_case("ok") {
                 anyhow::bail!("SQLite integrity check failed: {}", check);
@@ -133,7 +142,10 @@ impl Database {
     /// Atomically sync an in-memory `Database` to `target_path`:
     /// 1. Snapshot RAM -> local temp file while holding the DB lock briefly.
     /// 2. Release lock, then copy local temp file -> `<target_path>.sync.tmp` and rename atomically.
-    pub fn sync_to_disk(db: &Arc<Mutex<Database>>, target_path: &Path) -> Result<(u128, u128, u64)> {
+    pub fn sync_to_disk(
+        db: &Arc<Mutex<Database>>,
+        target_path: &Path,
+    ) -> Result<(u128, u128, u64)> {
         let local_tmp = std::env::temp_dir().join(format!(
             "mymessages_sync_{}_{}.sqlite3",
             std::process::id(),
@@ -142,7 +154,9 @@ impl Database {
 
         let t_snap = Instant::now();
         {
-            let guard = db.lock().map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
+            let guard = db
+                .lock()
+                .map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
             guard.snapshot_to_file(&local_tmp)?;
         }
         let snap_ms = t_snap.elapsed().as_millis();
@@ -177,12 +191,16 @@ impl Database {
 
     /// Lightweight O(1) startup check that verifies the DB header and schema table are readable.
     pub fn check_schema_readable(&self) -> Result<()> {
-        let _: i64 = self.conn.query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))?;
+        let _: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))?;
         Ok(())
     }
 
     pub fn check_integrity(&self) -> Result<()> {
-        let res: String = self.conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        let res: String = self
+            .conn
+            .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
         if res.eq_ignore_ascii_case("ok") {
             Ok(())
         } else {
@@ -218,8 +236,9 @@ impl Database {
             defaults.sqlite_busy_timeout_ms,
             defaults.sqlite_cache_kb.max(1024),
         ))?;
-        self.conn.execute_batch(
-            "
+        self.conn
+            .execute_batch(
+                "
 
             CREATE TABLE IF NOT EXISTS sources (
                 id TEXT PRIMARY KEY,
@@ -308,16 +327,32 @@ impl Database {
                 tokenize='unicode61 remove_diacritics 2'
             );
             ",
-        ).context("Failed to initialize database schema")?;
+            )
+            .context("Failed to initialize database schema")?;
 
         self.run_migrations()?;
         Ok(())
     }
 
     fn run_migrations(&self) -> Result<()> {
-        ensure_column(&self.conn, "conversations", "account_id", "TEXT NOT NULL DEFAULT 'default'")?;
-        ensure_column(&self.conn, "contacts", "account_id", "TEXT NOT NULL DEFAULT 'default'")?;
-        ensure_column(&self.conn, "messages", "account_id", "TEXT NOT NULL DEFAULT 'default'")?;
+        ensure_column(
+            &self.conn,
+            "conversations",
+            "account_id",
+            "TEXT NOT NULL DEFAULT 'default'",
+        )?;
+        ensure_column(
+            &self.conn,
+            "contacts",
+            "account_id",
+            "TEXT NOT NULL DEFAULT 'default'",
+        )?;
+        ensure_column(
+            &self.conn,
+            "messages",
+            "account_id",
+            "TEXT NOT NULL DEFAULT 'default'",
+        )?;
         ensure_column(&self.conn, "attachments", "external_path", "TEXT")?;
 
         self.conn.execute_batch(
@@ -338,7 +373,10 @@ fn ensure_column(conn: &Connection, table: &str, column: &str, col_def: &str) ->
         .filter_map(|r| r.ok())
         .collect();
     if !cols.iter().any(|c| c == column) {
-        conn.execute(&format!("ALTER TABLE {} ADD COLUMN {} {}", table, column, col_def), [])?;
+        conn.execute(
+            &format!("ALTER TABLE {} ADD COLUMN {} {}", table, column, col_def),
+            [],
+        )?;
     }
     Ok(())
 }
@@ -350,8 +388,15 @@ mod tests {
     #[test]
     fn test_database_init() {
         let db = Database::in_memory().unwrap();
-        let mut stmt = db.conn().prepare("SELECT name FROM sqlite_master WHERE type='table'").unwrap();
-        let tables: Vec<String> = stmt.query_map([], |row| row.get(0)).unwrap().map(|r| r.unwrap()).collect();
+        let mut stmt = db
+            .conn()
+            .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+            .unwrap();
+        let tables: Vec<String> = stmt
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
 
         assert!(tables.contains(&"sources".to_string()));
         assert!(tables.contains(&"accounts".to_string()));
@@ -364,9 +409,15 @@ mod tests {
         let dir = std::env::temp_dir().join("mymessages_test_db_uri");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let uri = format!("sqlite://{}/test.sqlite3?journal_mode=DELETE", dir.display());
+        let uri = format!(
+            "sqlite://{}/test.sqlite3?journal_mode=DELETE",
+            dir.display()
+        );
         let db = Database::open(&uri).unwrap();
-        let count: i64 = db.conn().query_row("SELECT COUNT(*) FROM sources", [], |r| r.get(0)).unwrap();
+        let count: i64 = db
+            .conn()
+            .query_row("SELECT COUNT(*) FROM sources", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(count, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }

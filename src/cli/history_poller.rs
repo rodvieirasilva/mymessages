@@ -8,19 +8,41 @@ use crate::sync::waxum_sync::{ensure_waxum_webhooks, run_waxum_history_pass};
 
 /// Spawn the pull-based history loops for waxum/telegram (serve mode).
 pub fn spawn_history_sync_pollers(state: AppState) {
-    if let Some(cfg) = state.config.adapters.waxum.clone().filter(|c| c.enabled && c.history.enabled) {
-        spawn_loop(state.clone(), "waxum", cfg.history.poll_interval_seconds, move |st| {
-            run_waxum_history_pass(st, &cfg, &st.config.accounts)
-                .map_err(|e| warn!("waxum history sync error: {}", e))
-                .unwrap_or(0)
-        });
+    if let Some(cfg) = state
+        .config
+        .adapters
+        .waxum
+        .clone()
+        .filter(|c| c.enabled && c.history.enabled)
+    {
+        spawn_loop(
+            state.clone(),
+            "waxum",
+            cfg.history.poll_interval_seconds,
+            move |st| {
+                run_waxum_history_pass(st, &cfg, &st.config.accounts)
+                    .map_err(|e| warn!("waxum history sync error: {}", e))
+                    .unwrap_or(0)
+            },
+        );
     }
-    if let Some(cfg) = state.config.adapters.telegram.clone().filter(|c| c.enabled && c.history.enabled) {
-        spawn_loop(state.clone(), "telegram", cfg.history.poll_interval_seconds, move |st| {
-            run_telegram_history_pass(st, &cfg, &st.config.accounts)
-                .map_err(|e| warn!("telegram history sync error: {}", e))
-                .unwrap_or(0)
-        });
+    if let Some(cfg) = state
+        .config
+        .adapters
+        .telegram
+        .clone()
+        .filter(|c| c.enabled && c.history.enabled)
+    {
+        spawn_loop(
+            state.clone(),
+            "telegram",
+            cfg.history.poll_interval_seconds,
+            move |st| {
+                run_telegram_history_pass(st, &cfg, &st.config.accounts)
+                    .map_err(|e| warn!("telegram history sync error: {}", e))
+                    .unwrap_or(0)
+            },
+        );
     }
 }
 
@@ -28,7 +50,11 @@ fn spawn_loop<F>(state: AppState, label: &'static str, interval_secs: u64, pass:
 where
     F: Fn(&AppState) -> usize + Send + Sync + Clone + 'static,
 {
-    info!("Starting {} history sync (every {}s)", label, interval_secs.max(1));
+    info!(
+        "Starting {} history sync (every {}s)",
+        label,
+        interval_secs.max(1)
+    );
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs.max(1)));
         loop {
@@ -64,9 +90,10 @@ pub fn spawn_webhook_registration(state: AppState) {
             }
         }
         if let Some(cfg) = telegram.filter(|c| c.enabled)
-            && let Err(e) = ensure_telegram_events(&cfg) {
-                warn!("telegram event subscription failed: {}", e);
-            }
+            && let Err(e) = ensure_telegram_events(&cfg)
+        {
+            warn!("telegram event subscription failed: {}", e);
+        }
     });
 }
 
@@ -80,12 +107,16 @@ mod tests {
 
     #[tokio::test]
     async fn test_spawners_run_without_reachable_upstreams() {
-        let dir = std::env::temp_dir().join(format!("mymessages_history_poller_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("mymessages_history_poller_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let db = Database::open(dir.join("messages.sqlite3")).unwrap();
         let mut cfg = AppConfig::default();
-        cfg.storages = vec![StorageEntry::new_sqlite("sqlite", dir.join("messages.sqlite3"))];
+        cfg.storages = vec![StorageEntry::new_sqlite(
+            "sqlite",
+            dir.join("messages.sqlite3"),
+        )];
         cfg.adapters.waxum = Some(WaxumAdapterConfig {
             enabled: true,
             api_url: "http://127.0.0.1:1".into(),

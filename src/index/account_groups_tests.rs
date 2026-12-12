@@ -1,13 +1,13 @@
 use super::*;
-use crate::index::account_tree::build_account_tree;
-use crate::api::chats::{list_chats_handler, ChatsFilter};
-use crate::api::global_search::{global_search_handler, GlobalSearchQuery};
-use crate::api::people::{list_people_handler, PeopleQuery};
+use crate::api::chats::{ChatsFilter, list_chats_handler};
+use crate::api::global_search::{GlobalSearchQuery, global_search_handler};
+use crate::api::people::{PeopleQuery, list_people_handler};
 use crate::api::search::search_unified_handler;
 use crate::api::search_facets::search_facets_handler;
 use crate::api::state::AppState;
-use crate::api::stats::{stats_handler, StatsQuery};
+use crate::api::stats::{StatsQuery, stats_handler};
 use crate::config::AppConfig;
+use crate::index::account_tree::build_account_tree;
 use crate::index::{ChatSummary, Database, SearchQuery, SearchResult};
 use axum::body::to_bytes;
 use axum::extract::{Query, State};
@@ -16,7 +16,10 @@ use axum::response::IntoResponse;
 
 fn seed_account(db: &Database, acct: &str, count: i64) {
     db.conn()
-        .execute("INSERT OR IGNORE INTO sources (id, name) VALUES ('uback', 'uback')", [])
+        .execute(
+            "INSERT OR IGNORE INTO sources (id, name) VALUES ('uback', 'uback')",
+            [],
+        )
         .unwrap();
     db.conn()
         .execute(
@@ -95,7 +98,10 @@ fn test_sync_and_recursive_resolution_with_repeated_leaves() {
     sync_account_groups(db.conn(), &groups).unwrap();
 
     assert_eq!(resolve_account_scope(db.conn(), &[], None).unwrap(), None);
-    assert_eq!(resolve_account_scope(db.conn(), &[], Some("all")).unwrap(), None);
+    assert_eq!(
+        resolve_account_scope(db.conn(), &[], Some("all")).unwrap(),
+        None
+    );
 
     assert_eq!(
         resolve_account_scope(db.conn(), &[], Some("alex_phone")).unwrap(),
@@ -176,7 +182,10 @@ async fn test_recursive_group_queries_across_all_api_handlers() {
     // 1. /v1/stats?account=alex -> 3 + 2 = 5 messages across 2 chats
     let stats_resp = stats_handler(
         State(state.clone()),
-        Query(StatsQuery { account: Some("alex".into()), ..Default::default() }),
+        Query(StatsQuery {
+            account: Some("alex".into()),
+            ..Default::default()
+        }),
     )
     .await
     .into_response();

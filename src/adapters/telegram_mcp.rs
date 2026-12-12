@@ -28,16 +28,30 @@ impl TelegramAdapter {
     }
 
     /// Parse one Telegram record into a canonical message.
-    pub fn parse_record(&self, record: &Value, raw_payload: Value) -> Result<Option<CanonicalMessage>> {
-        let chat_id = record
-            .get("chat_id")
-            .and_then(|c| c.as_str().map(str::to_string).or_else(|| c.as_i64().map(|n| n.to_string())));
-        let Some(chat_id) = chat_id else { return Ok(None) };
+    pub fn parse_record(
+        &self,
+        record: &Value,
+        raw_payload: Value,
+    ) -> Result<Option<CanonicalMessage>> {
+        let chat_id = record.get("chat_id").and_then(|c| {
+            c.as_str()
+                .map(str::to_string)
+                .or_else(|| c.as_i64().map(|n| n.to_string()))
+        });
+        let Some(chat_id) = chat_id else {
+            return Ok(None);
+        };
         let message_id = record
             .get("message_id")
             .or_else(|| record.get("id"))
-            .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_i64().map(|n| n.to_string())));
-        let Some(message_id) = message_id else { return Ok(None) };
+            .and_then(|v| {
+                v.as_str()
+                    .map(str::to_string)
+                    .or_else(|| v.as_i64().map(|n| n.to_string()))
+            });
+        let Some(message_id) = message_id else {
+            return Ok(None);
+        };
 
         let (is_group, _) = Self::chat_kind(&chat_id);
         let timestamp = record
@@ -45,17 +59,32 @@ impl TelegramAdapter {
             .or_else(|| record.get("date"))
             .and_then(|t| {
                 t.as_i64()
-                    .and_then(|raw| DateTime::from_timestamp(crate::models::message::timestamp_secs(raw), 0))
-                    .or_else(|| t.as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok().map(|dt| dt.with_timezone(&Utc))))
+                    .and_then(|raw| {
+                        DateTime::from_timestamp(crate::models::message::timestamp_secs(raw), 0)
+                    })
+                    .or_else(|| {
+                        t.as_str().and_then(|s| {
+                            DateTime::parse_from_rfc3339(s)
+                                .ok()
+                                .map(|dt| dt.with_timezone(&Utc))
+                        })
+                    })
             })
             .unwrap_or_else(Utc::now);
 
         let sender_id = record
             .get("sender_id")
             .or_else(|| record.get("sender"))
-            .and_then(|s| s.as_str().map(str::to_string).or_else(|| s.as_i64().map(|n| n.to_string())))
+            .and_then(|s| {
+                s.as_str()
+                    .map(str::to_string)
+                    .or_else(|| s.as_i64().map(|n| n.to_string()))
+            })
             .unwrap_or_else(|| chat_id.clone());
-        let sender_name = record.get("sender_name").and_then(|s| s.as_str()).map(str::to_string);
+        let sender_name = record
+            .get("sender_name")
+            .and_then(|s| s.as_str())
+            .map(str::to_string);
         let out = record.get("out").and_then(|o| o.as_bool()).unwrap_or(false);
 
         let body = record
@@ -71,45 +100,53 @@ impl TelegramAdapter {
                 .and_then(|m| m.as_str())
                 .unwrap_or_else(|| guess_mimetype(label));
             attachments.push(CanonicalAttachment::new(
-                record.get("file_name").and_then(|f| f.as_str()).map(str::to_string),
+                record
+                    .get("file_name")
+                    .and_then(|f| f.as_str())
+                    .map(str::to_string),
                 mimetype.to_string(),
                 Vec::new(),
             ));
         }
 
-        Ok(Some(CanonicalMessage {
-            // Same id/chat conventions as the UBack Telegram import so live pulls
-            // and historical imports merge into one conversation.
-            id: format!("tg_{}_{}", chat_id, message_id),
-            source: self.source_id().to_string(),
-            account: record
-                .get("account")
-                .and_then(|a| a.as_str())
-                .unwrap_or("default")
-                .to_string(),
-            conversation_id: format!("tg_{}", chat_id),
-            conversation_name: record
-                .get("chat_name")
-                .or_else(|| record.get("chat_title"))
-                .and_then(|c| c.as_str())
-                .map(str::to_string)
-                .or_else(|| if is_group { None } else { sender_name.clone() }),
-            is_group,
-            sender: CanonicalParticipant {
-                id: sender_id,
-                name: sender_name,
-                phone_number: None,
-            },
-            recipients: Vec::new(),
-            timestamp,
-            body,
-            attachments,
-            reply_to_id: record
-                .get("reply_to")
-                .and_then(|r| r.as_i64().map(|n| n.to_string()).or_else(|| r.as_str().map(str::to_string))),
-            is_from_me: out,
-            raw_payload,
-        }.tag_adapter("telegram_mcp")))
+        Ok(Some(
+            CanonicalMessage {
+                // Same id/chat conventions as the UBack Telegram import so live pulls
+                // and historical imports merge into one conversation.
+                id: format!("tg_{}_{}", chat_id, message_id),
+                source: self.source_id().to_string(),
+                account: record
+                    .get("account")
+                    .and_then(|a| a.as_str())
+                    .unwrap_or("default")
+                    .to_string(),
+                conversation_id: format!("tg_{}", chat_id),
+                conversation_name: record
+                    .get("chat_name")
+                    .or_else(|| record.get("chat_title"))
+                    .and_then(|c| c.as_str())
+                    .map(str::to_string)
+                    .or_else(|| if is_group { None } else { sender_name.clone() }),
+                is_group,
+                sender: CanonicalParticipant {
+                    id: sender_id,
+                    name: sender_name,
+                    phone_number: None,
+                },
+                recipients: Vec::new(),
+                timestamp,
+                body,
+                attachments,
+                reply_to_id: record.get("reply_to").and_then(|r| {
+                    r.as_i64()
+                        .map(|n| n.to_string())
+                        .or_else(|| r.as_str().map(str::to_string))
+                }),
+                is_from_me: out,
+                raw_payload,
+            }
+            .tag_adapter("telegram_mcp"),
+        ))
     }
 }
 
@@ -197,7 +234,10 @@ mod tests {
             "media": "photo",
             "out": true
         });
-        let m2 = adapter.parse_record(&pulled, pulled.clone()).unwrap().unwrap();
+        let m2 = adapter
+            .parse_record(&pulled, pulled.clone())
+            .unwrap()
+            .unwrap();
         assert!(m2.is_group);
         assert!(m2.is_from_me);
         assert_eq!(m2.attachments.len(), 1);

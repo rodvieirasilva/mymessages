@@ -1,6 +1,6 @@
-use std::sync::Arc;
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::config::VectorSearchConfig;
 
@@ -46,16 +46,23 @@ impl LocalRustEmbeddingProvider {
         let mut h = Sha256::new();
         h.update(bytes);
         let digest = h.finalize();
-        let idx = u32::from_le_bytes([digest[0], digest[1], digest[2], digest[3]]) as usize % vec.len();
+        let idx =
+            u32::from_le_bytes([digest[0], digest[1], digest[2], digest[3]]) as usize % vec.len();
         let sign = if digest[4] & 1 == 0 { 1.0 } else { -1.0 };
         vec[idx] += sign * weight;
     }
 }
 
 impl EmbeddingProvider for LocalRustEmbeddingProvider {
-    fn provider_name(&self) -> &str { "local" }
-    fn model_name(&self) -> &str { &self.model }
-    fn dimensions(&self) -> usize { self.dims }
+    fn provider_name(&self) -> &str {
+        "local"
+    }
+    fn model_name(&self) -> &str {
+        &self.model
+    }
+    fn dimensions(&self) -> usize {
+        self.dims
+    }
 
     fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
         Ok(texts.iter().map(|t| self.embed_one(t)).collect())
@@ -80,9 +87,15 @@ impl OllamaEmbeddingProvider {
 }
 
 impl EmbeddingProvider for OllamaEmbeddingProvider {
-    fn provider_name(&self) -> &str { "ollama" }
-    fn model_name(&self) -> &str { &self.model }
-    fn dimensions(&self) -> usize { self.dims }
+    fn provider_name(&self) -> &str {
+        "ollama"
+    }
+    fn model_name(&self) -> &str {
+        &self.model
+    }
+    fn dimensions(&self) -> usize {
+        self.dims
+    }
 
     fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
         if texts.is_empty() {
@@ -141,9 +154,15 @@ impl OpenAiEmbeddingProvider {
 }
 
 impl EmbeddingProvider for OpenAiEmbeddingProvider {
-    fn provider_name(&self) -> &str { "openai" }
-    fn model_name(&self) -> &str { &self.model }
-    fn dimensions(&self) -> usize { self.dims }
+    fn provider_name(&self) -> &str {
+        "openai"
+    }
+    fn model_name(&self) -> &str {
+        &self.model
+    }
+    fn dimensions(&self) -> usize {
+        self.dims
+    }
 
     fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
         if texts.is_empty() {
@@ -153,9 +172,10 @@ impl EmbeddingProvider for OpenAiEmbeddingProvider {
         let mut req = ureq::post(&url);
         if let Some(ref env_name) = self.api_key_env
             && let Ok(key) = std::env::var(env_name)
-                && !key.trim().is_empty() {
-                    req = req.set("Authorization", &format!("Bearer {}", key.trim()));
-                }
+            && !key.trim().is_empty()
+        {
+            req = req.set("Authorization", &format!("Bearer {}", key.trim()));
+        }
         let resp: serde_json::Value = req
             .send_json(serde_json::json!({
                 "model": self.model,
@@ -183,21 +203,31 @@ impl EmbeddingProvider for OpenAiEmbeddingProvider {
     }
 }
 
-pub fn create_embedding_provider(cfg: &VectorSearchConfig) -> Result<Option<Arc<dyn EmbeddingProvider>>> {
+pub fn create_embedding_provider(
+    cfg: &VectorSearchConfig,
+) -> Result<Option<Arc<dyn EmbeddingProvider>>> {
     if !cfg.enabled {
         return Ok(None);
     }
-    let provider: Arc<dyn EmbeddingProvider> = match cfg.provider.trim().to_ascii_lowercase().as_str() {
-        "local" | "" => Arc::new(LocalRustEmbeddingProvider::new(&cfg.model, cfg.dimensions)),
-        "ollama" => Arc::new(OllamaEmbeddingProvider::new(&cfg.endpoint, &cfg.model, cfg.dimensions)),
-        "openai" => Arc::new(OpenAiEmbeddingProvider::new(
-            &cfg.endpoint,
-            &cfg.model,
-            cfg.dimensions,
-            cfg.api_key_env.clone(),
-        )),
-        other => anyhow::bail!("Unsupported embedding provider '{}'. Use 'local', 'ollama', or 'openai'.", other),
-    };
+    let provider: Arc<dyn EmbeddingProvider> =
+        match cfg.provider.trim().to_ascii_lowercase().as_str() {
+            "local" | "" => Arc::new(LocalRustEmbeddingProvider::new(&cfg.model, cfg.dimensions)),
+            "ollama" => Arc::new(OllamaEmbeddingProvider::new(
+                &cfg.endpoint,
+                &cfg.model,
+                cfg.dimensions,
+            )),
+            "openai" => Arc::new(OpenAiEmbeddingProvider::new(
+                &cfg.endpoint,
+                &cfg.model,
+                cfg.dimensions,
+                cfg.api_key_env.clone(),
+            )),
+            other => anyhow::bail!(
+                "Unsupported embedding provider '{}'. Use 'local', 'ollama', or 'openai'.",
+                other
+            ),
+        };
     Ok(Some(provider))
 }
 
@@ -217,7 +247,13 @@ mod tests {
     #[test]
     fn test_local_rust_embedding_provider_similarity() {
         let p = LocalRustEmbeddingProvider::new("local-minilm-384", 128);
-        let vecs = p.embed_batch(&["contrato de aluguel", "contrato aluguel apartamento", "receita de bolo"]).unwrap();
+        let vecs = p
+            .embed_batch(&[
+                "contrato de aluguel",
+                "contrato aluguel apartamento",
+                "receita de bolo",
+            ])
+            .unwrap();
         assert_eq!(vecs.len(), 3);
         assert_eq!(vecs[0].len(), 128);
         let sim_close: f32 = vecs[0].iter().zip(&vecs[1]).map(|(a, b)| a * b).sum();
@@ -233,7 +269,10 @@ mod tests {
             match path {
                 "/api/embed" => {
                     assert_eq!(req["model"], "nomic");
-                    (200, serde_json::json!({"embeddings": [[3.0, 4.0], [0.0, 2.0]]}).to_string())
+                    (
+                        200,
+                        serde_json::json!({"embeddings": [[3.0, 4.0], [0.0, 2.0]]}).to_string(),
+                    )
                 }
                 "/v1/embeddings" => (
                     200,
@@ -264,11 +303,29 @@ mod tests {
         let mut cfg = VectorSearchConfig::default();
         assert!(create_embedding_provider(&cfg).unwrap().is_none());
         cfg.enabled = true;
-        assert_eq!(create_embedding_provider(&cfg).unwrap().unwrap().provider_name(), "local");
+        assert_eq!(
+            create_embedding_provider(&cfg)
+                .unwrap()
+                .unwrap()
+                .provider_name(),
+            "local"
+        );
         cfg.provider = "ollama".into();
-        assert_eq!(create_embedding_provider(&cfg).unwrap().unwrap().provider_name(), "ollama");
+        assert_eq!(
+            create_embedding_provider(&cfg)
+                .unwrap()
+                .unwrap()
+                .provider_name(),
+            "ollama"
+        );
         cfg.provider = "openai".into();
-        assert_eq!(create_embedding_provider(&cfg).unwrap().unwrap().provider_name(), "openai");
+        assert_eq!(
+            create_embedding_provider(&cfg)
+                .unwrap()
+                .unwrap()
+                .provider_name(),
+            "openai"
+        );
         cfg.provider = "unknown".into();
         assert!(create_embedding_provider(&cfg).is_err());
     }

@@ -3,7 +3,7 @@
 use super::*;
 use crate::cli::{AdapterCommands, Commands, StorageCommands};
 use crate::config::StorageEntry;
-use crate::index::{index_message, Database};
+use crate::index::{Database, index_message};
 use crate::models::{CanonicalAttachment, CanonicalMessage, CanonicalParticipant};
 use crate::sync::test_http::TestHttpServer;
 use chrono::Utc;
@@ -23,12 +23,20 @@ fn setup_vault(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf
             conversation_id: "chat_1".into(),
             conversation_name: Some("Alice".into()),
             is_group: false,
-            sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+            sender: CanonicalParticipant {
+                id: "u1".into(),
+                name: Some("Alice".into()),
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: Utc::now(),
             body: Some(body.into()),
             attachments: if media {
-                vec![CanonicalAttachment::new(Some("plan.pdf".into()), "application/pdf".into(), b"pdf".to_vec())]
+                vec![CanonicalAttachment::new(
+                    Some("plan.pdf".into()),
+                    "application/pdf".into(),
+                    b"pdf".to_vec(),
+                )]
             } else {
                 vec![]
             },
@@ -86,21 +94,42 @@ async fn test_cli_search_stats_storage_and_adapter_list() {
 
     execute_command(search_cmd(&cfg_path, true)).await.unwrap();
     execute_command(search_cmd(&cfg_path, false)).await.unwrap();
-    execute_command(Commands::Stats { config: Some(cfg_path.clone()) }).await.unwrap();
-    execute_command(Commands::Storage { command: StorageCommands::List { config: Some(cfg_path.clone()) } })
-        .await
-        .unwrap();
-    execute_command(Commands::Adapter { command: AdapterCommands::List { config: Some(cfg_path.clone()) } })
-        .await
-        .unwrap();
+    execute_command(Commands::Stats {
+        config: Some(cfg_path.clone()),
+    })
+    .await
+    .unwrap();
+    execute_command(Commands::Storage {
+        command: StorageCommands::List {
+            config: Some(cfg_path.clone()),
+        },
+    })
+    .await
+    .unwrap();
+    execute_command(Commands::Adapter {
+        command: AdapterCommands::List {
+            config: Some(cfg_path.clone()),
+        },
+    })
+    .await
+    .unwrap();
 
     // Missing database is reported, not an error.
     let empty_cfg = dir.join("empty.toml");
     let mut cfg = AppConfig::default();
-    cfg.storages = vec![StorageEntry::new_sqlite("sqlite", dir.join("does-not-exist.sqlite3"))];
+    cfg.storages = vec![StorageEntry::new_sqlite(
+        "sqlite",
+        dir.join("does-not-exist.sqlite3"),
+    )];
     cfg.save_to_file(&empty_cfg).unwrap();
-    execute_command(search_cmd(&empty_cfg, false)).await.unwrap();
-    execute_command(Commands::Stats { config: Some(empty_cfg) }).await.unwrap();
+    execute_command(search_cmd(&empty_cfg, false))
+        .await
+        .unwrap();
+    execute_command(Commands::Stats {
+        config: Some(empty_cfg),
+    })
+    .await
+    .unwrap();
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -175,29 +204,46 @@ async fn test_cli_repair_timestamps_command() {
     {
         let db = Database::open(&db_path).unwrap();
         db.conn()
-            .execute("UPDATE messages SET timestamp = 1797038803000 WHERE id LIKE '%msg_1'", [])
+            .execute(
+                "UPDATE messages SET timestamp = 1797038803000 WHERE id LIKE '%msg_1'",
+                [],
+            )
             .unwrap();
     }
 
-    execute_command(Commands::RepairTimestamps { config: Some(cfg_path.clone()), dry_run: true })
-        .await
-        .unwrap();
+    execute_command(Commands::RepairTimestamps {
+        config: Some(cfg_path.clone()),
+        dry_run: true,
+    })
+    .await
+    .unwrap();
     {
         let db = Database::open(&db_path).unwrap();
         let ts: i64 = db
             .conn()
-            .query_row("SELECT timestamp FROM messages WHERE id LIKE '%msg_1'", [], |r| r.get(0))
+            .query_row(
+                "SELECT timestamp FROM messages WHERE id LIKE '%msg_1'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(ts, 1797038803000, "dry run must not change rows");
     }
 
-    execute_command(Commands::RepairTimestamps { config: Some(cfg_path), dry_run: false })
-        .await
-        .unwrap();
+    execute_command(Commands::RepairTimestamps {
+        config: Some(cfg_path),
+        dry_run: false,
+    })
+    .await
+    .unwrap();
     let db = Database::open(&db_path).unwrap();
     let ts: i64 = db
         .conn()
-        .query_row("SELECT timestamp FROM messages WHERE id LIKE '%msg_1'", [], |r| r.get(0))
+        .query_row(
+            "SELECT timestamp FROM messages WHERE id LIKE '%msg_1'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(ts, 1797038803);
 
@@ -221,7 +267,11 @@ async fn test_cli_merge_chat() {
             conversation_id: "chat_2".into(),
             conversation_name: Some("Other".into()),
             is_group: false,
-            sender: CanonicalParticipant { id: "u2".into(), name: Some("Bob".into()), phone_number: None },
+            sender: CanonicalParticipant {
+                id: "u2".into(),
+                name: Some("Bob".into()),
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: Utc::now(),
             body: Some("second chat".into()),
@@ -256,12 +306,20 @@ async fn test_cli_merge_chat() {
     let db = Database::open(&db_path).unwrap();
     let moved: i64 = db
         .conn()
-        .query_row("SELECT count(*) FROM messages WHERE conversation_id = ?1", [to], |r| r.get(0))
+        .query_row(
+            "SELECT count(*) FROM messages WHERE conversation_id = ?1",
+            [to],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(moved, 3);
     let old: i64 = db
         .conn()
-        .query_row("SELECT count(*) FROM conversations WHERE id = ?1", [from], |r| r.get(0))
+        .query_row(
+            "SELECT count(*) FROM conversations WHERE id = ?1",
+            [from],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(old, 0);
 

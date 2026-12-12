@@ -52,11 +52,7 @@ pub fn project_embeddings_pca_for_accounts(
     let mut stmt = conn.prepare(sql)?;
     let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<(EmbeddingPoint, Vec<f32>)> {
         let body: Option<String> = row.get(5)?;
-        let preview: String = body
-            .unwrap_or_default()
-            .chars()
-            .take(120)
-            .collect();
+        let preview: String = body.unwrap_or_default().chars().take(120).collect();
         let blob: Vec<u8> = row.get(7)?;
         let vec = decode_f32_blob(&blob);
         Ok((
@@ -76,7 +72,10 @@ pub fn project_embeddings_pca_for_accounts(
     };
 
     let raw: Vec<(EmbeddingPoint, Vec<f32>)> = stmt
-        .query_map(rusqlite::params![model, source, acct_json.as_deref(), lim], map_row)?
+        .query_map(
+            rusqlite::params![model, source, acct_json.as_deref(), lim],
+            map_row,
+        )?
         .flatten()
         .collect();
 
@@ -170,14 +169,18 @@ mod tests {
     use super::*;
     use crate::index::embeddings::LocalRustEmbeddingProvider;
     use crate::index::vector::backfill_embeddings_batch;
-    use crate::index::{index_message, Database};
+    use crate::index::{Database, index_message};
     use crate::models::{CanonicalMessage, CanonicalParticipant};
     use chrono::Utc;
 
     #[test]
     fn test_project_embeddings_pca_2d() {
         let mut db = Database::in_memory().unwrap();
-        for (id, body) in [("p1", "contrato aluguel"), ("p2", "contrato casa"), ("p3", "receita bolo")] {
+        for (id, body) in [
+            ("p1", "contrato aluguel"),
+            ("p2", "contrato casa"),
+            ("p3", "receita bolo"),
+        ] {
             let msg = CanonicalMessage {
                 id: id.into(),
                 source: "whatsapp".into(),
@@ -185,7 +188,11 @@ mod tests {
                 conversation_id: "c1".into(),
                 conversation_name: Some("Chat".into()),
                 is_group: false,
-                sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+                sender: CanonicalParticipant {
+                    id: "u1".into(),
+                    name: Some("Alice".into()),
+                    phone_number: None,
+                },
                 recipients: vec![],
                 timestamp: Utc::now(),
                 body: Some(body.into()),
@@ -200,7 +207,8 @@ mod tests {
         let prov = LocalRustEmbeddingProvider::new("local-minilm-384", 64);
         backfill_embeddings_batch(db.conn_mut(), &prov, 10).unwrap();
 
-        let pts = project_embeddings_pca(db.conn(), "local-minilm-384", Some("whatsapp"), 10).unwrap();
+        let pts =
+            project_embeddings_pca(db.conn(), "local-minilm-384", Some("whatsapp"), 10).unwrap();
         assert_eq!(pts.len(), 3);
         assert!(pts.iter().all(|p| p.x.is_finite() && p.y.is_finite()));
     }

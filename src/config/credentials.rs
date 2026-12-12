@@ -1,7 +1,7 @@
+use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use anyhow::{Context, Result};
 
 const WHATSAPP_KEY_PREFIX: &str = "WHATSAPP_64DIGI_";
 
@@ -19,9 +19,10 @@ impl CredentialsStore {
                 values.extend(file_map);
             }
         } else if let Some(default_path) = default_credentials_path()
-            && let Ok(file_map) = parse_kv_file(&default_path) {
-                values.extend(file_map);
-            }
+            && let Ok(file_map) = parse_kv_file(&default_path)
+        {
+            values.extend(file_map);
+        }
 
         // Process environment variables always take precedence over file values
         for (k, v) in std::env::vars() {
@@ -58,10 +59,12 @@ impl CredentialsStore {
         for (k, v) in &self.values {
             if let Some(suffix) = k.strip_prefix(WHATSAPP_KEY_PREFIX) {
                 let suffix_lower = suffix.to_lowercase();
-                if (suffix_lower == target_lower || normalize_account_slug(&suffix_lower) == target_norm)
-                    && let Some(hex) = normalize_hex_key(v) {
-                        return Some(hex);
-                    }
+                if (suffix_lower == target_lower
+                    || normalize_account_slug(&suffix_lower) == target_norm)
+                    && let Some(hex) = normalize_hex_key(v)
+                {
+                    return Some(hex);
+                }
             }
         }
         None
@@ -95,11 +98,7 @@ pub fn default_credentials_path() -> Option<PathBuf> {
         }
     }
     let creds = home_dir()?.join(".credentials");
-    if creds.exists() {
-        Some(creds)
-    } else {
-        None
-    }
+    if creds.exists() { Some(creds) } else { None }
 }
 
 /// User home directory: `$HOME`, falling back to `%USERPROFILE%` on Windows.
@@ -113,9 +112,10 @@ pub fn home_dir() -> Option<PathBuf> {
 pub fn expand_tilde(path: &Path) -> PathBuf {
     if let Some(s) = path.to_str()
         && let Some(rest) = s.strip_prefix("~/")
-            && let Some(home) = home_dir() {
-                return home.join(rest);
-            }
+        && let Some(home) = home_dir()
+    {
+        return home.join(rest);
+    }
     path.to_path_buf()
 }
 
@@ -165,7 +165,8 @@ mod tests {
 
     #[test]
     fn test_parse_kv_file_and_lookup() {
-        let tmp = std::env::temp_dir().join(format!("mymessages_creds_test_{}.env", std::process::id()));
+        let tmp =
+            std::env::temp_dir().join(format!("mymessages_creds_test_{}.env", std::process::id()));
         let key_a = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         let key_b = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
         let content = format!(

@@ -52,7 +52,10 @@ impl RateLimiter {
         if map.len() > 10_000 {
             map.retain(|_, b| now.duration_since(b.last).as_secs() < 600);
         }
-        let bucket = map.entry(ip).or_insert(Bucket { tokens: self.burst, last: now });
+        let bucket = map.entry(ip).or_insert(Bucket {
+            tokens: self.burst,
+            last: now,
+        });
         let elapsed = now.duration_since(bucket.last).as_secs_f64();
         bucket.tokens = (bucket.tokens + elapsed * self.rate).min(self.burst);
         bucket.last = now;

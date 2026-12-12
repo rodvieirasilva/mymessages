@@ -1,5 +1,5 @@
 use axum::body::Body;
-use axum::http::{header, Request, Response, StatusCode};
+use axum::http::{Request, Response, StatusCode, header};
 use rust_embed::RustEmbed;
 
 #[derive(RustEmbed)]
@@ -8,7 +8,11 @@ pub struct EmbeddedWebAssets;
 
 pub async fn embedded_static_handler(req: Request<Body>) -> Response<Body> {
     let raw_path = req.uri().path().trim_start_matches('/');
-    let path = if raw_path.is_empty() { "index.html" } else { raw_path };
+    let path = if raw_path.is_empty() {
+        "index.html"
+    } else {
+        raw_path
+    };
 
     let asset = EmbeddedWebAssets::get(path).or_else(|| EmbeddedWebAssets::get("index.html"));
     let Some(file) = asset else {

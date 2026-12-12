@@ -1,11 +1,11 @@
-use std::collections::HashMap;
-use std::fs;
-use std::path::{Path, PathBuf};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-use crate::adapters::uback::wa_contacts::{lookup_contact, WaContact};
+use crate::adapters::uback::wa_contacts::{WaContact, lookup_contact};
 use crate::models::{CanonicalMessage, CanonicalParticipant};
 
 #[derive(Debug, Deserialize)]
@@ -33,8 +33,12 @@ pub fn read_sms_snapshots(
 
     let mut messages = Vec::new();
     for path in json_files {
-        let Ok(content) = fs::read_to_string(&path) else { continue };
-        let Ok(records) = serde_json::from_str::<Vec<UbackSmsRecord>>(&content) else { continue };
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(records) = serde_json::from_str::<Vec<UbackSmsRecord>>(&content) else {
+            continue;
+        };
 
         for (idx, rec) in records.into_iter().enumerate() {
             let body = rec.body.trim().to_string();
@@ -67,8 +71,16 @@ pub fn read_sms_snapshots(
                 conversation_name: Some(resolved_name.clone()),
                 is_group: false,
                 sender: CanonicalParticipant {
-                    id: if is_from_me { "me".into() } else { addr.clone() },
-                    name: Some(if is_from_me { account.to_string() } else { resolved_name }),
+                    id: if is_from_me {
+                        "me".into()
+                    } else {
+                        addr.clone()
+                    },
+                    name: Some(if is_from_me {
+                        account.to_string()
+                    } else {
+                        resolved_name
+                    }),
                     phone_number: Some(addr),
                 },
                 recipients: Vec::new(),
@@ -90,13 +102,19 @@ pub fn read_sms_snapshots(
 }
 
 fn collect_json_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
             collect_json_files(&path, out);
         } else if path.is_file()
-            && path.extension().and_then(|s| s.to_str()).map(|s| s.eq_ignore_ascii_case("json")).unwrap_or(false)
+            && path
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.eq_ignore_ascii_case("json"))
+                .unwrap_or(false)
         {
             out.push(path);
         }

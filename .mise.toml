@@ -109,6 +109,14 @@ run = "hurl --test --variable base_url=${BASE_URL:-http://127.0.0.1:8765} tests/
 description = "Run automated WCAG accessibility (axe-core) & query error/loading tests"
 run = "npm --prefix web run test -- src/a11y.test.tsx"
 
+[tasks.format]
+description = "Auto-format Rust sources with rustfmt"
+run = "cargo fmt"
+
+[tasks."format:check"]
+description = "Verify Rust formatting without modifying files"
+run = "cargo fmt --check"
+
 [tasks."lint:rust"]
 description = "Run Rust clippy linter across all targets"
 run = "cargo clippy --all-targets -- -D warnings -A clippy::field_reassign_with_default"
@@ -127,7 +135,7 @@ run = "actionlint"
 
 [tasks.lint]
 description = "Run all linters (Rust clippy, Biome React/TS/a11y, jscpd, and actionlint)"
-depends = ["lint:rust", "lint:web", "lint:dup", "lint:gh"]
+depends = ["format:check", "lint:rust", "lint:web", "lint:dup", "lint:gh"]
 
 [tasks.setup-windows]
 description = "Install cargo-xwin and the x86_64-pc-windows-msvc target for local Windows cross-compilation"

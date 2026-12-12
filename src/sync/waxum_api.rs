@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::config::{CredentialsStore, WaxumAdapterConfig};
 
@@ -16,13 +16,13 @@ pub struct WaxumApi {
 impl WaxumApi {
     pub fn from_config(cfg: &WaxumAdapterConfig) -> Self {
         let creds = CredentialsStore::load(None);
-        let token = creds
-            .get(&cfg.api_key_env)
-            .filter(|t| !t.trim().is_empty());
+        let token = creds.get(&cfg.api_key_env).filter(|t| !t.trim().is_empty());
         Self {
             base_url: cfg.api_url.trim_end_matches('/').to_string(),
             token,
-            agent: ureq::AgentBuilder::new().timeout(Duration::from_secs(60)).build(),
+            agent: ureq::AgentBuilder::new()
+                .timeout(Duration::from_secs(60))
+                .build(),
         }
     }
 
@@ -31,7 +31,9 @@ impl WaxumApi {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
             token: token.map(str::to_string),
-            agent: ureq::AgentBuilder::new().timeout(Duration::from_secs(5)).build(),
+            agent: ureq::AgentBuilder::new()
+                .timeout(Duration::from_secs(5))
+                .build(),
         }
     }
 
@@ -58,22 +60,39 @@ impl WaxumApi {
         if resp.status() == 204 {
             return Ok(Value::Null);
         }
-        resp.into_json::<Value>().with_context(|| format!("waxum {} {} returned invalid JSON", method, url))
+        resp.into_json::<Value>()
+            .with_context(|| format!("waxum {} {} returned invalid JSON", method, url))
     }
 
     pub fn list_sessions(&self) -> Result<Vec<Value>> {
         let v = self.request("GET", "/sessions", None)?;
-        Ok(v.get("sessions").and_then(|s| s.as_array()).cloned().unwrap_or_default())
+        Ok(v.get("sessions")
+            .and_then(|s| s.as_array())
+            .cloned()
+            .unwrap_or_default())
     }
 
     /// One page of a session's stored history, newest first.
-    pub fn list_messages(&self, session: &str, after: Option<i64>, limit: usize) -> Result<(Vec<Value>, Option<i64>)> {
-        let mut path = format!("/sessions/{}/messages?limit={}", urlencode(session), limit.clamp(1, 200));
+    pub fn list_messages(
+        &self,
+        session: &str,
+        after: Option<i64>,
+        limit: usize,
+    ) -> Result<(Vec<Value>, Option<i64>)> {
+        let mut path = format!(
+            "/sessions/{}/messages?limit={}",
+            urlencode(session),
+            limit.clamp(1, 200)
+        );
         if let Some(cursor) = after {
             path.push_str(&format!("&after={}", cursor));
         }
         let v = self.request("GET", &path, None)?;
-        let messages = v.get("messages").and_then(|m| m.as_array()).cloned().unwrap_or_default();
+        let messages = v
+            .get("messages")
+            .and_then(|m| m.as_array())
+            .cloned()
+            .unwrap_or_default();
         let next = v.get("next_cursor").and_then(|n| n.as_i64());
         Ok((messages, next))
     }
@@ -86,33 +105,60 @@ impl WaxumApi {
             obj.remove("mimetype");
             obj.remove("filename");
         }
-        let v = self.request("POST", &format!("/sessions/{}/media/download", urlencode(session)), Some(req_body))?;
-        let data = v.get("data").and_then(|d| d.as_str()).context("waxum media download returned no data")?;
+        let v = self.request(
+            "POST",
+            &format!("/sessions/{}/media/download", urlencode(session)),
+            Some(req_body),
+        )?;
+        let data = v
+            .get("data")
+            .and_then(|d| d.as_str())
+            .context("waxum media download returned no data")?;
         base64::engine::general_purpose::STANDARD
             .decode(data)
             .context("waxum media download returned invalid base64")
     }
 
     pub fn list_webhooks(&self, session: &str) -> Result<Vec<Value>> {
-        let v = self.request("GET", &format!("/sessions/{}/webhooks", urlencode(session)), None)?;
-        Ok(v.get("webhooks").and_then(|w| w.as_array()).cloned().unwrap_or_default())
+        let v = self.request(
+            "GET",
+            &format!("/sessions/{}/webhooks", urlencode(session)),
+            None,
+        )?;
+        Ok(v.get("webhooks")
+            .and_then(|w| w.as_array())
+            .cloned()
+            .unwrap_or_default())
     }
 
     /// Chat metadata from waxum's chat store (name/subject, unread, archive...).
     pub fn get_store_chat(&self, session: &str, chat_jid: &str) -> Result<Value> {
         self.request(
             "GET",
-            &format!("/sessions/{}/store/chats/{}", urlencode(session), urlencode(chat_jid)),
+            &format!(
+                "/sessions/{}/store/chats/{}",
+                urlencode(session),
+                urlencode(chat_jid)
+            ),
             None,
         )
     }
 
-    pub fn register_webhook(&self, session: &str, url: &str, secret: Option<&str>) -> Result<Value> {
+    pub fn register_webhook(
+        &self,
+        session: &str,
+        url: &str,
+        secret: Option<&str>,
+    ) -> Result<Value> {
         let mut body = json!({ "url": url, "events": ["all"] });
         if let Some(secret) = secret {
             body["secret"] = json!(secret);
         }
-        self.request("POST", &format!("/sessions/{}/webhooks", urlencode(session)), Some(body))
+        self.request(
+            "POST",
+            &format!("/sessions/{}/webhooks", urlencode(session)),
+            Some(body),
+        )
     }
 }
 

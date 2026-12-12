@@ -1,6 +1,6 @@
 use crate::config::AccountGroupConfig;
 use crate::index::account_groups::load_merged_groups;
-use crate::index::accounts::{list_accounts_with_aliases, AccountSummary};
+use crate::index::accounts::{AccountSummary, list_accounts_with_aliases};
 use anyhow::Result;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -37,7 +37,12 @@ fn build_group_node(
     if let Some(sub_ids) = children_map.get(gid) {
         for sub_id in sub_ids {
             if let Some((child_node, sub_accts)) = build_group_node(
-                sub_id, group_map, children_map, acct_map, visited, grouped_accounts,
+                sub_id,
+                group_map,
+                children_map,
+                acct_map,
+                visited,
+                grouped_accounts,
             ) {
                 subtree_accounts.extend(sub_accts);
                 children.push(child_node);
@@ -91,8 +96,11 @@ pub fn build_account_tree(
     config_groups: &[AccountGroupConfig],
 ) -> Result<Vec<AccountTreeNode>> {
     let accounts = list_accounts_with_aliases(conn, config_aliases)?;
-    let acct_map: BTreeMap<String, AccountSummary> =
-        accounts.iter().cloned().map(|a| (a.id.clone(), a)).collect();
+    let acct_map: BTreeMap<String, AccountSummary> = accounts
+        .iter()
+        .cloned()
+        .map(|a| (a.id.clone(), a))
+        .collect();
     let merged = load_merged_groups(conn, config_groups)?;
     let group_map: BTreeMap<String, AccountGroupConfig> =
         merged.iter().map(|g| (g.id.clone(), g.clone())).collect();
@@ -100,8 +108,15 @@ pub fn build_account_tree(
     let mut children_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut roots = Vec::new();
     for g in &merged {
-        match g.parent_id.as_deref().filter(|p| group_map.contains_key(*p) && *p != g.id) {
-            Some(pid) => children_map.entry(pid.to_string()).or_default().push(g.id.clone()),
+        match g
+            .parent_id
+            .as_deref()
+            .filter(|p| group_map.contains_key(*p) && *p != g.id)
+        {
+            Some(pid) => children_map
+                .entry(pid.to_string())
+                .or_default()
+                .push(g.id.clone()),
             None => roots.push(g.id.clone()),
         }
     }
@@ -110,9 +125,14 @@ pub fn build_account_tree(
     let mut nodes = Vec::new();
     for root_id in roots {
         let mut visited = HashSet::new();
-        if let Some((node, _)) =
-            build_group_node(&root_id, &group_map, &children_map, &acct_map, &mut visited, &mut grouped)
-        {
+        if let Some((node, _)) = build_group_node(
+            &root_id,
+            &group_map,
+            &children_map,
+            &acct_map,
+            &mut visited,
+            &mut grouped,
+        ) {
             nodes.push(node);
         }
     }

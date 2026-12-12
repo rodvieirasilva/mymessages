@@ -1,26 +1,39 @@
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::SecondsFormat;
 
 use crate::models::CanonicalMessage;
 
 pub fn build_eml(msg: &CanonicalMessage, content_hash: &str) -> String {
-    let boundary = format!("==_mymessages_{}_==", msg.id.replace(['<', '>', '@', ' '], "_"));
+    let boundary = format!(
+        "==_mymessages_{}_==",
+        msg.id.replace(['<', '>', '@', ' '], "_")
+    );
     let mut out = String::new();
 
-    let account = if msg.account.is_empty() { "default" } else { msg.account.as_str() };
+    let account = if msg.account.is_empty() {
+        "default"
+    } else {
+        msg.account.as_str()
+    };
     let sender_name = msg.sender.name.as_deref().unwrap_or("Unknown");
     let sender_addr = format!("{}@{}.mymessages.local", msg.sender.id, msg.source);
     let subject = msg.conversation_name.as_deref().unwrap_or("Chat message");
 
-    out.push_str(&format!("Message-ID: <{}@{}.mymessages.local>\r\n", msg.id, msg.source));
+    out.push_str(&format!(
+        "Message-ID: <{}@{}.mymessages.local>\r\n",
+        msg.id, msg.source
+    ));
     out.push_str(&format!("Date: {}\r\n", msg.timestamp.to_rfc2822()));
     out.push_str(&format!("From: \"{}\" <{}>\r\n", sender_name, sender_addr));
     out.push_str(&format!("Subject: {}\r\n", subject));
     out.push_str("MIME-Version: 1.0\r\n");
     out.push_str(&format!("X-MyMessages-Source: {}\r\n", msg.source));
     out.push_str(&format!("X-MyMessages-Account: {}\r\n", account));
-    out.push_str(&format!("X-MyMessages-Chat-ID: {}\r\n", msg.conversation_id));
+    out.push_str(&format!(
+        "X-MyMessages-Chat-ID: {}\r\n",
+        msg.conversation_id
+    ));
     out.push_str(&format!("X-MyMessages-Message-ID: {}\r\n", msg.id));
     out.push_str(&format!("X-MyMessages-Sender-ID: {}\r\n", msg.sender.id));
     if let Some(ref sname) = msg.sender.name {
@@ -37,7 +50,11 @@ pub fn build_eml(msg: &CanonicalMessage, content_hash: &str) -> String {
     out.push_str(&format!("X-MyMessages-SHA256: {}\r\n", content_hash));
     out.push_str(&format!(
         "X-MyMessages-Direction: {}\r\n",
-        if msg.is_from_me { "outgoing" } else { "incoming" }
+        if msg.is_from_me {
+            "outgoing"
+        } else {
+            "incoming"
+        }
     ));
     out.push_str(&format!(
         "X-MyMessages-Timestamp: {}\r\n",
@@ -50,7 +67,10 @@ pub fn build_eml(msg: &CanonicalMessage, content_hash: &str) -> String {
         out.push_str(msg.body.as_deref().unwrap_or(""));
         out.push_str("\r\n");
     } else {
-        out.push_str(&format!("Content-Type: multipart/mixed; boundary=\"{}\"\r\n\r\n", boundary));
+        out.push_str(&format!(
+            "Content-Type: multipart/mixed; boundary=\"{}\"\r\n\r\n",
+            boundary
+        ));
 
         // Text body part
         out.push_str(&format!("--{}\r\n", boundary));
@@ -63,12 +83,21 @@ pub fn build_eml(msg: &CanonicalMessage, content_hash: &str) -> String {
         for att in &msg.attachments {
             let fname = att.filename.as_deref().unwrap_or("attachment.bin");
             out.push_str(&format!("--{}\r\n", boundary));
-            out.push_str(&format!("Content-Type: {}; name=\"{}\"\r\n", att.mimetype, fname));
-            out.push_str(&format!("Content-Disposition: attachment; filename=\"{}\"\r\n", fname));
+            out.push_str(&format!(
+                "Content-Type: {}; name=\"{}\"\r\n",
+                att.mimetype, fname
+            ));
+            out.push_str(&format!(
+                "Content-Disposition: attachment; filename=\"{}\"\r\n",
+                fname
+            ));
             out.push_str(&format!("X-Attachment-SHA256: {}\r\n", att.sha256));
 
             if let Some(ref ext_path) = att.external_path {
-                out.push_str(&format!("X-Attachment-External-Path: {}\r\n", ext_path.to_string_lossy()));
+                out.push_str(&format!(
+                    "X-Attachment-External-Path: {}\r\n",
+                    ext_path.to_string_lossy()
+                ));
                 out.push_str(&format!("X-Attachment-Size: {}\r\n\r\n", att.file_size));
                 out.push_str("\r\n");
             } else {
@@ -91,9 +120,9 @@ pub fn build_eml(msg: &CanonicalMessage, content_hash: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::models::{CanonicalAttachment, CanonicalParticipant};
     use chrono::Utc;
+    use std::path::PathBuf;
 
     #[test]
     fn test_build_eml_text_only() {
@@ -104,7 +133,11 @@ mod tests {
             conversation_id: "conv_1".into(),
             conversation_name: Some("My Group".into()),
             is_group: true,
-            sender: CanonicalParticipant { id: "user_1".into(), name: Some("Alice".into()), phone_number: None },
+            sender: CanonicalParticipant {
+                id: "user_1".into(),
+                name: Some("Alice".into()),
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: Utc::now(),
             body: Some("Simple text".into()),
@@ -123,7 +156,11 @@ mod tests {
 
     #[test]
     fn test_build_eml_with_inline_and_external_attachments() {
-        let att_inline = CanonicalAttachment::new(Some("test.jpg".into()), "image/jpeg".into(), b"imagebytes".to_vec());
+        let att_inline = CanonicalAttachment::new(
+            Some("test.jpg".into()),
+            "image/jpeg".into(),
+            b"imagebytes".to_vec(),
+        );
         let att_ext = CanonicalAttachment::from_external(
             Some("video.mp4".into()),
             "video/mp4".into(),
@@ -138,7 +175,11 @@ mod tests {
             conversation_id: "conv_2".into(),
             conversation_name: None,
             is_group: false,
-            sender: CanonicalParticipant { id: "user_2".into(), name: None, phone_number: None },
+            sender: CanonicalParticipant {
+                id: "user_2".into(),
+                name: None,
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: Utc::now(),
             body: Some("Photo caption".into()),
@@ -151,7 +192,9 @@ mod tests {
         let eml = build_eml(&msg, "hash456");
         assert!(eml.contains("multipart/mixed"));
         assert!(eml.contains("name=\"test.jpg\""));
-        assert!(eml.contains("X-Attachment-External-Path: /backup/acct/whatsapp/received/videos/2025/01/video.mp4"));
+        assert!(eml.contains(
+            "X-Attachment-External-Path: /backup/acct/whatsapp/received/videos/2025/01/video.mp4"
+        ));
         assert!(eml.contains("X-Attachment-Size: 98765"));
         assert!(eml.contains("X-MyMessages-Direction: outgoing"));
     }

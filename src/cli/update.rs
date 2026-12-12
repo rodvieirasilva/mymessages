@@ -3,7 +3,7 @@ use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -88,13 +88,20 @@ pub fn is_running_in_docker() -> bool {
 }
 
 fn fetch_latest_release(repo: &str, api_base: &str, timeout_secs: u64) -> Result<GitHubRelease> {
-    let url = format!("{}/repos/{}/releases/latest", api_base.trim_end_matches('/'), repo);
+    let url = format!(
+        "{}/repos/{}/releases/latest",
+        api_base.trim_end_matches('/'),
+        repo
+    );
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(timeout_secs.max(1)))
         .build();
     let resp = agent
         .get(&url)
-        .set("User-Agent", concat!("mymessages/", env!("CARGO_PKG_VERSION")))
+        .set(
+            "User-Agent",
+            concat!("mymessages/", env!("CARGO_PKG_VERSION")),
+        )
         .set("Accept", "application/vnd.github+json")
         .call()
         .with_context(|| format!("Failed to fetch latest release from {}", url))?;
@@ -266,7 +273,8 @@ pub fn run_update_command_with_timeouts(
     download_timeout_secs: u64,
 ) -> Result<()> {
     let repo_str = repo.unwrap_or_else(|| DEFAULT_GITHUB_REPO.to_string());
-    let status = check_for_update_with_timeout(&repo_str, api_url.as_deref(), None, check_timeout_secs)?;
+    let status =
+        check_for_update_with_timeout(&repo_str, api_url.as_deref(), None, check_timeout_secs)?;
 
     if !status.update_available {
         println!(
@@ -313,7 +321,10 @@ pub fn run_update_command_with_timeouts(
     let mut archive_bytes = Vec::new();
     agent
         .get(&asset.browser_download_url)
-        .set("User-Agent", concat!("mymessages/", env!("CARGO_PKG_VERSION")))
+        .set(
+            "User-Agent",
+            concat!("mymessages/", env!("CARGO_PKG_VERSION")),
+        )
         .call()?
         .into_reader()
         .read_to_end(&mut archive_bytes)?;
@@ -330,7 +341,12 @@ pub fn run_update_command_with_timeouts(
         Some(p) => p.to_path_buf(),
         None => std::env::current_exe().context("Cannot locate current executable")?,
     };
-    replace_binary_from_tar_gz(&archive_bytes, bin_name, &current_exe, expected_sha.as_deref())?;
+    replace_binary_from_tar_gz(
+        &archive_bytes,
+        bin_name,
+        &current_exe,
+        expected_sha.as_deref(),
+    )?;
     println!("Successfully updated mymessages to v{}!", latest);
     Ok(())
 }

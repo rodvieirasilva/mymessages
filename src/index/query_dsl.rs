@@ -1,17 +1,29 @@
-use std::collections::HashMap;
+use crate::index::lucene::{
+    parse_end_date, parse_flexible_date, parse_lucene_string, val_to_timestamp,
+};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use utoipa::ToSchema;
-use crate::index::lucene::{parse_end_date, parse_flexible_date, parse_lucene_string, val_to_timestamp};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum QueryNode {
     Text(String),
-    Bool { bool: BoolQuery },
-    Match { r#match: HashMap<String, serde_json::Value> },
-    Term { term: HashMap<String, serde_json::Value> },
-    Range { range: HashMap<String, RangeClause> },
-    QueryString { query_string: QueryStringClause },
+    Bool {
+        bool: BoolQuery,
+    },
+    Match {
+        r#match: HashMap<String, serde_json::Value>,
+    },
+    Term {
+        term: HashMap<String, serde_json::Value>,
+    },
+    Range {
+        range: HashMap<String, RangeClause>,
+    },
+    QueryString {
+        query_string: QueryStringClause,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -141,9 +153,10 @@ impl SearchRequest {
             parse_lucene_string(qs, &mut out);
         }
         if let Some(q_val) = &self.query
-            && let Ok(q_node) = serde_json::from_value::<QueryNode>(q_val.clone()) {
-                compile_query_node(&q_node, &mut out);
-            }
+            && let Ok(q_node) = serde_json::from_value::<QueryNode>(q_val.clone())
+        {
+            compile_query_node(&q_node, &mut out);
+        }
         out
     }
 }
@@ -171,21 +184,34 @@ fn compile_query_node(node: &QueryNode, out: &mut CompiledQuery) {
         QueryNode::Range { range } => {
             for (k, r) in range {
                 if k == "timestamp" || k == "date" {
-                    if let Some(gte) = &r.gte { out.from_timestamp = val_to_timestamp(gte); }
-                    if let Some(lte) = &r.lte { out.to_timestamp = val_to_timestamp(lte); }
+                    if let Some(gte) = &r.gte {
+                        out.from_timestamp = val_to_timestamp(gte);
+                    }
+                    if let Some(lte) = &r.lte {
+                        out.to_timestamp = val_to_timestamp(lte);
+                    }
                 }
             }
         }
         QueryNode::Bool { bool } => {
-            for child in &bool.must { compile_query_node(child, out); }
-            for child in &bool.filter { compile_query_node(child, out); }
-            for child in &bool.should { compile_query_node(child, out); }
+            for child in &bool.must {
+                compile_query_node(child, out);
+            }
+            for child in &bool.filter {
+                compile_query_node(child, out);
+            }
+            for child in &bool.should {
+                compile_query_node(child, out);
+            }
         }
     }
 }
 
 fn apply_field_term(k: &str, v: &serde_json::Value, out: &mut CompiledQuery) {
-    let s = v.as_str().map(|s| s.to_string()).unwrap_or_else(|| v.to_string());
+    let s = v
+        .as_str()
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| v.to_string());
     match k {
         "source" => out.source = Some(s),
         "account" | "acct" => out.account = Some(s),

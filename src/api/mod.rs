@@ -22,13 +22,13 @@ pub mod stats;
 pub mod timing;
 pub mod webhook;
 
-use std::path::PathBuf;
+use axum::Router;
 use axum::http::HeaderValue;
 use axum::routing::{any, get, post};
-use axum::Router;
+use std::path::PathBuf;
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
-use tower_http::services::{ServeDir, ServeFile};
 use tower_http::limit::RequestBodyLimitLayer;
+use tower_http::services::{ServeDir, ServeFile};
 
 pub use state::AppState;
 
@@ -45,10 +45,8 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
             .allow_headers(Any)
             .expose_headers(exposed)
     } else {
-        let parsed_origins: Vec<HeaderValue> = origins
-            .iter()
-            .filter_map(|s| s.parse().ok())
-            .collect();
+        let parsed_origins: Vec<HeaderValue> =
+            origins.iter().filter_map(|s| s.parse().ok()).collect();
         CorsLayer::new()
             .allow_origin(AllowOrigin::list(parsed_origins))
             .allow_methods(Any)
@@ -64,25 +62,43 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .route("/stats", get(stats::stats_handler))
         .route("/stats/activity", get(stats::stats_activity_handler))
         .route("/ingestion/status", get(stats::ingestion_status_handler))
-        .route("/embeddings/projection", get(embeddings::embeddings_projection_handler))
+        .route(
+            "/embeddings/projection",
+            get(embeddings::embeddings_projection_handler),
+        )
         .route("/fields", get(fields::fields_handler))
         .route("/accounts", get(accounts::list_accounts_handler))
         .route("/accounts/tree", get(accounts::get_account_tree_handler))
-        .route("/accounts/{id}/alias", axum::routing::put(accounts::set_account_alias_handler))
+        .route(
+            "/accounts/{id}/alias",
+            axum::routing::put(accounts::set_account_alias_handler),
+        )
         .route("/search", any(search::search_unified_handler))
         .route("/search/facets", get(search_facets::search_facets_handler))
         .route("/search/global", get(global_search::global_search_handler))
         .route("/chats", get(chats::list_chats_handler))
-        .route("/chats/{id}/messages", get(chats::get_chat_messages_handler))
-        .route("/chats/{id}/participants", get(chats::get_chat_participants_handler))
+        .route(
+            "/chats/{id}/messages",
+            get(chats::get_chat_messages_handler),
+        )
+        .route(
+            "/chats/{id}/participants",
+            get(chats::get_chat_participants_handler),
+        )
         .route("/chats/{id}/info", get(chat_info::get_chat_info_handler))
         .route("/people", get(people::list_people_handler))
         .route("/people/{id}", get(people::get_person_profile_handler))
         .route("/people/{id}/chats", get(people::get_person_chats_handler))
-        .route("/attachments/{id}", get(attachments::get_attachment_handler))
+        .route(
+            "/attachments/{id}",
+            get(attachments::get_attachment_handler),
+        )
         .route("/debug/sql-plans", get(debug_sql::debug_sql_plans_handler))
         .route("/mcp", post(mcp::mcp_http_handler))
-        .route("/webhook/evolution", post(webhook::evolution_webhook_handler))
+        .route(
+            "/webhook/evolution",
+            post(webhook::evolution_webhook_handler),
+        )
         .route("/webhook/waha", post(webhook::waha_webhook_handler))
         .route("/webhook/waxum", post(webhook::waxum_webhook_handler))
         .route("/webhook/telegram", post(webhook::telegram_webhook_handler));
@@ -97,7 +113,9 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .nest("/api/v1", api_routes)
         // Webhook media payloads (base64) can be large; cap everything at 32 MiB.
         .layer(RequestBodyLimitLayer::new(32 * 1024 * 1024))
-        .layer(axum::middleware::from_fn(problem::problem_details_middleware))
+        .layer(axum::middleware::from_fn(
+            problem::problem_details_middleware,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             rate_limit::rate_limit_middleware,
@@ -111,11 +129,12 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .layer(cors);
 
     if let Some(dir) = static_dir
-        && dir.exists() {
-            let index_file = dir.join("index.html");
-            let serve_service = ServeDir::new(&dir).fallback(ServeFile::new(index_file));
-            return app.fallback_service(serve_service);
-        }
+        && dir.exists()
+    {
+        let index_file = dir.join("index.html");
+        let serve_service = ServeDir::new(&dir).fallback(ServeFile::new(index_file));
+        return app.fallback_service(serve_service);
+    }
 
     app.fallback(static_assets::embedded_static_handler)
 }
@@ -154,7 +173,10 @@ mod tests {
         }
 
         // 2. Attachment route (404 expected when ID not found)
-        let att_req = Request::builder().uri("/v1/attachments/unknown_att").body(Body::empty()).unwrap();
+        let att_req = Request::builder()
+            .uri("/v1/attachments/unknown_att")
+            .body(Body::empty())
+            .unwrap();
         let att_resp = router.clone().oneshot(att_req).await.unwrap();
         assert_eq!(att_resp.status(), StatusCode::NOT_FOUND);
 
@@ -177,11 +199,17 @@ mod tests {
         assert_eq!(openapi_resp.status(), StatusCode::OK);
 
         // 5. Swagger UI endpoint & static UI assets
-        let swagger_req = Request::builder().uri("/swagger-ui/").body(Body::empty()).unwrap();
+        let swagger_req = Request::builder()
+            .uri("/swagger-ui/")
+            .body(Body::empty())
+            .unwrap();
         let swagger_resp = router.clone().oneshot(swagger_req).await.unwrap();
         assert_eq!(swagger_resp.status(), StatusCode::OK);
 
-        let css_req = Request::builder().uri("/swagger-ui/swagger-ui.css").body(Body::empty()).unwrap();
+        let css_req = Request::builder()
+            .uri("/swagger-ui/swagger-ui.css")
+            .body(Body::empty())
+            .unwrap();
         let css_resp = router.oneshot(css_req).await.unwrap();
         assert_eq!(css_resp.status(), StatusCode::OK);
     }
@@ -200,7 +228,11 @@ mod tests {
             let method = method.to_string();
             let path = path.to_string();
             async move {
-                let req = Request::builder().method(method.as_str()).uri(path).body(Body::empty()).unwrap();
+                let req = Request::builder()
+                    .method(method.as_str())
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap();
                 router.oneshot(req).await.unwrap()
             }
         };
@@ -213,6 +245,9 @@ mod tests {
 
         // Health and webhook receivers are exempt from the bucket.
         assert_eq!(call("GET", "/health").await.status(), StatusCode::OK);
-        assert_ne!(call("GET", "/v1/webhook/waxum").await.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_ne!(
+            call("GET", "/v1/webhook/waxum").await.status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
     }
 }

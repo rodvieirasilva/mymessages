@@ -5,8 +5,8 @@ pub mod serve;
 pub mod uback_poller;
 pub mod update;
 
-use std::path::PathBuf;
 use clap::{Parser, Subcommand};
+use std::path::PathBuf;
 
 pub use handlers::execute_command;
 
@@ -312,10 +312,19 @@ mod tests {
     #[test]
     fn test_log_filter_precedence() {
         let parse = |args: &[&str]| Cli::parse_from(args);
-        assert_eq!(parse(&["mymessages", "stats"]).log_filter(), std::env::var("RUST_LOG").unwrap_or_else(|_| "info".into()));
+        assert_eq!(
+            parse(&["mymessages", "stats"]).log_filter(),
+            std::env::var("RUST_LOG").unwrap_or_else(|_| "info".into())
+        );
         assert_eq!(parse(&["mymessages", "-q", "stats"]).log_filter(), "error");
-        assert_eq!(parse(&["mymessages", "--verbose", "stats"]).log_filter(), "debug");
-        assert_eq!(parse(&["mymessages", "-q", "-v", "--log-level", "trace", "stats"]).log_filter(), "trace");
+        assert_eq!(
+            parse(&["mymessages", "--verbose", "stats"]).log_filter(),
+            "debug"
+        );
+        assert_eq!(
+            parse(&["mymessages", "-q", "-v", "--log-level", "trace", "stats"]).log_filter(),
+            "trace"
+        );
         assert!(parse(&["mymessages", "--no-color", "stats"]).no_color);
     }
 
@@ -329,15 +338,31 @@ mod tests {
 
         let cli = Cli::parse_from(["mymessages", "storage", "list"]);
         match cli.command {
-            Commands::Storage { command: StorageCommands::List { .. } } => (),
+            Commands::Storage {
+                command: StorageCommands::List { .. },
+            } => (),
             _ => panic!("Expected storage list command"),
         }
 
         let cli_search = Cli::parse_from([
-            "mymessages", "search", "invoice", "--account", "phone_a", "--media-type", "document", "--from-date", "2024-01-01",
+            "mymessages",
+            "search",
+            "invoice",
+            "--account",
+            "phone_a",
+            "--media-type",
+            "document",
+            "--from-date",
+            "2024-01-01",
         ]);
         match cli_search.command {
-            Commands::Search { query, account, media_type, from_date, .. } => {
+            Commands::Search {
+                query,
+                account,
+                media_type,
+                from_date,
+                ..
+            } => {
                 assert_eq!(query, "invoice");
                 assert_eq!(account, Some("phone_a".to_string()));
                 assert_eq!(media_type, Some("document".to_string()));
@@ -347,10 +372,19 @@ mod tests {
         }
 
         let cli_uback = Cli::parse_from([
-            "mymessages", "adapter", "run", "uback", "--path", "/tmp/backups", "--account", "phone_a",
+            "mymessages",
+            "adapter",
+            "run",
+            "uback",
+            "--path",
+            "/tmp/backups",
+            "--account",
+            "phone_a",
         ]);
         match cli_uback.command {
-            Commands::Adapter { command: AdapterCommands::Run { name, account, .. } } => {
+            Commands::Adapter {
+                command: AdapterCommands::Run { name, account, .. },
+            } => {
                 assert_eq!(name, "uback");
                 assert_eq!(account.as_deref(), Some("phone_a"));
             }

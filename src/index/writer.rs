@@ -1,8 +1,8 @@
-use std::collections::HashSet;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, Transaction};
+use std::collections::HashSet;
 
-use crate::models::{scoped_id, CanonicalMessage, Contact, Conversation};
+use crate::models::{CanonicalMessage, Contact, Conversation, scoped_id};
 
 pub fn index_message(
     conn: &mut Connection,
@@ -26,10 +26,18 @@ pub fn index_messages_batch(
     let mut seen_accounts: HashSet<(&str, &str)> = HashSet::new();
 
     for &(msg, content_hash, eml_path) in items {
-        insert_message_in_tx(&tx, msg, content_hash, eml_path, &mut seen_sources, &mut seen_accounts)?;
+        insert_message_in_tx(
+            &tx,
+            msg,
+            content_hash,
+            eml_path,
+            &mut seen_sources,
+            &mut seen_accounts,
+        )?;
     }
 
-    tx.commit().context("Failed to commit indexed messages batch transaction")?;
+    tx.commit()
+        .context("Failed to commit indexed messages batch transaction")?;
     Ok(items.len())
 }
 
@@ -41,7 +49,11 @@ fn insert_message_in_tx<'a>(
     seen_sources: &mut HashSet<&'a str>,
     seen_accounts: &mut HashSet<(&'a str, &'a str)>,
 ) -> Result<()> {
-    let account = if msg.account.is_empty() { "default" } else { msg.account.as_str() };
+    let account = if msg.account.is_empty() {
+        "default"
+    } else {
+        msg.account.as_str()
+    };
     let full_msg_id = scoped_id(&msg.source, account, &msg.id);
 
     // Already captured by another adapter/webhook/poll? Keep the first copy:
@@ -60,8 +72,10 @@ fn insert_message_in_tx<'a>(
             .execute([&msg.source, &msg.source])?;
     }
     if seen_accounts.insert((account, msg.source.as_str())) {
-        tx.prepare_cached("INSERT OR IGNORE INTO accounts (id, name, source_id) VALUES (?1, ?2, ?3)")?
-            .execute([account, account, msg.source.as_str()])?;
+        tx.prepare_cached(
+            "INSERT OR IGNORE INTO accounts (id, name, source_id) VALUES (?1, ?2, ?3)",
+        )?
+        .execute([account, account, msg.source.as_str()])?;
     }
 
     let conv = Conversation::for_account(
@@ -123,8 +137,15 @@ fn insert_message_in_tx<'a>(
         if let Some(name) = fname {
             att_names.push(name);
         }
-        let file_size = if att.file_size > 0 { att.file_size as i64 } else { att.data.len() as i64 };
-        let ext_path = att.external_path.as_ref().map(|p| p.to_string_lossy().to_string());
+        let file_size = if att.file_size > 0 {
+            att.file_size as i64
+        } else {
+            att.data.len() as i64
+        };
+        let ext_path = att
+            .external_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().to_string());
         tx.prepare_cached(
             "INSERT OR REPLACE INTO attachments (id, message_id, filename, mimetype, file_size, sha256, media_type, duration_seconds, external_path)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -144,8 +165,10 @@ fn insert_message_in_tx<'a>(
 
     let metadata_entries = crate::index::metadata::extract_metadata(&msg.raw_payload);
     for (k, v) in &metadata_entries {
-        tx.prepare_cached("INSERT INTO message_metadata (message_id, key, value) VALUES (?1, ?2, ?3)")?
-            .execute(rusqlite::params![full_msg_id, k, v])?;
+        tx.prepare_cached(
+            "INSERT INTO message_metadata (message_id, key, value) VALUES (?1, ?2, ?3)",
+        )?
+        .execute(rusqlite::params![full_msg_id, k, v])?;
     }
     let metadata_text = crate::index::metadata::format_metadata_text(&metadata_entries);
 
@@ -179,7 +202,11 @@ mod tests {
     #[test]
     fn test_index_message_success() {
         let mut db = Database::in_memory().unwrap();
-        let att = CanonicalAttachment::new(Some("doc.pdf".into()), "application/pdf".into(), b"pdfdata".to_vec());
+        let att = CanonicalAttachment::new(
+            Some("doc.pdf".into()),
+            "application/pdf".into(),
+            b"pdfdata".to_vec(),
+        );
         let msg = CanonicalMessage {
             id: "m_1".into(),
             source: "whatsapp".into(),
@@ -203,22 +230,47 @@ mod tests {
 
         index_message(db.conn_mut(), &msg, "hash999", "mail/wh/c_1/cur/m.eml").unwrap();
 
-        let count: i64 = db.conn().query_row("SELECT count(*) FROM messages", [], |r| r.get(0)).unwrap();
+        let count: i64 = db
+            .conn()
+            .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(count, 1);
 
-        let fts_count: i64 = db.conn().query_row("SELECT count(*) FROM messages_fts WHERE messages_fts MATCH 'Contract'", [], |r| r.get(0)).unwrap();
+        let fts_count: i64 = db
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM messages_fts WHERE messages_fts MATCH 'Contract'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(fts_count, 1);
 
         // Re-ingesting the same message id (another adapter/webhook/poll) is a no-op:
         // no duplicate message, FTS row or attachment row.
         let mut dup = msg.clone();
         dup.body = Some("Different body from another capture path".into());
-        index_message(db.conn_mut(), &dup, "hash999_other", "mail/wh/c_1/cur/other.eml").unwrap();
-        let count: i64 = db.conn().query_row("SELECT count(*) FROM messages", [], |r| r.get(0)).unwrap();
+        index_message(
+            db.conn_mut(),
+            &dup,
+            "hash999_other",
+            "mail/wh/c_1/cur/other.eml",
+        )
+        .unwrap();
+        let count: i64 = db
+            .conn()
+            .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(count, 1);
-        let fts_count: i64 = db.conn().query_row("SELECT count(*) FROM messages_fts", [], |r| r.get(0)).unwrap();
+        let fts_count: i64 = db
+            .conn()
+            .query_row("SELECT count(*) FROM messages_fts", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(fts_count, 1);
-        let att_count: i64 = db.conn().query_row("SELECT count(*) FROM attachments", [], |r| r.get(0)).unwrap();
+        let att_count: i64 = db
+            .conn()
+            .query_row("SELECT count(*) FROM attachments", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(att_count, 1);
     }
 }

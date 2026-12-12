@@ -1,7 +1,7 @@
 //! Configurable multilingual accent folding, phonetic encoding, stop-word filtering, and synonym expansion.
 
 use crate::config::LanguageSearchConfig;
-use crate::index::language_data::{normalize_lang_code, stop_words_for_lang, SYNONYM_GROUPS};
+use crate::index::language_data::{SYNONYM_GROUPS, normalize_lang_code, stop_words_for_lang};
 
 pub fn fold_accents(input: &str) -> String {
     input
@@ -25,7 +25,13 @@ fn active_lang_codes(cfg: &LanguageSearchConfig) -> Vec<String> {
     for raw in &cfg.languages {
         let code = normalize_lang_code(raw);
         if code == "all" {
-            return vec!["pt".into(), "en".into(), "es".into(), "fr".into(), "de".into()];
+            return vec![
+                "pt".into(),
+                "en".into(),
+                "es".into(),
+                "fr".into(),
+                "de".into(),
+            ];
         }
         if !code.is_empty() && !out.contains(&code) {
             out.push(code);
@@ -56,10 +62,16 @@ pub fn phonetic_key_with_config(word: &str, cfg: &LanguageSearchConfig) -> Strin
 
     let mut replaced = s.replace("ph", "f").replace("qu", "k").replace("ck", "k");
     if has("pt") || has("es") {
-        replaced = replaced.replace("lh", "l").replace("nh", "n").replace("ll", "l");
+        replaced = replaced
+            .replace("lh", "l")
+            .replace("nh", "n")
+            .replace("ll", "l");
     }
     if has("en") || has("pt") || has("fr") {
-        replaced = replaced.replace("ch", "x").replace("sh", "x").replace("th", "t");
+        replaced = replaced
+            .replace("ch", "x")
+            .replace("sh", "x")
+            .replace("th", "t");
     }
     if has("de") {
         replaced = replaced.replace("sch", "x").replace("tz", "s");
@@ -102,7 +114,11 @@ pub fn is_stop_word_with_config(word: &str, cfg: &LanguageSearchConfig) -> bool 
     if norm.is_empty() {
         return false;
     }
-    if cfg.extra_stop_words.iter().any(|w| fold_accents(w.trim()) == norm) {
+    if cfg
+        .extra_stop_words
+        .iter()
+        .any(|w| fold_accents(w.trim()) == norm)
+    {
         return true;
     }
     for lang in active_lang_codes(cfg) {
@@ -127,7 +143,11 @@ pub fn filter_stop_words_with_config(query: &str, cfg: &LanguageSearchConfig) ->
         .filter(|t| !is_stop_word_with_config(t, cfg))
         .cloned()
         .collect();
-    if filtered.is_empty() { tokens } else { filtered }
+    if filtered.is_empty() {
+        tokens
+    } else {
+        filtered
+    }
 }
 
 pub fn filter_stop_words(query: &str) -> Vec<String> {

@@ -1,10 +1,10 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
-use mymessages::api::{create_router, AppState};
+use mymessages::api::{AppState, create_router};
 use mymessages::config::{AppConfig, IdentityMapping, StorageEntry};
 use mymessages::index::Database;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::fs;
 use tower::ServiceExt;
 
@@ -18,7 +18,10 @@ async fn post_json(router: &axum::Router, uri: &str, payload: &Value) -> (Status
     let resp = router.clone().oneshot(req).await.unwrap();
     let status = resp.status();
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
-    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
 }
 
 async fn get_json(router: &axum::Router, uri: &str) -> Value {
@@ -72,11 +75,17 @@ async fn test_e2e_waxum_and_telegram_webhooks_identity_and_search() {
     // UBack "phone_a" device account.
     cfg.accounts.identities.insert(
         "bob".into(),
-        IdentityMapping { account: Some("phone_a".into()), phone: Some("5511999990000".into()) },
+        IdentityMapping {
+            account: Some("phone_a".into()),
+            phone: Some("5511999990000".into()),
+        },
     );
     cfg.accounts.identities.insert(
         "sfvs".into(),
-        IdentityMapping { account: Some("phone_a".into()), phone: Some("5511999990000".into()) },
+        IdentityMapping {
+            account: Some("phone_a".into()),
+            phone: Some("5511999990000".into()),
+        },
     );
 
     let state = AppState::new(db, temp_dir.clone(), cfg);
@@ -145,14 +154,26 @@ async fn test_e2e_waxum_and_telegram_webhooks_identity_and_search() {
     assert_eq!(by_capture.as_array().unwrap().len(), 2);
 
     // 3. Both sources are searchable and grouped under the same canonical account.
-    assert_eq!(get_json(&router, "/v1/search?query=waxum").await.as_array().unwrap().len(), 1);
+    assert_eq!(
+        get_json(&router, "/v1/search?query=waxum")
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     let tg = get_json(&router, "/v1/search?query=telegram").await;
     assert_eq!(tg.as_array().unwrap().len(), 1);
     assert_eq!(tg[0]["source"], "telegram");
     assert_eq!(tg[0]["account"], "phone_a");
 
     let accounts = get_json(&router, "/v1/accounts").await;
-    let names: Vec<&str> = accounts.as_array().unwrap().iter().filter_map(|a| a["id"].as_str()).collect();
+    let names: Vec<&str> = accounts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|a| a["id"].as_str())
+        .collect();
     assert!(names.contains(&"phone_a"), "{names:?}");
 
     // 4. Chats from both sources exist, and the Telegram chat is a DM.
@@ -161,7 +182,10 @@ async fn test_e2e_waxum_and_telegram_webhooks_identity_and_search() {
 
     // 5. Disabled adapters reject the webhook (fresh config).
     let mut off_cfg = AppConfig::default();
-    off_cfg.adapters.waxum = Some(mymessages::config::WaxumAdapterConfig { enabled: false, ..Default::default() });
+    off_cfg.adapters.waxum = Some(mymessages::config::WaxumAdapterConfig {
+        enabled: false,
+        ..Default::default()
+    });
     let off_db = Database::open(temp_dir.join("off.sqlite3")).unwrap();
     let off_state = AppState::new(off_db, temp_dir.clone(), off_cfg);
     let off_router = create_router(off_state, None);

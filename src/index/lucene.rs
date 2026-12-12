@@ -1,5 +1,5 @@
-use chrono::{DateTime, NaiveDate};
 use crate::index::query_dsl::CompiledQuery;
+use chrono::{DateTime, NaiveDate};
 
 pub fn parse_lucene_string(input: &str, out: &mut CompiledQuery) {
     for part in input.split_whitespace() {
@@ -28,7 +28,8 @@ pub fn parse_lucene_string(input: &str, out: &mut CompiledQuery) {
                 "before" | "until" => out.to_timestamp = parse_flexible_date(v),
                 other => {
                     if let Some(meta_key) = other.strip_prefix("meta.") {
-                        out.metadata_filters.push((meta_key.to_string(), v.to_string()));
+                        out.metadata_filters
+                            .push((meta_key.to_string(), v.to_string()));
                     } else {
                         out.text_terms.push(part.to_string());
                     }
@@ -78,14 +79,20 @@ mod tests {
     #[test]
     fn test_parse_lucene_string_full() {
         let mut q = CompiledQuery::default();
-        parse_lucene_string("contract from:Alice after:2024-01-01 type:document is:incoming meta.session:default", &mut q);
+        parse_lucene_string(
+            "contract from:Alice after:2024-01-01 type:document is:incoming meta.session:default",
+            &mut q,
+        );
 
         assert_eq!(q.text_terms, vec!["contract"]);
         assert_eq!(q.sender, Some("Alice".to_string()));
         assert_eq!(q.media_type, Some("document".to_string()));
         assert_eq!(q.is_from_me, Some(false));
         assert!(q.from_timestamp.is_some());
-        assert_eq!(q.metadata_filters, vec![("session".to_string(), "default".to_string())]);
+        assert_eq!(
+            q.metadata_filters,
+            vec![("session".to_string(), "default".to_string())]
+        );
     }
 
     #[test]

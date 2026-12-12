@@ -1,7 +1,7 @@
-use std::collections::BTreeMap;
 use anyhow::Result;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -32,10 +32,17 @@ pub fn sync_account_aliases(conn: &Connection, aliases: &BTreeMap<String, String
 }
 
 /// Set or clear a single account alias in SQLite `account_aliases`.
-pub fn set_account_alias(conn: &Connection, account_id: &str, alias: &str) -> Result<Option<String>> {
+pub fn set_account_alias(
+    conn: &Connection,
+    account_id: &str,
+    alias: &str,
+) -> Result<Option<String>> {
     let trimmed = alias.trim();
     if trimmed.is_empty() {
-        conn.execute("DELETE FROM account_aliases WHERE account_id = ?1", [account_id])?;
+        conn.execute(
+            "DELETE FROM account_aliases WHERE account_id = ?1",
+            [account_id],
+        )?;
         Ok(None)
     } else {
         conn.execute(
@@ -99,9 +106,13 @@ pub fn list_accounts_with_aliases(
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         let effective_alias = cfg_alias.or_else(|| db_alias.filter(|s| !s.trim().is_empty()));
-        let display_name = effective_alias
-            .clone()
-            .unwrap_or_else(|| if name.trim().is_empty() { id.clone() } else { name.clone() });
+        let display_name = effective_alias.clone().unwrap_or_else(|| {
+            if name.trim().is_empty() {
+                id.clone()
+            } else {
+                name.clone()
+            }
+        });
         Ok(AccountSummary {
             id,
             name,
@@ -123,14 +134,18 @@ pub fn list_accounts_with_aliases(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::{index_message, Database};
+    use crate::index::{Database, index_message};
     use crate::models::{CanonicalMessage, CanonicalParticipant};
     use chrono::Utc;
 
     #[test]
     fn test_list_accounts_cross_account() {
         let mut db = Database::in_memory().unwrap();
-        for (acct, mid) in [("alice_phone", "m1"), ("bob_phone", "m2"), ("alice_phone", "m3")] {
+        for (acct, mid) in [
+            ("alice_phone", "m1"),
+            ("bob_phone", "m2"),
+            ("alice_phone", "m3"),
+        ] {
             let msg = CanonicalMessage {
                 id: mid.into(),
                 source: "whatsapp".into(),
@@ -138,7 +153,11 @@ mod tests {
                 conversation_id: "c1@s.whatsapp.net".into(),
                 conversation_name: Some("Chat".into()),
                 is_group: false,
-                sender: CanonicalParticipant { id: "u1".into(), name: Some("User".into()), phone_number: None },
+                sender: CanonicalParticipant {
+                    id: "u1".into(),
+                    name: Some("User".into()),
+                    phone_number: None,
+                },
                 recipients: vec![],
                 timestamp: Utc::now(),
                 body: Some("hello".into()),

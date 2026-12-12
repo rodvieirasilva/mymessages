@@ -1,13 +1,13 @@
+use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::{Method, StatusCode};
 use axum::response::IntoResponse;
-use axum::Json;
 
 use crate::api::state::AppState;
 use crate::index::fts::attach_context_windows;
 use crate::index::search_models::effective_search_config;
-use crate::index::vector::{execute_hybrid_search, resolve_search_mode, SearchExecError};
+use crate::index::vector::{SearchExecError, execute_hybrid_search, resolve_search_mode};
 use crate::index::{SearchQuery, SearchRequest, SearchResult};
 
 #[utoipa::path(
@@ -54,7 +54,10 @@ pub async fn search_unified_handler(
     let mut compiled = if method.as_str() == "QUERY" || method == Method::POST {
         if !body_bytes.is_empty() {
             let req: SearchRequest = serde_json::from_slice(&body_bytes).map_err(|e| {
-                (StatusCode::BAD_REQUEST, format!("Invalid JSON query body: {}", e))
+                (
+                    StatusCode::BAD_REQUEST,
+                    format!("Invalid JSON query body: {}", e),
+                )
             })?;
             req.compile()
         } else {
@@ -63,19 +66,30 @@ pub async fn search_unified_handler(
     } else if method == Method::GET {
         get_params.to_compiled()
     } else {
-        return Err((StatusCode::METHOD_NOT_ALLOWED, "Method not allowed. Use GET, POST, or QUERY.".into()));
+        return Err((
+            StatusCode::METHOD_NOT_ALLOWED,
+            "Method not allowed. Use GET, POST, or QUERY.".into(),
+        ));
     };
 
     let results = tokio::task::spawn_blocking(move || {
         let db = state.reader_db().lock().map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB lock error: {}", e),
+            )
         })?;
         crate::index::apply_account_scope_to_query(
             db.conn(),
             &state.config.accounts.groups,
             &mut compiled,
         )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Account scope error: {}", e),
+            )
+        })?;
 
         let search_cfg = effective_search_config(
             &state.config.search,
@@ -101,18 +115,28 @@ pub async fn search_unified_handler(
         )
         .map_err(|e| match e {
             SearchExecError::InvalidRequest(msg) => (StatusCode::BAD_REQUEST, msg),
-            SearchExecError::Internal(err) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, format!("Search failed: {}", err))
-            }
+            SearchExecError::Internal(err) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Search failed: {}", err),
+            ),
         })?;
         if let Some(ctx) = get_params.context_messages.filter(|&n| n > 0) {
-            attach_context_windows(db.conn(), &mut results, ctx)
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Context error: {}", e)))?;
+            attach_context_windows(db.conn(), &mut results, ctx).map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Context error: {}", e),
+                )
+            })?;
         }
         Ok::<Vec<SearchResult>, (StatusCode, String)>(results)
     })
     .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Search task error: {}", e)))??;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Search task error: {}", e),
+        )
+    })??;
 
     Ok(Json(results))
 }
@@ -134,7 +158,14 @@ mod tests {
             query: "rust".into(),
             ..Default::default()
         };
-        let resp_get = search_unified_handler(Method::GET, State(state.clone()), Query(query), Bytes::new()).await.unwrap();
+        let resp_get = search_unified_handler(
+            Method::GET,
+            State(state.clone()),
+            Query(query),
+            Bytes::new(),
+        )
+        .await
+        .unwrap();
         assert_eq!(resp_get.into_response().status(), StatusCode::OK);
 
         // 2. QUERY method with Elasticsearch JSON body
@@ -148,16 +179,37 @@ mod tests {
             }
         });
         let body_bytes = Bytes::from(serde_json::to_vec(&json_body).unwrap());
-        let resp_query = search_unified_handler(query_method, State(state.clone()), Query(SearchQuery::default()), body_bytes).await.unwrap();
+        let resp_query = search_unified_handler(
+            query_method,
+            State(state.clone()),
+            Query(SearchQuery::default()),
+            body_bytes,
+        )
+        .await
+        .unwrap();
         assert_eq!(resp_query.into_response().status(), StatusCode::OK);
 
         // 3. POST method with JSON body
-        let post_body = Bytes::from(serde_json::to_vec(&json!({ "query_string": "test from:Alice" })).unwrap());
-        let resp_post = search_unified_handler(Method::POST, State(state.clone()), Query(SearchQuery::default()), post_body).await.unwrap();
+        let post_body =
+            Bytes::from(serde_json::to_vec(&json!({ "query_string": "test from:Alice" })).unwrap());
+        let resp_post = search_unified_handler(
+            Method::POST,
+            State(state.clone()),
+            Query(SearchQuery::default()),
+            post_body,
+        )
+        .await
+        .unwrap();
         assert_eq!(resp_post.into_response().status(), StatusCode::OK);
 
         // 4. Invalid method
-        let resp_err = search_unified_handler(Method::DELETE, State(state), Query(SearchQuery::default()), Bytes::new()).await;
+        let resp_err = search_unified_handler(
+            Method::DELETE,
+            State(state),
+            Query(SearchQuery::default()),
+            Bytes::new(),
+        )
+        .await;
         assert_eq!(resp_err.err().unwrap().0, StatusCode::METHOD_NOT_ALLOWED);
     }
 }

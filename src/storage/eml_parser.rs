@@ -1,8 +1,8 @@
-use std::path::PathBuf;
-use base64::engine::general_purpose::STANDARD as BASE64;
-use base64::Engine;
-use chrono::{DateTime, Utc};
 use crate::models::{CanonicalAttachment, CanonicalMessage, CanonicalParticipant};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use chrono::{DateTime, Utc};
+use std::path::PathBuf;
 
 pub fn extract_header(eml: &str, header: &str) -> Option<String> {
     let target = format!("{}: ", header);
@@ -30,17 +30,27 @@ pub fn parse_eml_to_canonical(eml: &str) -> Option<CanonicalMessage> {
 
     let ts_str = extract_header(eml, "X-MyMessages-Timestamp");
     let timestamp = ts_str
-        .and_then(|s| DateTime::parse_from_rfc3339(&s).ok().map(|d| d.with_timezone(&Utc)))
+        .and_then(|s| {
+            DateTime::parse_from_rfc3339(&s)
+                .ok()
+                .map(|d| d.with_timezone(&Utc))
+        })
         .unwrap_or_else(Utc::now);
 
     let sender_raw = extract_header(eml, "From").unwrap_or_default();
     let sender_name = extract_header(eml, "X-MyMessages-Sender-Name").or_else(|| {
         sender_raw.find('"').and_then(|start| {
-            sender_raw[start + 1..].find('"').map(|end| sender_raw[start + 1..start + 1 + end].to_string())
+            sender_raw[start + 1..]
+                .find('"')
+                .map(|end| sender_raw[start + 1..start + 1 + end].to_string())
         })
     });
     let sender_id = extract_header(eml, "X-MyMessages-Sender-ID").unwrap_or_else(|| {
-        if is_from_me { "me".into() } else { "sender".into() }
+        if is_from_me {
+            "me".into()
+        } else {
+            "sender".into()
+        }
     });
     let sender_phone = extract_header(eml, "X-MyMessages-Sender-Phone");
     let reply_to_id = extract_header(eml, "X-MyMessages-Reply-To");
@@ -70,7 +80,11 @@ pub fn parse_eml_to_canonical(eml: &str) -> Option<CanonicalMessage> {
 }
 
 fn extract_eml_body_and_attachments(eml: &str) -> (Option<String>, Vec<CanonicalAttachment>) {
-    let sep = if eml.contains("\r\n\r\n") { "\r\n\r\n" } else { "\n\n" };
+    let sep = if eml.contains("\r\n\r\n") {
+        "\r\n\r\n"
+    } else {
+        "\n\n"
+    };
     let parts: Vec<&str> = eml.splitn(2, sep).collect();
     if parts.len() < 2 {
         return (None, Vec::new());
@@ -79,13 +93,22 @@ fn extract_eml_body_and_attachments(eml: &str) -> (Option<String>, Vec<Canonical
     let body_section = parts[1];
     if !eml.contains("multipart/mixed") {
         let trimmed = body_section.trim();
-        return (if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }, Vec::new());
+        return (
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            },
+            Vec::new(),
+        );
     }
 
     let boundary = match eml.lines().find_map(|line| {
         if line.to_lowercase().contains("boundary=\"") {
             line.find("boundary=\"").and_then(|s| {
-                line[s + 10..].find('"').map(|e| line[s + 10..s + 10 + e].to_string())
+                line[s + 10..]
+                    .find('"')
+                    .map(|e| line[s + 10..s + 10 + e].to_string())
             })
         } else {
             None
@@ -104,17 +127,24 @@ fn extract_eml_body_and_attachments(eml: &str) -> (Option<String>, Vec<Canonical
         if part_trimmed.is_empty() || part_trimmed == "--" {
             continue;
         }
-        if part_trimmed.contains("Content-Type: text/plain") && !part_trimmed.contains("Content-Disposition: attachment") {
-            if let Some(pos) = part_trimmed.find("\r\n\r\n").or_else(|| part_trimmed.find("\n\n")) {
+        if part_trimmed.contains("Content-Type: text/plain")
+            && !part_trimmed.contains("Content-Disposition: attachment")
+        {
+            if let Some(pos) = part_trimmed
+                .find("\r\n\r\n")
+                .or_else(|| part_trimmed.find("\n\n"))
+            {
                 let text = part_trimmed[pos..].trim();
                 if !text.is_empty() {
                     body = Some(text.to_string());
                 }
             }
-        } else if (part_trimmed.contains("X-Attachment-SHA256:") || part_trimmed.contains("Content-Disposition: attachment"))
-            && let Some(att) = parse_attachment_part(part_trimmed) {
-                attachments.push(att);
-            }
+        } else if (part_trimmed.contains("X-Attachment-SHA256:")
+            || part_trimmed.contains("Content-Disposition: attachment"))
+            && let Some(att) = parse_attachment_part(part_trimmed)
+        {
+            attachments.push(att);
+        }
     }
 
     (body, attachments)
@@ -125,22 +155,31 @@ fn parse_attachment_part(part_trimmed: &str) -> Option<CanonicalAttachment> {
         let lower = l.to_lowercase();
         if lower.starts_with("content-disposition:") || lower.starts_with("content-type:") {
             l.find("filename=\"").and_then(|s| {
-                l[s + 10..].find('"').map(|e| l[s + 10..s + 10 + e].to_string())
+                l[s + 10..]
+                    .find('"')
+                    .map(|e| l[s + 10..s + 10 + e].to_string())
             })
         } else {
             None
         }
     });
 
-    let mimetype = part_trimmed.lines().find_map(|l| {
-        if l.to_lowercase().starts_with("content-type:") {
-            let val = l["content-type:".len()..].trim();
-            let mime = val.split(';').next().unwrap_or("application/octet-stream").trim();
-            Some(mime.to_string())
-        } else {
-            None
-        }
-    }).unwrap_or_else(|| "application/octet-stream".into());
+    let mimetype = part_trimmed
+        .lines()
+        .find_map(|l| {
+            if l.to_lowercase().starts_with("content-type:") {
+                let val = l["content-type:".len()..].trim();
+                let mime = val
+                    .split(';')
+                    .next()
+                    .unwrap_or("application/octet-stream")
+                    .trim();
+                Some(mime.to_string())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| "application/octet-stream".into());
 
     if let Some(ext_path) = extract_header(part_trimmed, "X-Attachment-External-Path") {
         let sha256 = extract_header(part_trimmed, "X-Attachment-SHA256").unwrap_or_default();
@@ -156,7 +195,9 @@ fn parse_attachment_part(part_trimmed: &str) -> Option<CanonicalAttachment> {
         ));
     }
 
-    let sep_pos = part_trimmed.find("\r\n\r\n").or_else(|| part_trimmed.find("\n\n"))?;
+    let sep_pos = part_trimmed
+        .find("\r\n\r\n")
+        .or_else(|| part_trimmed.find("\n\n"))?;
     let raw_b64: String = part_trimmed[sep_pos..]
         .chars()
         .filter(|c| !c.is_whitespace())

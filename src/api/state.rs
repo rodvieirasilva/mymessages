@@ -1,8 +1,8 @@
+use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::api::metrics::MetricsRegistry;
@@ -86,7 +86,11 @@ impl AppState {
     pub fn new(db: Database, data_dir: PathBuf, config: AppConfig) -> Self {
         let storage = Arc::new(MaildirStorage::new(&data_dir));
         let db_arc = Arc::new(Mutex::new(db));
-        let pipeline = Arc::new(StoragePipeline::from_config(&config, db_arc.clone(), storage.clone()));
+        let pipeline = Arc::new(StoragePipeline::from_config(
+            &config,
+            db_arc.clone(),
+            storage.clone(),
+        ));
         let db_path = config
             .get_storage_path("sqlite")
             .unwrap_or_else(|| data_dir.join("messages.sqlite3"));
@@ -109,7 +113,10 @@ impl AppState {
             config.observability.max_slow_samples,
         ));
         let response_cache_entries = config.server.response_cache_entries;
-        let config_rate_limit = (config.server.rate_limit_per_second, config.server.rate_limit_burst);
+        let config_rate_limit = (
+            config.server.rate_limit_per_second,
+            config.server.rate_limit_burst,
+        );
         let initial_update = if crate::cli::update::debug_forced_latest_version().is_some() {
             crate::cli::update::check_for_update(&config.server.update_repo, None, None)
                 .unwrap_or_else(|_| {
@@ -124,7 +131,9 @@ impl AppState {
             read_db,
             read_pool,
             read_rr: Arc::new(AtomicUsize::new(0)),
-            response_cache: Arc::new(Mutex::new(BoundedResponseCache::new(response_cache_entries))),
+            response_cache: Arc::new(Mutex::new(BoundedResponseCache::new(
+                response_cache_entries,
+            ))),
             storage,
             pipeline,
             data_dir,

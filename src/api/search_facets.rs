@@ -1,13 +1,13 @@
+use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::api::state::AppState;
-use crate::index::fts::build_search_from_and_where;
 use crate::index::SearchQuery;
+use crate::index::fts::build_search_from_and_where;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ChatFacetBucket {
@@ -80,11 +80,16 @@ pub fn compute_search_facets_with_limit(
     let mut source_counts: HashMap<String, i64> = HashMap::new();
     let mut att_msg_ids: Vec<String> = Vec::new();
 
-    let mut stmt = conn.prepare(&sql).map_err(|e| format!("Facet query failed: {}", e))?;
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| format!("Facet query failed: {}", e))?;
     let mut rows = stmt
         .query(&param_refs[..])
         .map_err(|e| format!("Facet query failed: {}", e))?;
-    while let Some(r) = rows.next().map_err(|e| format!("Facet row failed: {}", e))? {
+    while let Some(r) = rows
+        .next()
+        .map_err(|e| format!("Facet row failed: {}", e))?
+    {
         total_matches += 1;
         let msg_id: String = r.get(0).unwrap_or_default();
         let conv_id: String = r.get(1).unwrap_or_default();
@@ -124,7 +129,12 @@ pub fn compute_search_facets_with_limit(
 
     let mut senders: Vec<SenderFacetBucket> = sender_counts
         .into_iter()
-        .map(|(id, (name, remote_id, count))| SenderFacetBucket { id, name, remote_id, count })
+        .map(|(id, (name, remote_id, count))| SenderFacetBucket {
+            id,
+            name,
+            remote_id,
+            count,
+        })
         .collect();
     senders.sort_by_key(|a| std::cmp::Reverse(a.count));
     senders.truncate(10);
@@ -147,7 +157,10 @@ pub fn compute_search_facets_with_limit(
         )
         .and_then(|mut s| {
             let rows = s.query_map([&ids_json], |r| {
-                Ok(ValueFacetBucket { value: r.get(0)?, count: r.get(1)? })
+                Ok(ValueFacetBucket {
+                    value: r.get(0)?,
+                    count: r.get(1)?,
+                })
             })?;
             Ok(rows.flatten().collect())
         })
@@ -188,7 +201,10 @@ pub async fn search_facets_handler(
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let facets = tokio::task::spawn_blocking(move || {
         let db = state.reader_db().lock().map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB lock error: {}", e),
+            )
         })?;
         let conn = db.conn();
         let mut compiled = q.to_compiled();
@@ -197,13 +213,25 @@ pub async fn search_facets_handler(
             &state.config.accounts.groups,
             &mut compiled,
         )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
-        let lim = q.facets_sample_limit.unwrap_or(state.config.search.facets_sample_limit);
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Account scope error: {}", e),
+            )
+        })?;
+        let lim = q
+            .facets_sample_limit
+            .unwrap_or(state.config.search.facets_sample_limit);
         compute_search_facets_with_limit(conn, &compiled, lim)
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
     })
     .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Facets task error: {}", e)))??;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Facets task error: {}", e),
+        )
+    })??;
     Ok(Json(facets))
 }
 
@@ -211,7 +239,7 @@ pub async fn search_facets_handler(
 mod tests {
     use super::*;
     use crate::config::AppConfig;
-    use crate::index::{index_message, Database};
+    use crate::index::{Database, index_message};
     use crate::models::{CanonicalMessage, CanonicalParticipant};
     use axum::body::to_bytes;
     use chrono::Utc;
@@ -226,7 +254,11 @@ mod tests {
             conversation_id: "c1".into(),
             conversation_name: Some("Engineering".into()),
             is_group: true,
-            sender: CanonicalParticipant { id: "alice".into(), name: Some("Alice".into()), phone_number: None },
+            sender: CanonicalParticipant {
+                id: "alice".into(),
+                name: Some("Alice".into()),
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: Utc::now(),
             body: Some("quarterly test report".into()),
@@ -239,7 +271,10 @@ mod tests {
         let state = AppState::new(db, std::env::temp_dir(), AppConfig::default());
         let resp = search_facets_handler(
             State(state),
-            Query(SearchQuery { query: "test".into(), ..Default::default() }),
+            Query(SearchQuery {
+                query: "test".into(),
+                ..Default::default()
+            }),
         )
         .await
         .unwrap()

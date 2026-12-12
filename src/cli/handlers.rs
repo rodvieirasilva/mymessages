@@ -1,7 +1,7 @@
+use anyhow::Result;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use anyhow::Result;
 
 use crate::cli::adapter_cmd::execute_adapter_command;
 use crate::cli::{Commands, StorageCommands};
@@ -9,7 +9,9 @@ use crate::config::AppConfig;
 use crate::index::fts::attach_context_windows;
 use crate::index::search_models::effective_search_config;
 use crate::index::vector::{execute_hybrid_search, resolve_search_mode};
-use crate::index::{list_accounts, reindex_from_folder, reindex_from_maildir, Database, SearchQuery};
+use crate::index::{
+    Database, SearchQuery, list_accounts, reindex_from_folder, reindex_from_maildir,
+};
 use crate::mcp::run_mcp_server;
 use crate::storage::{MaildirStorage, StoragePipeline};
 
@@ -22,7 +24,13 @@ fn db_path_exists(path: &std::path::Path) -> bool {
 
 pub async fn execute_command(command: Commands) -> Result<()> {
     match command {
-        Commands::Serve { config, port, host, data_dir, readonly } => {
+        Commands::Serve {
+            config,
+            port,
+            host,
+            data_dir,
+            readonly,
+        } => {
             crate::cli::serve::run_serve_command(config, port, host, data_dir, readonly).await?;
         }
 
@@ -52,7 +60,8 @@ pub async fn execute_command(command: Commands) -> Result<()> {
             offset,
         } => {
             let cfg = AppConfig::load_or_default(config.as_deref());
-            let db_path = cfg.get_storage_path("sqlite")
+            let db_path = cfg
+                .get_storage_path("sqlite")
                 .unwrap_or_else(|| PathBuf::from("./data/messages.sqlite3"));
             if !db_path_exists(&db_path) {
                 println!("No database found at {:?}", db_path);
@@ -75,7 +84,8 @@ pub async fn execute_command(command: Commands) -> Result<()> {
                 limit: Some(limit),
                 offset: Some(offset),
                 ..Default::default()
-            }.to_compiled();
+            }
+            .to_compiled();
 
             if let Some(fd) = from_date {
                 compiled.from_timestamp = crate::index::lucene::parse_flexible_date(&fd);
@@ -124,12 +134,23 @@ pub async fn execute_command(command: Commands) -> Result<()> {
                     .unwrap_or_default();
                 let sender = r.sender_name.as_deref().unwrap_or("Unknown");
                 let chat_name = r.conversation_name.as_deref().unwrap_or("Chat");
-                println!("[{}][{}] {} in {}: {}", ts, r.account, sender, chat_name, r.body.as_deref().unwrap_or(""));
+                println!(
+                    "[{}][{}] {} in {}: {}",
+                    ts,
+                    r.account,
+                    sender,
+                    chat_name,
+                    r.body.as_deref().unwrap_or("")
+                );
                 if let Some(snip) = r.snippet {
                     println!("   Match: {}", snip);
                 }
                 for att in &r.attachments {
-                    println!("   [Attachment: {} ({})]", att.filename.as_deref().unwrap_or("file"), att.media_type);
+                    println!(
+                        "   [Attachment: {} ({})]",
+                        att.filename.as_deref().unwrap_or("file"),
+                        att.media_type
+                    );
                 }
             }
         }
@@ -139,9 +160,11 @@ pub async fn execute_command(command: Commands) -> Result<()> {
             let base_data_dir = PathBuf::from("./data");
             fs::create_dir_all(&base_data_dir)?;
 
-            let db_path = cfg.get_storage_path("sqlite")
+            let db_path = cfg
+                .get_storage_path("sqlite")
                 .unwrap_or_else(|| base_data_dir.join("messages.sqlite3"));
-            let mail_path = cfg.get_storage_path("maildir")
+            let mail_path = cfg
+                .get_storage_path("maildir")
                 .unwrap_or_else(|| base_data_dir.join("mail"));
 
             let mut db = Database::open(&db_path)?;
@@ -172,7 +195,12 @@ pub async fn execute_command(command: Commands) -> Result<()> {
                 let cfg = AppConfig::load_or_default(config.as_deref());
                 println!("=== Configured Storage Sinks ===");
                 for (idx, entry) in cfg.storages.iter().enumerate() {
-                    println!("{}. Name: '{}' (Type: {:?})", idx + 1, entry.name, entry.storage_type);
+                    println!(
+                        "{}. Name: '{}' (Type: {:?})",
+                        idx + 1,
+                        entry.name,
+                        entry.storage_type
+                    );
                     println!("   - Enabled: {}", entry.enabled);
                     println!("   - Path:    {:?}", entry.path);
                 }
@@ -181,15 +209,23 @@ pub async fn execute_command(command: Commands) -> Result<()> {
 
         Commands::Stats { config } => {
             let cfg = AppConfig::load_or_default(config.as_deref());
-            let db_path = cfg.get_storage_path("sqlite").unwrap_or_else(|| PathBuf::from("./data/messages.sqlite3"));
+            let db_path = cfg
+                .get_storage_path("sqlite")
+                .unwrap_or_else(|| PathBuf::from("./data/messages.sqlite3"));
             if !db_path_exists(&db_path) {
                 println!("No database found at {:?}", db_path);
                 return Ok(());
             }
             let db = Database::open(&db_path)?;
-            let total_msgs: i64 = db.conn().query_row("SELECT count(*) FROM messages", [], |r| r.get(0))?;
-            let total_chats: i64 = db.conn().query_row("SELECT count(*) FROM conversations", [], |r| r.get(0))?;
-            let total_atts: i64 = db.conn().query_row("SELECT count(*) FROM attachments", [], |r| r.get(0))?;
+            let total_msgs: i64 =
+                db.conn()
+                    .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))?;
+            let total_chats: i64 =
+                db.conn()
+                    .query_row("SELECT count(*) FROM conversations", [], |r| r.get(0))?;
+            let total_atts: i64 =
+                db.conn()
+                    .query_row("SELECT count(*) FROM attachments", [], |r| r.get(0))?;
             let accounts = list_accounts(db.conn())?;
 
             println!("=== mymessages Vault Statistics ===");
@@ -198,7 +234,10 @@ pub async fn execute_command(command: Commands) -> Result<()> {
             println!("Total Attachments: {}", total_atts);
             println!("Accounts ({}):", accounts.len());
             for a in accounts {
-                println!("  - {} ({} msgs, {} chats, sources: {:?})", a.id, a.message_count, a.chat_count, a.sources);
+                println!(
+                    "  - {} ({} msgs, {} chats, sources: {:?})",
+                    a.id, a.message_count, a.chat_count, a.sources
+                );
             }
         }
 
@@ -261,10 +300,20 @@ pub async fn execute_command(command: Commands) -> Result<()> {
                 [crate::models::message::TIMESTAMP_MS_THRESHOLD],
             )?;
             crate::index::materialized::backfill_materialized_stats(db.conn())?;
-            println!("Repaired {} message timestamp(s) ({} ms, {} us); stats rebuilt", millis + micros, millis, micros);
+            println!(
+                "Repaired {} message timestamp(s) ({} ms, {} us); stats rebuilt",
+                millis + micros,
+                millis,
+                micros
+            );
         }
 
-        Commands::MergeChat { from, to, config, dry_run } => {
+        Commands::MergeChat {
+            from,
+            to,
+            config,
+            dry_run,
+        } => {
             let cfg = AppConfig::load_or_default(config.as_deref());
             let db_path = cfg
                 .get_storage_path("sqlite")
@@ -291,12 +340,17 @@ pub async fn execute_command(command: Commands) -> Result<()> {
                 println!("{} message(s) would move from {} to {}", count, from, to);
                 return Ok(());
             }
-            let moved = db
-                .conn()
-                .execute("UPDATE messages SET conversation_id = ?2 WHERE conversation_id = ?1", [&from, &to])?;
-            db.conn().execute("DELETE FROM conversations WHERE id = ?1", [&from])?;
+            let moved = db.conn().execute(
+                "UPDATE messages SET conversation_id = ?2 WHERE conversation_id = ?1",
+                [&from, &to],
+            )?;
+            db.conn()
+                .execute("DELETE FROM conversations WHERE id = ?1", [&from])?;
             crate::index::materialized::backfill_materialized_stats(db.conn())?;
-            println!("Moved {} message(s) from {} to {}; stats rebuilt", moved, from, to);
+            println!(
+                "Moved {} message(s) from {} to {}; stats rebuilt",
+                moved, from, to
+            );
         }
 
         Commands::Completions { shell } => {

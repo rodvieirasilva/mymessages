@@ -1,6 +1,6 @@
+use crate::index::query_dsl::CompiledQuery;
 use anyhow::{Context, Result};
 use rusqlite::Connection;
-use crate::index::query_dsl::CompiledQuery;
 
 pub use crate::index::search_models::{AttachmentInfo, SearchQuery, SearchResult};
 
@@ -56,7 +56,10 @@ pub fn build_search_from_and_where(
     if let Some(ref srcs) = q.sources {
         let json = serde_json::to_string(srcs).unwrap_or_else(|_| "[]".into());
         let p = push_param(Box::new(json));
-        conditions.push(format!("m.source_id IN (SELECT value FROM json_each(?{}))", p));
+        conditions.push(format!(
+            "m.source_id IN (SELECT value FROM json_each(?{}))",
+            p
+        ));
     } else if let Some(ref src) = q.source {
         let p = push_param(Box::new(src.clone()));
         if src.contains('%') || src.contains('_') {
@@ -74,12 +77,18 @@ pub fn build_search_from_and_where(
         ));
     } else if let Some(ref chat) = q.chat_id {
         let p = push_param(Box::new(chat.clone()));
-        conditions.push(format!("(m.conversation_id = ?{} OR c.remote_id = ?{})", p, p));
+        conditions.push(format!(
+            "(m.conversation_id = ?{} OR c.remote_id = ?{})",
+            p, p
+        ));
     }
     if let Some(ref sids) = q.sender_ids {
         let json = serde_json::to_string(sids).unwrap_or_else(|_| "[]".into());
         let p = push_param(Box::new(json));
-        conditions.push(format!("m.sender_id IN (SELECT value FROM json_each(?{}))", p));
+        conditions.push(format!(
+            "m.sender_id IN (SELECT value FROM json_each(?{}))",
+            p
+        ));
     } else if let Some(ref sid) = q.sender_id {
         let p = push_param(Box::new(sid.clone()));
         conditions.push(format!("m.sender_id = ?{}", p));
@@ -108,7 +117,10 @@ pub fn build_search_from_and_where(
     }
     if let Some(ref sender) = q.sender {
         let p = push_param(Box::new(format!("%{}%", sender)));
-        conditions.push(format!("(ct.display_name LIKE ?{} OR ct.remote_id LIKE ?{})", p, p));
+        conditions.push(format!(
+            "(ct.display_name LIKE ?{} OR ct.remote_id LIKE ?{})",
+            p, p
+        ));
     }
     if let Some(from_ts) = q.from_timestamp {
         let p = push_param(Box::new(from_ts));
@@ -121,7 +133,10 @@ pub fn build_search_from_and_where(
     if let Some(ref acct_ids) = q.account_ids {
         let json = serde_json::to_string(acct_ids).unwrap_or_else(|_| "[]".into());
         let p = push_param(Box::new(json));
-        conditions.push(format!("m.account_id IN (SELECT value FROM json_each(?{}))", p));
+        conditions.push(format!(
+            "m.account_id IN (SELECT value FROM json_each(?{}))",
+            p
+        ));
     } else if let Some(ref acct) = q.account {
         let p = push_param(Box::new(acct.clone()));
         if acct.contains('%') || acct.contains('_') {
@@ -157,7 +172,11 @@ pub fn search_compiled_with_limit(
     fts_candidate_limit: usize,
 ) -> Result<Vec<SearchResult>> {
     let (from_joins, where_sql, mut params, has_text) = build_search_from_and_where(q);
-    let order_clause = if q.sort_asc { "ORDER BY m.timestamp ASC" } else { "ORDER BY m.timestamp DESC" };
+    let order_clause = if q.sort_asc {
+        "ORDER BY m.timestamp ASC"
+    } else {
+        "ORDER BY m.timestamp DESC"
+    };
     let snippet_col = if has_text {
         "snippet(messages_fts, 3, '<b>', '</b>', '...', 15) as snippet"
     } else {
@@ -203,7 +222,9 @@ pub fn search_compiled_with_limit(
 
     let param_refs: Vec<&dyn rusqlite::ToSql> = params.iter().map(|b| &**b).collect();
 
-    let mut stmt = conn.prepare(&sql).context("Failed to prepare FTS search query")?;
+    let mut stmt = conn
+        .prepare(&sql)
+        .context("Failed to prepare FTS search query")?;
     let rows = stmt.query_map(&param_refs[..], |row| {
         Ok(SearchResult {
             id: row.get(0)?,

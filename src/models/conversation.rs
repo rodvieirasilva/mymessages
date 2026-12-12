@@ -33,7 +33,11 @@ impl Conversation {
         name: Option<String>,
         is_group: bool,
     ) -> Self {
-        let acct = if account.is_empty() { "default" } else { account };
+        let acct = if account.is_empty() {
+            "default"
+        } else {
+            account
+        };
         Self {
             id: scoped_id(source, acct, remote_id),
             source_id: source.to_string(),
@@ -59,7 +63,12 @@ pub struct Contact {
 }
 
 impl Contact {
-    pub fn new(source: &str, remote_id: &str, display_name: Option<String>, phone: Option<String>) -> Self {
+    pub fn new(
+        source: &str,
+        remote_id: &str,
+        display_name: Option<String>,
+        phone: Option<String>,
+    ) -> Self {
         Self::for_account(source, "default", remote_id, display_name, phone)
     }
 
@@ -70,7 +79,11 @@ impl Contact {
         display_name: Option<String>,
         phone: Option<String>,
     ) -> Self {
-        let acct = if account.is_empty() { "default" } else { account };
+        let acct = if account.is_empty() {
+            "default"
+        } else {
+            account
+        };
         Self {
             id: scoped_id(source, acct, remote_id),
             source_id: source.to_string(),
@@ -89,27 +102,44 @@ mod tests {
 
     #[test]
     fn test_conversation_creation() {
-        let conv = Conversation::new("whatsapp", "12345@s.whatsapp.net", Some("Alice".into()), false);
+        let conv = Conversation::new(
+            "whatsapp",
+            "12345@s.whatsapp.net",
+            Some("Alice".into()),
+            false,
+        );
         assert_eq!(conv.id, "whatsapp:12345@s.whatsapp.net");
         assert_eq!(conv.source_id, "whatsapp");
         assert_eq!(conv.account_id, "default");
         assert_eq!(conv.name.as_deref(), Some("Alice"));
         assert!(!conv.is_group);
 
-        let conv2 = Conversation::for_account("whatsapp", "acct_a", "12345@s.whatsapp.net", Some("Alice".into()), false);
+        let conv2 = Conversation::for_account(
+            "whatsapp",
+            "acct_a",
+            "12345@s.whatsapp.net",
+            Some("Alice".into()),
+            false,
+        );
         assert_eq!(conv2.id, "whatsapp:acct_a:12345@s.whatsapp.net");
         assert_eq!(conv2.account_id, "acct_a");
     }
 
     #[test]
     fn test_contact_creation() {
-        let contact = Contact::new("whatsapp", "12345", Some("Bob".into()), Some("+123456789".into()));
+        let contact = Contact::new(
+            "whatsapp",
+            "12345",
+            Some("Bob".into()),
+            Some("+123456789".into()),
+        );
         assert_eq!(contact.id, "whatsapp:12345");
         assert_eq!(contact.account_id, "default");
         assert_eq!(contact.display_name.as_deref(), Some("Bob"));
         assert_eq!(contact.phone_number.as_deref(), Some("+123456789"));
 
-        let contact2 = Contact::for_account("whatsapp", "acct_b", "12345", Some("Bob".into()), None);
+        let contact2 =
+            Contact::for_account("whatsapp", "acct_b", "12345", Some("Bob".into()), None);
         assert_eq!(contact2.id, "whatsapp:acct_b:12345");
         assert_eq!(contact2.account_id, "acct_b");
     }

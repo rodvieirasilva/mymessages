@@ -21,7 +21,7 @@ use rusqlite::Connection;
 
 use crate::api::state::AppState;
 use crate::index::is_hash_indexed;
-use crate::models::{scoped_id, CanonicalAttachment, CanonicalMessage};
+use crate::models::{CanonicalAttachment, CanonicalMessage, scoped_id};
 use crate::storage::MaildirStorage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,13 +75,13 @@ fn reuse_stored_media(conn: &Connection, msg: &mut CanonicalMessage) {
             .unwrap_or(None);
         let Some(stored) = stored else { continue };
         if !std::path::Path::new(&stored).exists()
-            || att.external_path.as_deref() == Some(std::path::Path::new(&stored)) {
+            || att.external_path.as_deref() == Some(std::path::Path::new(&stored))
+        {
             continue;
         }
-        if written_by_us
-            && let Some(new_path) = &att.external_path {
-                let _ = std::fs::remove_file(new_path);
-            }
+        if written_by_us && let Some(new_path) = &att.external_path {
+            let _ = std::fs::remove_file(new_path);
+        }
         att.external_path = Some(stored.into());
         att.data.clear();
     }
@@ -95,7 +95,10 @@ pub fn ingest_message(state: &AppState, msg: &CanonicalMessage) -> Result<Ingest
     let full_id = scoped_id(&msg.source, &msg.account, &msg.id);
     let mut msg = msg.clone();
     {
-        let db = state.db.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
         if message_exists(db.conn(), &full_id)? || is_hash_indexed(db.conn(), &hash)? {
             return Ok(IngestReport {
                 status: IngestStatus::Duplicate,
@@ -126,9 +129,8 @@ pub fn message_captured(state: &AppState, msg: &CanonicalMessage) -> bool {
 }
 
 pub fn get_checkpoint(conn: &Connection, adapter: &str, scope: &str) -> Result<Option<String>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT cursor FROM sync_checkpoints WHERE adapter = ?1 AND scope = ?2",
-    )?;
+    let mut stmt = conn
+        .prepare_cached("SELECT cursor FROM sync_checkpoints WHERE adapter = ?1 AND scope = ?2")?;
     let mut rows = stmt.query([adapter, scope])?;
     match rows.next()? {
         Some(row) => Ok(Some(row.get(0)?)),
@@ -149,11 +151,16 @@ pub fn set_checkpoint(conn: &Connection, adapter: &str, scope: &str, cursor: &st
 fn extension_for(filename: Option<&str>, mimetype: &str) -> String {
     if let Some(name) = filename
         && let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str())
-            && !ext.is_empty() {
-                return ext.to_ascii_lowercase();
-            }
+        && !ext.is_empty()
+    {
+        return ext.to_ascii_lowercase();
+    }
     let sub = mimetype.split('/').nth(1).unwrap_or("bin");
-    sub.split([';', '+']).next().unwrap_or("bin").trim().to_ascii_lowercase()
+    sub.split([';', '+'])
+        .next()
+        .unwrap_or("bin")
+        .trim()
+        .to_ascii_lowercase()
 }
 
 /// Where downloaded media belongs: the account's UBack tree.
@@ -213,8 +220,7 @@ pub fn save_media_attachment(
         idx,
         extension_for(filename.as_deref(), mimetype)
     );
-    fs::create_dir_all(&dir)
-        .with_context(|| format!("Failed to create media dir {:?}", dir))?;
+    fs::create_dir_all(&dir).with_context(|| format!("Failed to create media dir {:?}", dir))?;
     let path = dir.join(fname);
     fs::write(&path, &att.data)
         .with_context(|| format!("Failed to write media file {:?}", path))?;
@@ -250,7 +256,12 @@ mod tests {
         assert_eq!(get_checkpoint(db.conn(), "waxum", "bob").unwrap(), None);
         set_checkpoint(db.conn(), "waxum", "bob", "42").unwrap();
         set_checkpoint(db.conn(), "waxum", "bob", "43").unwrap();
-        assert_eq!(get_checkpoint(db.conn(), "waxum", "bob").unwrap().as_deref(), Some("43"));
+        assert_eq!(
+            get_checkpoint(db.conn(), "waxum", "bob")
+                .unwrap()
+                .as_deref(),
+            Some("43")
+        );
 
         let att = save_media_attachment(
             &MediaLocation {
@@ -279,7 +290,8 @@ mod tests {
 
     #[test]
     fn test_media_reuse_across_messages() {
-        let dir = std::env::temp_dir().join(format!("mymessages_sync_reuse_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("mymessages_sync_reuse_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let db = crate::index::Database::open(dir.join("db.sqlite3")).unwrap();
@@ -297,7 +309,9 @@ mod tests {
             is_from_me: false,
             timestamp: chrono::DateTime::from_timestamp(1_797_000_000, 0).unwrap(),
         };
-        let att = save_media_attachment(&loc, "msg_a", 0, None, "image/jpeg", b"same-bytes".to_vec()).unwrap();
+        let att =
+            save_media_attachment(&loc, "msg_a", 0, None, "image/jpeg", b"same-bytes".to_vec())
+                .unwrap();
         let first_path = att.external_path.clone().unwrap();
 
         let make = |id: &str, att: crate::models::CanonicalAttachment| CanonicalMessage {
@@ -307,7 +321,11 @@ mod tests {
             conversation_id: "chat@1".into(),
             conversation_name: None,
             is_group: false,
-            sender: crate::models::CanonicalParticipant { id: "u1".into(), name: None, phone_number: None },
+            sender: crate::models::CanonicalParticipant {
+                id: "u1".into(),
+                name: None,
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: chrono::DateTime::from_timestamp(1_797_000_000, 0).unwrap(),
             body: Some("media".into()),
@@ -321,7 +339,9 @@ mod tests {
         assert_eq!(first.status, IngestStatus::Indexed);
 
         // A second capture of the same bytes (different message id) reuses the stored file.
-        let att2 = save_media_attachment(&loc, "msg_b", 0, None, "image/jpeg", b"same-bytes".to_vec()).unwrap();
+        let att2 =
+            save_media_attachment(&loc, "msg_b", 0, None, "image/jpeg", b"same-bytes".to_vec())
+                .unwrap();
         let second = ingest_message(&state, &make("msg_b", att2)).unwrap();
         assert_eq!(second.status, IngestStatus::Indexed);
 
@@ -335,7 +355,10 @@ mod tests {
             .flatten()
             .collect();
         assert_eq!(paths.len(), 2);
-        assert_eq!(paths[0], paths[1], "both messages point at the same stored file");
+        assert_eq!(
+            paths[0], paths[1],
+            "both messages point at the same stored file"
+        );
         assert_eq!(paths[0], first_path.to_string_lossy());
 
         let _ = fs::remove_dir_all(&dir);

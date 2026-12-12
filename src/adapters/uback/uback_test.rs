@@ -1,7 +1,7 @@
+use rusqlite::Connection;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
-use rusqlite::Connection;
 
 use super::crypt15::tests::encrypt_crypt15_for_test;
 use super::*;
@@ -25,8 +25,16 @@ fn create_synthetic_msgstore(path: &Path, chat_jid: &str, body: &str, media_rel:
     )
     .unwrap();
 
-    conn.execute("INSERT INTO jid (_id, raw_string) VALUES (1, ?1)", [chat_jid]).unwrap();
-    conn.execute("INSERT INTO chat (_id, jid_row_id, subject) VALUES (1, 1, NULL)", []).unwrap();
+    conn.execute(
+        "INSERT INTO jid (_id, raw_string) VALUES (1, ?1)",
+        [chat_jid],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO chat (_id, jid_row_id, subject) VALUES (1, 1, NULL)",
+        [],
+    )
+    .unwrap();
     conn.execute(
         "INSERT INTO message (_id, chat_row_id, from_me, key_id, sender_jid_row_id, timestamp, text_data)
          VALUES (1, 1, 0, 'WA_MSG_1', 1, 1740000000000, ?1)",
@@ -60,7 +68,8 @@ fn create_synthetic_wa_db(path: &Path, jid: &str, display_name: &str) {
 
 #[test]
 fn test_read_chat_subjects_from_msgstore() {
-    let dir = std::env::temp_dir().join(format!("mymessages_uback_subjects_{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("mymessages_uback_subjects_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 
@@ -72,11 +81,22 @@ fn test_read_chat_subjects_from_msgstore() {
          CREATE TABLE chat (_id INTEGER PRIMARY KEY, jid_row_id INTEGER, subject TEXT);",
     )
     .unwrap();
-    conn.execute("INSERT INTO jid (_id, raw_string) VALUES (1, '123@g.us')", []).unwrap();
-    conn.execute("INSERT INTO chat (_id, jid_row_id, subject) VALUES (1, 1, 'Friendly Group')", []).unwrap();
+    conn.execute(
+        "INSERT INTO jid (_id, raw_string) VALUES (1, '123@g.us')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO chat (_id, jid_row_id, subject) VALUES (1, 1, 'Friendly Group')",
+        [],
+    )
+    .unwrap();
     drop(conn);
     let subjects = msgstore::read_chat_subjects(&db);
-    assert_eq!(subjects.get("123@g.us").map(String::as_str), Some("Friendly Group"));
+    assert_eq!(
+        subjects.get("123@g.us").map(String::as_str),
+        Some("Friendly Group")
+    );
 
     // Legacy schema: chat.key_remote_jid
     let legacy = dir.join("legacy.db");
@@ -88,7 +108,10 @@ fn test_read_chat_subjects_from_msgstore() {
     conn.execute("INSERT INTO chat (_id, key_remote_jid, subject) VALUES (1, '456@s.whatsapp.net', 'Legacy Chat')", []).unwrap();
     drop(conn);
     let subjects = msgstore::read_chat_subjects(&legacy);
-    assert_eq!(subjects.get("456@s.whatsapp.net").map(String::as_str), Some("Legacy Chat"));
+    assert_eq!(
+        subjects.get("456@s.whatsapp.net").map(String::as_str),
+        Some("Legacy Chat")
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -116,20 +139,51 @@ fn test_uback_multi_account_crypt15_zero_duplication() {
         "Check this receipt photo",
         Some("Media/WhatsApp Images/IMG-20250219-WA0001.jpg"),
     );
-    let enc_msg_a = encrypt_crypt15_for_test(&fs::read(&raw_msg_a).unwrap(), key_a, &[3u8; 16], true, false);
-    fs::write(acct_a.join("databases/2025/02/msgstore.db.crypt15"), enc_msg_a).unwrap();
+    let enc_msg_a = encrypt_crypt15_for_test(
+        &fs::read(&raw_msg_a).unwrap(),
+        key_a,
+        &[3u8; 16],
+        true,
+        false,
+    );
+    fs::write(
+        acct_a.join("databases/2025/02/msgstore.db.crypt15"),
+        enc_msg_a,
+    )
+    .unwrap();
 
     let raw_wa_a = root.join("tmp_wa_a.db");
     create_synthetic_wa_db(&raw_wa_a, "5511999990000@s.whatsapp.net", "Alice Contact");
-    let enc_wa_a = encrypt_crypt15_for_test(&fs::read(&raw_wa_a).unwrap(), key_a, &[4u8; 16], false, true);
+    let enc_wa_a = encrypt_crypt15_for_test(
+        &fs::read(&raw_wa_a).unwrap(),
+        key_a,
+        &[4u8; 16],
+        false,
+        true,
+    );
     fs::write(acct_a.join("backups/2025/02/wa.db.crypt15"), enc_wa_a).unwrap();
 
     let acct_b = root.join("phone_beta/whatsapp");
     fs::create_dir_all(acct_b.join("databases/2025/03")).unwrap();
     let raw_msg_b = root.join("tmp_msg_b.db");
-    create_synthetic_msgstore(&raw_msg_b, "5511888880000@s.whatsapp.net", "Second account message", None);
-    let enc_msg_b = encrypt_crypt15_for_test(&fs::read(&raw_msg_b).unwrap(), key_b, &[5u8; 12], false, false);
-    fs::write(acct_b.join("databases/2025/03/msgstore.db.crypt15"), enc_msg_b).unwrap();
+    create_synthetic_msgstore(
+        &raw_msg_b,
+        "5511888880000@s.whatsapp.net",
+        "Second account message",
+        None,
+    );
+    let enc_msg_b = encrypt_crypt15_for_test(
+        &fs::read(&raw_msg_b).unwrap(),
+        key_b,
+        &[5u8; 12],
+        false,
+        false,
+    );
+    fs::write(
+        acct_b.join("databases/2025/03/msgstore.db.crypt15"),
+        enc_msg_b,
+    )
+    .unwrap();
 
     let mut cred_map = HashMap::new();
     cred_map.insert("WHATSAPP_64DIGI_phone_alpha".into(), key_a.into());
@@ -142,15 +196,26 @@ fn test_uback_multi_account_crypt15_zero_duplication() {
     assert_eq!(summary.accounts_scanned, vec!["phone_alpha", "phone_beta"]);
     assert_eq!(summary.messages.len(), 2);
 
-    let m_a = summary.messages.iter().find(|m| m.account == "phone_alpha").unwrap();
+    let m_a = summary
+        .messages
+        .iter()
+        .find(|m| m.account == "phone_alpha")
+        .unwrap();
     assert_eq!(m_a.source, "whatsapp");
     assert_eq!(m_a.conversation_name.as_deref(), Some("Alice Contact"));
     assert_eq!(m_a.attachments.len(), 1);
     assert!(m_a.attachments[0].is_external());
     assert!(m_a.attachments[0].data.is_empty());
-    assert_eq!(m_a.attachments[0].external_path.as_deref(), Some(media_file.as_path()));
+    assert_eq!(
+        m_a.attachments[0].external_path.as_deref(),
+        Some(media_file.as_path())
+    );
 
-    let m_b = summary.messages.iter().find(|m| m.account == "phone_beta").unwrap();
+    let m_b = summary
+        .messages
+        .iter()
+        .find(|m| m.account == "phone_beta")
+        .unwrap();
     assert_eq!(m_b.body.as_deref(), Some("Second account message"));
 
     let _ = fs::remove_dir_all(&root);
@@ -158,7 +223,8 @@ fn test_uback_multi_account_crypt15_zero_duplication() {
 
 #[test]
 fn test_uback_media_only_mode_without_db() {
-    let root = std::env::temp_dir().join(format!("mymessages_uback_mediaonly_{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("mymessages_uback_mediaonly_{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
 
     let sent_dir = root.join("device_only/whatsapp/sent/documents/2025/05");
@@ -171,7 +237,10 @@ fn test_uback_media_only_mode_without_db() {
     assert_eq!(summary.messages.len(), 1);
     assert_eq!(summary.messages[0].account, "device_only");
     assert!(summary.messages[0].is_from_me);
-    assert_eq!(summary.messages[0].attachments[0].external_path.as_deref(), Some(pdf.as_path()));
+    assert_eq!(
+        summary.messages[0].attachments[0].external_path.as_deref(),
+        Some(pdf.as_path())
+    );
 
     let _ = fs::remove_dir_all(&root);
 }
@@ -215,11 +284,23 @@ fn test_uback_incremental_sqlite_deltas_with_optional_tables() {
     let summary = adapter.scan_all().unwrap();
     assert_eq!(summary.accounts_scanned, vec!["phone_delta"]);
     assert_eq!(summary.messages.len(), 2);
-    assert!(summary.messages.iter().any(|m| m.body.as_deref() == Some("Archived message later deleted on phone")));
+    assert!(
+        summary
+            .messages
+            .iter()
+            .any(|m| m.body.as_deref() == Some("Archived message later deleted on phone"))
+    );
 
-    let m2 = summary.messages.iter().find(|m| m.body.as_deref() == Some("Newer delta photo")).unwrap();
+    let m2 = summary
+        .messages
+        .iter()
+        .find(|m| m.body.as_deref() == Some("Newer delta photo"))
+        .unwrap();
     assert_eq!(m2.attachments.len(), 1);
-    assert_eq!(m2.attachments[0].external_path.as_deref(), Some(img_path.as_path()));
+    assert_eq!(
+        m2.attachments[0].external_path.as_deref(),
+        Some(img_path.as_path())
+    );
     assert!(m2.attachments[0].data.is_empty());
 
     let _ = fs::remove_dir_all(&root);
@@ -255,9 +336,15 @@ fn test_uback_sms_snapshots() {
     assert_eq!(summary.messages.len(), 2);
     assert_eq!(summary.messages[0].source, "sms");
     assert_eq!(summary.messages[0].account, "phone_sms");
-    assert_eq!(summary.messages[0].conversation_name.as_deref(), Some("Alice Smith"));
+    assert_eq!(
+        summary.messages[0].conversation_name.as_deref(),
+        Some("Alice Smith")
+    );
     assert!(summary.messages[0].is_from_me);
-    assert_eq!(summary.messages[1].sender.name.as_deref(), Some("Alice Smith"));
+    assert_eq!(
+        summary.messages[1].sender.name.as_deref(),
+        Some("Alice Smith")
+    );
     assert!(!summary.messages[1].is_from_me);
 
     let _ = fs::remove_dir_all(&root);

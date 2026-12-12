@@ -1,7 +1,7 @@
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -85,7 +85,10 @@ pub async fn list_people_handler(
     if let Some((body, total_hdr)) = state.cache_get(&cache_key) {
         return Ok((
             [
-                (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "application/json".to_string(),
+                ),
                 (
                     axum::http::header::HeaderName::from_static("x-total-count"),
                     total_hdr.unwrap_or_else(|| "0".into()),
@@ -100,7 +103,10 @@ pub async fn list_people_handler(
     let sort_key_owned = sort_key.to_string();
     let (body, total_str) = tokio::task::spawn_blocking(move || {
         let db = state_bg.reader_db().lock().map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB lock error: {}", e),
+            )
         })?;
 
         let q_pat = params
@@ -115,7 +121,12 @@ pub async fn list_people_handler(
             &state_bg.config.accounts.groups,
             params.account.as_deref(),
         )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Account scope error: {}", e),
+            )
+        })?;
         let acct_json = crate::index::account_ids_json(scope_ids.as_deref());
 
         let order_by = match sort_key_owned.as_str() {
@@ -155,10 +166,12 @@ pub async fn list_people_handler(
              LIMIT ?4 OFFSET ?5"
         );
 
-        let mut stmt = db
-            .conn()
-            .prepare(&sql)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query prepare error: {}", e)))?;
+        let mut stmt = db.conn().prepare(&sql).map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Query prepare error: {}", e),
+            )
+        })?;
 
         let mut total: i64 = 0;
         let rows = stmt
@@ -177,7 +190,12 @@ pub async fn list_people_handler(
                     ))
                 },
             )
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query error: {}", e)))?;
+            .map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Query error: {}", e),
+                )
+            })?;
 
         let mut people = Vec::new();
         for (p, t) in rows.flatten() {
@@ -190,10 +208,18 @@ pub async fn list_people_handler(
         Ok::<(String, String), (StatusCode, String)>((body, total_str))
     })
     .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("People task error: {}", e)))??;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("People task error: {}", e),
+        )
+    })??;
     Ok((
         [
-            (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/json".to_string(),
+            ),
             (
                 axum::http::header::HeaderName::from_static("x-total-count"),
                 total_str,
@@ -225,7 +251,10 @@ pub async fn get_person_chats_handler(
     Query(params): Query<PeopleQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("DB lock error: {}", e),
+        )
     })?;
 
     let limit = params.limit.unwrap_or(50).min(200) as i64;
@@ -235,7 +264,12 @@ pub async fn get_person_chats_handler(
         &state.config.accounts.groups,
         params.account.as_deref(),
     )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Account scope error: {}", e),
+        )
+    })?;
     let acct_json = crate::index::account_ids_json(scope_ids.as_deref());
 
     let mut stmt = db
@@ -251,11 +285,22 @@ pub async fn get_person_chats_handler(
              ORDER BY cnt DESC
              LIMIT ?4 OFFSET ?5",
         )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query prepare error: {}", e)))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Query prepare error: {}", e),
+            )
+        })?;
 
     let rows = stmt
         .query_map(
-            rusqlite::params![person_id, acct_json.as_deref(), params.source, limit, offset],
+            rusqlite::params![
+                person_id,
+                acct_json.as_deref(),
+                params.source,
+                limit,
+                offset
+            ],
             |r| {
                 Ok(PersonChatStat {
                     chat_id: r.get(0)?,
@@ -266,7 +311,12 @@ pub async fn get_person_chats_handler(
                 })
             },
         )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Query error: {}", e)))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Query error: {}", e),
+            )
+        })?;
 
     let mut chats = Vec::new();
     for row in rows.flatten() {
@@ -296,7 +346,10 @@ pub async fn get_person_profile_handler(
     Query(params): Query<PeopleQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("DB lock error: {}", e),
+        )
     })?;
     let conn = db.conn();
 
@@ -313,7 +366,12 @@ pub async fn get_person_profile_handler(
         &state.config.accounts.groups,
         params.account.as_deref(),
     )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Account scope error: {}", e),
+        )
+    })?;
     let acct_json = crate::index::account_ids_json(scope_ids.as_deref());
 
     let (total_messages, chat_count, first_seen, last_seen): (i64, i64, Option<i64>, Option<i64>) =
@@ -412,24 +470,48 @@ mod tests {
             )
             .unwrap();
         let state = AppState::new(db, ":memory:".into(), AppConfig::default());
-        let q = PeopleQuery { limit: Some(10), offset: Some(0), account: Some("acc1".into()), source: Some("whatsapp".into()), query: Some("Alice".into()), sort: Some("name".into()), ..Default::default() };
-        let resp = list_people_handler(State(state.clone()), Query(q)).await.unwrap().into_response();
-        assert_eq!(resp.status(), StatusCode::OK);
-        assert_eq!(resp.headers().get("x-total-count").and_then(|v| v.to_str().ok()), Some("1"));
-        let q2 = PeopleQuery { limit: Some(10), offset: Some(0), ..Default::default() };
-        let resp2 = get_person_chats_handler(State(state.clone()), Path("ct1".to_string()), Query(q2))
+        let q = PeopleQuery {
+            limit: Some(10),
+            offset: Some(0),
+            account: Some("acc1".into()),
+            source: Some("whatsapp".into()),
+            query: Some("Alice".into()),
+            sort: Some("name".into()),
+            ..Default::default()
+        };
+        let resp = list_people_handler(State(state.clone()), Query(q))
             .await
             .unwrap()
             .into_response();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get("x-total-count")
+                .and_then(|v| v.to_str().ok()),
+            Some("1")
+        );
+        let q2 = PeopleQuery {
+            limit: Some(10),
+            offset: Some(0),
+            ..Default::default()
+        };
+        let resp2 =
+            get_person_chats_handler(State(state.clone()), Path("ct1".to_string()), Query(q2))
+                .await
+                .unwrap()
+                .into_response();
         assert_eq!(resp2.status(), StatusCode::OK);
         let resp3 = get_person_profile_handler(
             State(state),
             Path("ct1".to_string()),
-            Query(PeopleQuery { include_chats: Some(true), ..Default::default() }),
+            Query(PeopleQuery {
+                include_chats: Some(true),
+                ..Default::default()
+            }),
         )
-            .await
-            .unwrap()
-            .into_response();
+        .await
+        .unwrap()
+        .into_response();
         assert_eq!(resp3.status(), StatusCode::OK);
     }
 }

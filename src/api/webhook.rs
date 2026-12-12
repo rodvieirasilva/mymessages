@@ -1,16 +1,16 @@
+use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
 
+use crate::adapters::SourceAdapter;
 use crate::adapters::evolution::EvolutionApiAdapter;
 use crate::adapters::telegram_mcp::TelegramAdapter;
 use crate::adapters::waha::WahaAdapter;
 use crate::adapters::waxum::WaxumAdapter;
-use crate::adapters::SourceAdapter;
 use crate::api::state::AppState;
 use crate::models::CanonicalMessage;
 
@@ -55,20 +55,28 @@ fn verify_webhook_secret(
             format!("{} webhook secret env {} is not set", label, env_name),
         ));
     };
-    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    };
     let timestamp = header("x-webhook-timestamp");
     let signed_body = match &timestamp {
         Some(ts) => [ts.as_bytes(), b".", body].concat(),
         None => body.to_vec(),
     };
 
-    let provided = header("x-webhook-signature")
-        .map(|v| v.trim_start_matches("sha256=").to_string());
+    let provided =
+        header("x-webhook-signature").map(|v| v.trim_start_matches("sha256=").to_string());
     if let Some(sig) = provided {
         if hmac_hex_matches(&secret, &signed_body, &sig) {
             return Ok(());
         }
-        return Err((StatusCode::UNAUTHORIZED, format!("Invalid {} webhook signature", label)));
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            format!("Invalid {} webhook signature", label),
+        ));
     }
 
     if let Some(sig_header) = header("webhook-signature") {
@@ -81,14 +89,22 @@ fn verify_webhook_secret(
                 return Ok(());
             }
         }
-        return Err((StatusCode::UNAUTHORIZED, format!("Invalid {} webhook signature", label)));
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            format!("Invalid {} webhook signature", label),
+        ));
     }
 
-    Err((StatusCode::UNAUTHORIZED, format!("Missing {} webhook signature header", label)))
+    Err((
+        StatusCode::UNAUTHORIZED,
+        format!("Missing {} webhook signature header", label),
+    ))
 }
 
 fn hmac_hex_matches(secret: &str, data: &[u8], expected_hex: &str) -> bool {
-    let Ok(expected) = hex::decode(expected_hex.trim()) else { return false };
+    let Ok(expected) = hex::decode(expected_hex.trim()) else {
+        return false;
+    };
     let computed = hmac_sha256(secret.as_bytes(), data);
     constant_time_eq(&computed, &expected)
 }
@@ -134,8 +150,12 @@ fn ingest_message(
     msg: &CanonicalMessage,
 ) -> Result<WebhookResult, (StatusCode, String)> {
     let content_hash = msg.compute_content_hash();
-    let report = crate::sync::ingest_message(state, msg)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Storage pipeline error: {}", e)))?;
+    let report = crate::sync::ingest_message(state, msg).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Storage pipeline error: {}", e),
+        )
+    })?;
     Ok(WebhookResult {
         status: match report.status {
             crate::sync::IngestStatus::Indexed => "indexed",
@@ -179,7 +199,7 @@ pub async fn evolution_webhook_handler(
             return Err((
                 StatusCode::BAD_REQUEST,
                 format!("Failed to parse webhook: {}", e),
-            ))
+            ));
         }
     };
     msg.set_capture("webhook");
@@ -216,7 +236,7 @@ pub async fn waha_webhook_handler(
             return Err((
                 StatusCode::BAD_REQUEST,
                 format!("Failed to parse WAHA webhook: {}", e),
-            ))
+            ));
         }
     };
     msg.set_capture("webhook");
@@ -244,7 +264,10 @@ pub async fn waxum_webhook_handler(
     body: axum::body::Bytes,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let Some(cfg) = state.config.adapters.waxum.clone() else {
-        return Err((StatusCode::FORBIDDEN, "Waxum adapter is not configured".into()));
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Waxum adapter is not configured".into(),
+        ));
     };
     if !cfg.enabled {
         return Err((StatusCode::FORBIDDEN, "Waxum adapter is disabled".into()));
@@ -257,7 +280,12 @@ pub async fn waxum_webhook_handler(
     let mut msg = match adapter.parse_webhook(&payload) {
         Ok(Some(m)) => m,
         Ok(None) => return Ok(Json(WebhookResult::ignored())),
-        Err(e) => return Err((StatusCode::BAD_REQUEST, format!("Failed to parse waxum webhook: {}", e))),
+        Err(e) => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("Failed to parse waxum webhook: {}", e),
+            ));
+        }
     };
     let session = msg.account.clone();
     msg.account = crate::sync::waxum_sync::session_account(
@@ -314,12 +342,20 @@ pub async fn telegram_webhook_handler(
     body: axum::body::Bytes,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let Some(cfg) = state.config.adapters.telegram.clone() else {
-        return Err((StatusCode::FORBIDDEN, "Telegram adapter is not configured".into()));
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Telegram adapter is not configured".into(),
+        ));
     };
     if !cfg.enabled {
         return Err((StatusCode::FORBIDDEN, "Telegram adapter is disabled".into()));
     }
-    verify_webhook_secret(&headers, &body, cfg.webhook_secret_env.as_deref(), "telegram")?;
+    verify_webhook_secret(
+        &headers,
+        &body,
+        cfg.webhook_secret_env.as_deref(),
+        "telegram",
+    )?;
     let payload: Value = serde_json::from_slice(&body)
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid JSON body: {}", e)))?;
 
@@ -327,7 +363,12 @@ pub async fn telegram_webhook_handler(
     let mut msg = match adapter.parse_webhook(&payload) {
         Ok(Some(m)) => m,
         Ok(None) => return Ok(Json(WebhookResult::ignored())),
-        Err(e) => return Err((StatusCode::BAD_REQUEST, format!("Failed to parse telegram webhook: {}", e))),
+        Err(e) => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("Failed to parse telegram webhook: {}", e),
+            ));
+        }
     };
     let upstream = msg.account.clone();
     msg.account = state.config.accounts.resolve_account(&upstream, None);

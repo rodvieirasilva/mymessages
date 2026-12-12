@@ -1,6 +1,6 @@
-use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MediaType {
@@ -117,19 +117,29 @@ mod tests {
     #[test]
     fn test_media_type_detection() {
         assert_eq!(MediaType::from_mimetype("image/jpeg"), MediaType::Image);
-        assert_eq!(MediaType::from_mimetype("audio/ogg; codecs=opus"), MediaType::Audio);
+        assert_eq!(
+            MediaType::from_mimetype("audio/ogg; codecs=opus"),
+            MediaType::Audio
+        );
         assert_eq!(MediaType::from_mimetype("video/mp4"), MediaType::Video);
-        assert_eq!(MediaType::from_mimetype("application/pdf"), MediaType::Document);
+        assert_eq!(
+            MediaType::from_mimetype("application/pdf"),
+            MediaType::Document
+        );
         assert_eq!(MediaType::from_mimetype("text/plain"), MediaType::Document);
-        assert_eq!(MediaType::from_mimetype("application/octet-stream"), MediaType::Other);
+        assert_eq!(
+            MediaType::from_mimetype("application/octet-stream"),
+            MediaType::Other
+        );
         assert_eq!(MediaType::Image.as_str(), "image");
     }
 
     #[test]
     fn test_attachment_creation() {
         let data = b"hello image binary data".to_vec();
-        let att = CanonicalAttachment::new(Some("photo.jpg".into()), "image/jpeg".into(), data.clone())
-            .with_duration(12);
+        let att =
+            CanonicalAttachment::new(Some("photo.jpg".into()), "image/jpeg".into(), data.clone())
+                .with_duration(12);
 
         assert_eq!(att.filename.as_deref(), Some("photo.jpg"));
         assert_eq!(att.media_type, MediaType::Image);

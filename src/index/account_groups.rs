@@ -26,12 +26,19 @@ pub fn sync_account_groups(conn: &Connection, groups: &[AccountGroupConfig]) -> 
         if id.is_empty() {
             continue;
         }
-        let parent = g.parent_id.as_deref().map(str::trim).filter(|p| !p.is_empty() && *p != id);
+        let parent = g
+            .parent_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty() && *p != id);
         conn.execute(
             "UPDATE account_groups SET parent_id = ?2, updated_at = CURRENT_TIMESTAMP WHERE id = ?1",
             rusqlite::params![id, parent],
         )?;
-        conn.execute("DELETE FROM account_group_members WHERE group_id = ?1", [id])?;
+        conn.execute(
+            "DELETE FROM account_group_members WHERE group_id = ?1",
+            [id],
+        )?;
         for (m_idx, acct) in g.members.iter().enumerate() {
             let acct = acct.trim();
             if acct.is_empty() {
@@ -61,13 +68,22 @@ pub(crate) fn load_merged_groups(
         "SELECT id, name, parent_id FROM account_groups ORDER BY sort_order ASC, name ASC, id ASC",
     )?;
     for row in stmt.query_map([], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
     })? {
         let (id, name, parent_id) = row?;
         order.push(id.clone());
         map.insert(
             id.clone(),
-            AccountGroupConfig { id, name, parent_id, members: Vec::new() },
+            AccountGroupConfig {
+                id,
+                name,
+                parent_id,
+                members: Vec::new(),
+            },
         );
     }
 
@@ -77,9 +93,10 @@ pub(crate) fn load_merged_groups(
     for row in m_stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (gid, aid) = row?;
         if let Some(g) = map.get_mut(&gid)
-            && !g.members.contains(&aid) {
-                g.members.push(aid);
-            }
+            && !g.members.contains(&aid)
+        {
+            g.members.push(aid);
+        }
     }
 
     for cfg in config_groups {
@@ -90,12 +107,25 @@ pub(crate) fn load_merged_groups(
         if !map.contains_key(&id) {
             order.push(id.clone());
         }
-        map.insert(id.clone(), AccountGroupConfig {
-            id,
-            name: cfg.name.trim().to_string(),
-            parent_id: cfg.parent_id.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
-            members: cfg.members.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
-        });
+        map.insert(
+            id.clone(),
+            AccountGroupConfig {
+                id,
+                name: cfg.name.trim().to_string(),
+                parent_id: cfg
+                    .parent_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+                members: cfg
+                    .members
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+            },
+        );
     }
 
     Ok(order.into_iter().filter_map(|id| map.remove(&id)).collect())
@@ -164,9 +194,13 @@ pub fn resolve_account_scope(
         let mut children_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for g in &merged {
             if let Some(ref pid) = g.parent_id
-                && pid != &g.id {
-                    children_map.entry(pid.clone()).or_default().push(g.id.clone());
-                }
+                && pid != &g.id
+            {
+                children_map
+                    .entry(pid.clone())
+                    .or_default()
+                    .push(g.id.clone());
+            }
         }
         let mut resolved = resolve_db_group_members_sql(conn, raw).unwrap_or_default();
         if !config_groups.is_empty() {

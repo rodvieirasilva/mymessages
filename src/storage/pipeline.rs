@@ -1,11 +1,11 @@
-use std::sync::{Arc, Mutex};
 use anyhow::Result;
+use std::sync::{Arc, Mutex};
 
 use crate::config::{AppConfig, StorageType};
 use crate::index::Database;
 use crate::models::CanonicalMessage;
-use crate::storage::sink::{MaildirSink, SqliteSink, StorageSink};
 use crate::storage::MaildirStorage;
+use crate::storage::sink::{MaildirSink, SqliteSink, StorageSink};
 
 #[derive(Default)]
 pub struct StorageReport {
@@ -33,7 +33,11 @@ impl StoragePipeline {
         self.sinks.push(sink);
     }
 
-    pub fn from_config(config: &AppConfig, db: Arc<Mutex<Database>>, default_storage: Arc<MaildirStorage>) -> Self {
+    pub fn from_config(
+        config: &AppConfig,
+        db: Arc<Mutex<Database>>,
+        default_storage: Arc<MaildirStorage>,
+    ) -> Self {
         let mut pipeline = Self::new();
         for entry in &config.storages {
             match entry.storage_type {
@@ -43,14 +47,19 @@ impl StoragePipeline {
                     } else {
                         Arc::new(MaildirStorage::new(&entry.path))
                     };
-                    let sink = MaildirSink::new(&entry.name, entry.enabled, storage).with_parallelism(
-                        config.ingestion.effective_io_workers(),
-                        config.ingestion.parallel_threshold,
-                    );
+                    let sink = MaildirSink::new(&entry.name, entry.enabled, storage)
+                        .with_parallelism(
+                            config.ingestion.effective_io_workers(),
+                            config.ingestion.parallel_threshold,
+                        );
                     pipeline.add_sink(Arc::new(sink));
                 }
                 StorageType::Sqlite => {
-                    pipeline.add_sink(Arc::new(SqliteSink::new(&entry.name, entry.enabled, db.clone())));
+                    pipeline.add_sink(Arc::new(SqliteSink::new(
+                        &entry.name,
+                        entry.enabled,
+                        db.clone(),
+                    )));
                 }
             }
         }
@@ -62,19 +71,24 @@ impl StoragePipeline {
 
         // 1. Run file sinks first (Maildir) to obtain file reference path
         for sink in &self.sinks {
-            if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail"))
-                && let Some(res) = sink.write_message_with_path(msg, content_hash, "")? {
-                    report.eml_path = Some(res);
-                }
+            if sink.is_enabled()
+                && (sink.name().contains("maildir") || sink.name().contains("mail"))
+                && let Some(res) = sink.write_message_with_path(msg, content_hash, "")?
+            {
+                report.eml_path = Some(res);
+            }
         }
 
         // 2. Run index sinks (SQLite) providing the relative file path
         let file_path = report.eml_path.as_deref().unwrap_or("");
         for sink in &self.sinks {
-            if sink.is_enabled() && !sink.name().contains("maildir") && !sink.name().contains("mail")
-                && let Some(_res) = sink.write_message_with_path(msg, content_hash, file_path)? {
-                    report.db_indexed = true;
-                }
+            if sink.is_enabled()
+                && !sink.name().contains("maildir")
+                && !sink.name().contains("mail")
+                && let Some(_res) = sink.write_message_with_path(msg, content_hash, file_path)?
+            {
+                report.db_indexed = true;
+            }
         }
 
         Ok(report)
@@ -91,7 +105,9 @@ impl StoragePipeline {
         let empty_items: Vec<(&CanonicalMessage, &str, &str)> =
             items.iter().map(|&(m, h)| (m, h, "")).collect();
         for sink in &self.sinks {
-            if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail")) {
+            if sink.is_enabled()
+                && (sink.name().contains("maildir") || sink.name().contains("mail"))
+            {
                 let paths = sink.write_batch_with_paths(&empty_items)?;
                 for (slot, res) in eml_paths.iter_mut().zip(paths) {
                     if let Some(p) = res {
@@ -110,7 +126,10 @@ impl StoragePipeline {
             .map(|(&(m, h), p)| (m, h, p.as_str()))
             .collect();
         for sink in &self.sinks {
-            if sink.is_enabled() && !sink.name().contains("maildir") && !sink.name().contains("mail") {
+            if sink.is_enabled()
+                && !sink.name().contains("maildir")
+                && !sink.name().contains("mail")
+            {
                 sink.write_batch_with_paths(&indexed_items)?;
             }
         }
@@ -126,10 +145,12 @@ impl StoragePipeline {
     /// Compute the deterministic relative EML path for a message without performing any disk I/O.
     pub fn expected_eml_path(&self, msg: &CanonicalMessage, content_hash: &str) -> String {
         for sink in &self.sinks {
-            if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail"))
-                && let Some(p) = sink.expected_path(msg, content_hash) {
-                    return p;
-                }
+            if sink.is_enabled()
+                && (sink.name().contains("maildir") || sink.name().contains("mail"))
+                && let Some(p) = sink.expected_path(msg, content_hash)
+            {
+                return p;
+            }
         }
         String::new()
     }
@@ -147,7 +168,10 @@ impl StoragePipeline {
         }
         let t_sql = std::time::Instant::now();
         for sink in &self.sinks {
-            if sink.is_enabled() && !sink.name().contains("maildir") && !sink.name().contains("mail") {
+            if sink.is_enabled()
+                && !sink.name().contains("maildir")
+                && !sink.name().contains("mail")
+            {
                 sink.write_batch_with_paths(items)?;
             }
         }
@@ -163,7 +187,9 @@ impl StoragePipeline {
         let empty_items: Vec<(&CanonicalMessage, &str, &str)> =
             items.iter().map(|&(m, h)| (m, h, "")).collect();
         for sink in &self.sinks {
-            if sink.is_enabled() && (sink.name().contains("maildir") || sink.name().contains("mail")) {
+            if sink.is_enabled()
+                && (sink.name().contains("maildir") || sink.name().contains("mail"))
+            {
                 sink.write_batch_with_paths(&empty_items)?;
             }
         }
@@ -171,7 +197,10 @@ impl StoragePipeline {
     }
 
     pub fn list_sinks(&self) -> Vec<(&str, bool)> {
-        self.sinks.iter().map(|s| (sink_name(s.as_ref()), s.is_enabled())).collect()
+        self.sinks
+            .iter()
+            .map(|s| (sink_name(s.as_ref()), s.is_enabled()))
+            .collect()
     }
 }
 
@@ -214,7 +243,11 @@ mod tests {
             conversation_id: "c1".into(),
             conversation_name: None,
             is_group: false,
-            sender: CanonicalParticipant { id: "u1".into(), name: None, phone_number: None },
+            sender: CanonicalParticipant {
+                id: "u1".into(),
+                name: None,
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: Utc::now(),
             body: Some("Pipeline test".into()),

@@ -19,7 +19,11 @@ pub fn canonical_phone(raw: &str) -> Option<String> {
     }
     let had_trunk_prefix = digits.starts_with('0');
     let stripped = digits.trim_start_matches('0');
-    let stripped = if stripped.is_empty() { digits.as_str() } else { stripped };
+    let stripped = if stripped.is_empty() {
+        digits.as_str()
+    } else {
+        stripped
+    };
     // `0` + area code + full local number (old phonebook style) -> keep the local number.
     if had_trunk_prefix && stripped.len() > 11 {
         let tail = &stripped[stripped.len() - 11..];
@@ -61,11 +65,16 @@ pub fn phone_variants(raw: &str) -> Vec<String> {
             out.push(canon.clone());
         }
         if let Some(local) = canon.strip_prefix("55")
-            && !out.contains(&local.to_string()) {
-                out.push(local.to_string());
-            }
+            && !out.contains(&local.to_string())
+        {
+            out.push(local.to_string());
+        }
     }
-    let last = out.iter().max_by_key(|k| k.len()).cloned().unwrap_or_default();
+    let last = out
+        .iter()
+        .max_by_key(|k| k.len())
+        .cloned()
+        .unwrap_or_default();
     for n in [8usize, 9] {
         if last.len() > n {
             let tail = last[last.len() - n..].to_string();
@@ -90,7 +99,11 @@ mod tests {
             "5511999990000",
             "15997771897",
         ] {
-            assert_eq!(canonical_phone(raw).as_deref(), Some("5511999990000"), "{raw}");
+            assert_eq!(
+                canonical_phone(raw).as_deref(),
+                Some("5511999990000"),
+                "{raw}"
+            );
         }
         assert_eq!(canonical_phone("27547").as_deref(), Some("27547"));
         assert_eq!(canonical_phone("abc"), None);

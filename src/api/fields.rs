@@ -1,5 +1,5 @@
-use axum::response::IntoResponse;
 use axum::Json;
+use axum::response::IntoResponse;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -29,17 +29,94 @@ pub struct FieldsResponse {
 pub async fn fields_handler() -> impl IntoResponse {
     Json(FieldsResponse {
         fields: vec![
-            FieldInfo { name: "body", lucene_key: "body", kind: "text", fts_indexed: true, facetable: false, wildcard_supported: true },
-            FieldInfo { name: "conversation_name", lucene_key: "chat", kind: "text+keyword", fts_indexed: true, facetable: true, wildcard_supported: true },
-            FieldInfo { name: "sender_name", lucene_key: "from", kind: "text+keyword", fts_indexed: true, facetable: true, wildcard_supported: true },
-            FieldInfo { name: "source_id", lucene_key: "source", kind: "keyword", fts_indexed: false, facetable: true, wildcard_supported: true },
-            FieldInfo { name: "account_id", lucene_key: "account", kind: "keyword", fts_indexed: false, facetable: true, wildcard_supported: true },
-            FieldInfo { name: "media_type", lucene_key: "media_type", kind: "keyword", fts_indexed: false, facetable: true, wildcard_supported: true },
-            FieldInfo { name: "has_attachments", lucene_key: "has_media", kind: "boolean", fts_indexed: false, facetable: true, wildcard_supported: false },
-            FieldInfo { name: "is_from_me", lucene_key: "is_from_me", kind: "boolean", fts_indexed: false, facetable: true, wildcard_supported: false },
-            FieldInfo { name: "attachment_filenames", lucene_key: "filename", kind: "text", fts_indexed: true, facetable: false, wildcard_supported: true },
-            FieldInfo { name: "metadata_text", lucene_key: "meta", kind: "text", fts_indexed: true, facetable: true, wildcard_supported: true },
-            FieldInfo { name: "timestamp", lucene_key: "after/before", kind: "date", fts_indexed: false, facetable: true, wildcard_supported: false },
+            FieldInfo {
+                name: "body",
+                lucene_key: "body",
+                kind: "text",
+                fts_indexed: true,
+                facetable: false,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "conversation_name",
+                lucene_key: "chat",
+                kind: "text+keyword",
+                fts_indexed: true,
+                facetable: true,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "sender_name",
+                lucene_key: "from",
+                kind: "text+keyword",
+                fts_indexed: true,
+                facetable: true,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "source_id",
+                lucene_key: "source",
+                kind: "keyword",
+                fts_indexed: false,
+                facetable: true,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "account_id",
+                lucene_key: "account",
+                kind: "keyword",
+                fts_indexed: false,
+                facetable: true,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "media_type",
+                lucene_key: "media_type",
+                kind: "keyword",
+                fts_indexed: false,
+                facetable: true,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "has_attachments",
+                lucene_key: "has_media",
+                kind: "boolean",
+                fts_indexed: false,
+                facetable: true,
+                wildcard_supported: false,
+            },
+            FieldInfo {
+                name: "is_from_me",
+                lucene_key: "is_from_me",
+                kind: "boolean",
+                fts_indexed: false,
+                facetable: true,
+                wildcard_supported: false,
+            },
+            FieldInfo {
+                name: "attachment_filenames",
+                lucene_key: "filename",
+                kind: "text",
+                fts_indexed: true,
+                facetable: false,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "metadata_text",
+                lucene_key: "meta",
+                kind: "text",
+                fts_indexed: true,
+                facetable: true,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "timestamp",
+                lucene_key: "after/before",
+                kind: "date",
+                fts_indexed: false,
+                facetable: true,
+                wildcard_supported: false,
+            },
         ],
     })
 }

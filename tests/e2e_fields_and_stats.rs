@@ -1,7 +1,7 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
-use mymessages::api::{create_router, AppState};
+use mymessages::api::{AppState, create_router};
 use mymessages::config::AppConfig;
 use mymessages::index::Database;
 use serde_json::Value;
@@ -18,7 +18,12 @@ async fn test_e2e_fields_and_stats_endpoints() {
 
     let fields_resp = app
         .clone()
-        .oneshot(Request::builder().uri("/v1/fields").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/v1/fields")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(fields_resp.status(), StatusCode::OK);
@@ -26,11 +31,24 @@ async fn test_e2e_fields_and_stats_endpoints() {
     let json: Value = serde_json::from_slice(&body).unwrap();
     let fields = json["fields"].as_array().unwrap();
     assert_eq!(fields.len(), 11);
-    assert!(fields.iter().any(|f| f["name"] == "source_id" && f["wildcard_supported"] == true));
-    assert!(fields.iter().any(|f| f["name"] == "timestamp" && f["facetable"] == true));
+    assert!(
+        fields
+            .iter()
+            .any(|f| f["name"] == "source_id" && f["wildcard_supported"] == true)
+    );
+    assert!(
+        fields
+            .iter()
+            .any(|f| f["name"] == "timestamp" && f["facetable"] == true)
+    );
 
     let stats_resp = app
-        .oneshot(Request::builder().uri("/v1/stats").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/v1/stats")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(stats_resp.status(), StatusCode::OK);

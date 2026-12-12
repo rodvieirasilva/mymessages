@@ -1,12 +1,12 @@
-use std::fs;
-use std::path::{Path, PathBuf};
 use anyhow::Result;
 use rusqlite::Connection;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use crate::adapters::FolderAdapter;
 use crate::index::hasher::is_hash_indexed;
 use crate::index::writer::index_message;
-use crate::storage::{extract_header, parse_eml_to_canonical, StoragePipeline};
+use crate::storage::{StoragePipeline, extract_header, parse_eml_to_canonical};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReindexSource {
@@ -27,10 +27,7 @@ pub struct ReindexReport {
     pub duplicates_skipped: usize,
 }
 
-pub fn reindex_from_maildir(
-    conn: &mut Connection,
-    mail_dir: &Path,
-) -> Result<ReindexReport> {
+pub fn reindex_from_maildir(conn: &mut Connection, mail_dir: &Path) -> Result<ReindexReport> {
     let mut report = ReindexReport {
         total_found: 0,
         newly_indexed: 0,
@@ -48,7 +45,8 @@ pub fn reindex_from_maildir(
     for eml_path in eml_files {
         let content = fs::read_to_string(&eml_path)?;
         if let Some(msg) = parse_eml_to_canonical(&content) {
-            let hash = extract_header(&content, "X-MyMessages-SHA256").unwrap_or_else(|| msg.compute_content_hash());
+            let hash = extract_header(&content, "X-MyMessages-SHA256")
+                .unwrap_or_else(|| msg.compute_content_hash());
             if is_hash_indexed(conn, &hash)? {
                 report.duplicates_skipped += 1;
                 continue;
@@ -70,10 +68,7 @@ pub fn reindex_from_maildir(
     Ok(report)
 }
 
-pub fn reindex_from_folder(
-    pipeline: &StoragePipeline,
-    folder: &Path,
-) -> Result<ReindexReport> {
+pub fn reindex_from_folder(pipeline: &StoragePipeline, folder: &Path) -> Result<ReindexReport> {
     let adapter = FolderAdapter::new(folder);
     let messages = adapter.read_all_messages()?;
     let mut report = ReindexReport {

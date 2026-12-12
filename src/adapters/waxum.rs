@@ -17,7 +17,9 @@ pub struct WaxumAdapter {
 
 impl WaxumAdapter {
     pub fn new() -> Self {
-        Self { ignored_chats: Vec::new() }
+        Self {
+            ignored_chats: Vec::new(),
+        }
     }
 
     pub fn with_ignored_chats(mut self, ignored: Vec<String>) -> Self {
@@ -33,13 +35,24 @@ impl WaxumAdapter {
         let user = jid.split('@').next().unwrap_or(jid);
         let user = user.split(':').next().unwrap_or(user);
         let digits: String = user.chars().filter(|c| c.is_ascii_digit()).collect();
-        if digits.is_empty() { None } else { Some(digits) }
+        if digits.is_empty() {
+            None
+        } else {
+            Some(digits)
+        }
     }
 
     fn media_from_pointer(media: &Value) -> Option<CanonicalAttachment> {
-        let mimetype = media.get("mimetype").and_then(|m| m.as_str()).unwrap_or("application/octet-stream");
+        let mimetype = media
+            .get("mimetype")
+            .and_then(|m| m.as_str())
+            .unwrap_or("application/octet-stream");
         let filename = media.get("filename").and_then(|f| f.as_str());
-        let mut att = CanonicalAttachment::new(filename.map(str::to_string), mimetype.to_string(), Vec::new());
+        let mut att = CanonicalAttachment::new(
+            filename.map(str::to_string),
+            mimetype.to_string(),
+            Vec::new(),
+        );
         att.media_type = match media.get("media_type").and_then(|m| m.as_str()) {
             Some("image") => MediaType::Image,
             Some("audio") | Some("ptt") => MediaType::Audio,
@@ -66,7 +79,11 @@ impl WaxumAdapter {
         let id = data
             .get("message_id")
             .or_else(|| data.get("id"))
-            .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_i64().map(|n| n.to_string())));
+            .and_then(|v| {
+                v.as_str()
+                    .map(str::to_string)
+                    .or_else(|| v.as_i64().map(|n| n.to_string()))
+            });
         let Some(id) = id else { return Ok(None) };
 
         let chat = data
@@ -91,7 +108,10 @@ impl WaxumAdapter {
             .and_then(|s| s.as_str())
             .unwrap_or(&chat)
             .to_string();
-        let push_name = data.get("push_name").and_then(|p| p.as_str()).map(str::to_string);
+        let push_name = data
+            .get("push_name")
+            .and_then(|p| p.as_str())
+            .map(str::to_string);
         let sender_phone = data
             .get("from_phone")
             .and_then(|p| p.as_str())
@@ -101,11 +121,15 @@ impl WaxumAdapter {
         let timestamp = data
             .get("timestamp")
             .and_then(|t| t.as_i64())
-            .and_then(|raw| DateTime::from_timestamp(crate::models::message::timestamp_secs(raw), 0))
+            .and_then(|raw| {
+                DateTime::from_timestamp(crate::models::message::timestamp_secs(raw), 0)
+            })
             .or_else(|| {
                 data.get("msg_timestamp")
                     .and_then(|t| t.as_str())
-                    .and_then(|s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").ok())
+                    .and_then(|s| {
+                        chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").ok()
+                    })
                     .map(|naive| DateTime::from_naive_utc_and_offset(naive, Utc))
             })
             .unwrap_or_else(Utc::now);
@@ -120,9 +144,10 @@ impl WaxumAdapter {
 
         let mut attachments = Vec::new();
         if let Some(media) = data.get("media").filter(|m| !m.is_null())
-            && let Some(att) = Self::media_from_pointer(media) {
-                attachments.push(att);
-            }
+            && let Some(att) = Self::media_from_pointer(media)
+        {
+            attachments.push(att);
+        }
 
         let conversation_name = if is_group {
             // Never invent a group name: the conversation upsert keeps the
@@ -135,29 +160,32 @@ impl WaxumAdapter {
             push_name.clone()
         };
 
-        Ok(Some(CanonicalMessage {
-            id,
-            source: self.source_id().to_string(),
-            account: session_id.to_string(),
-            conversation_id: chat,
-            conversation_name,
-            is_group,
-            sender: CanonicalParticipant {
-                id: sender_jid,
-                name: push_name,
-                phone_number: sender_phone,
-            },
-            recipients: Vec::new(),
-            timestamp,
-            body,
-            attachments,
-            reply_to_id: data
-                .get("quoted_message_id")
-                .and_then(|q| q.as_str())
-                .map(str::to_string),
-            is_from_me,
-            raw_payload,
-        }.tag_adapter("waxum")))
+        Ok(Some(
+            CanonicalMessage {
+                id,
+                source: self.source_id().to_string(),
+                account: session_id.to_string(),
+                conversation_id: chat,
+                conversation_name,
+                is_group,
+                sender: CanonicalParticipant {
+                    id: sender_jid,
+                    name: push_name,
+                    phone_number: sender_phone,
+                },
+                recipients: Vec::new(),
+                timestamp,
+                body,
+                attachments,
+                reply_to_id: data
+                    .get("quoted_message_id")
+                    .and_then(|q| q.as_str())
+                    .map(str::to_string),
+                is_from_me,
+                raw_payload,
+            }
+            .tag_adapter("waxum"),
+        ))
     }
 }
 
@@ -177,7 +205,10 @@ impl SourceAdapter for WaxumAdapter {
         if !matches!(event, "message" | "scheduled_sent" | "") {
             return Ok(None);
         }
-        let session = payload.get("session_id").and_then(|s| s.as_str()).unwrap_or("default");
+        let session = payload
+            .get("session_id")
+            .and_then(|s| s.as_str())
+            .unwrap_or("default");
         let data = payload.get("data").unwrap_or(payload);
         self.parse_message(session, data, payload.clone())
     }

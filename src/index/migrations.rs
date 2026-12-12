@@ -110,10 +110,14 @@ fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {
 fn apply_table_timestamps_migration(conn: &Connection) -> Result<()> {
     for table in TIMESTAMP_TABLES {
         if !has_column(conn, table, "created_at")? {
-            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN created_at TIMESTAMP;"))?;
+            conn.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN created_at TIMESTAMP;"
+            ))?;
         }
         if !has_column(conn, table, "updated_at")? {
-            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN updated_at TIMESTAMP;"))?;
+            conn.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN updated_at TIMESTAMP;"
+            ))?;
         }
     }
     Ok(())
@@ -256,12 +260,24 @@ mod tests {
             .unwrap();
         assert_eq!(count, (MIGRATIONS.len() + 5) as i64);
         for table in TIMESTAMP_TABLES {
-            assert!(has_column(db.conn(), table, "created_at").unwrap(), "{table} missing created_at");
-            assert!(has_column(db.conn(), table, "updated_at").unwrap(), "{table} missing updated_at");
+            assert!(
+                has_column(db.conn(), table, "created_at").unwrap(),
+                "{table} missing created_at"
+            );
+            assert!(
+                has_column(db.conn(), table, "updated_at").unwrap(),
+                "{table} missing updated_at"
+            );
         }
         for table in ["account_groups", "account_group_members"] {
-            assert!(has_column(db.conn(), table, "created_at").unwrap(), "{table} missing created_at");
-            assert!(has_column(db.conn(), table, "updated_at").unwrap(), "{table} missing updated_at");
+            assert!(
+                has_column(db.conn(), table, "created_at").unwrap(),
+                "{table} missing created_at"
+            );
+            assert!(
+                has_column(db.conn(), table, "updated_at").unwrap(),
+                "{table} missing updated_at"
+            );
         }
     }
 }

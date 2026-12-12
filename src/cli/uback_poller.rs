@@ -1,12 +1,12 @@
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
 use crate::adapters::UbackAdapter;
 use crate::api::state::AppState;
-use crate::config::{expand_tilde, CredentialsStore};
+use crate::config::{CredentialsStore, expand_tilde};
 use crate::index::{hash_to_u64_prefix, load_indexed_hash_prefixes};
 use crate::models::CanonicalMessage;
 use crate::storage::StoragePipeline;
@@ -19,13 +19,18 @@ struct MaildirJob {
 }
 
 pub fn spawn_uback_poller(state: AppState) {
-    let Some(uback_cfg) = state.config.adapters.uback.clone() else { return };
+    let Some(uback_cfg) = state.config.adapters.uback.clone() else {
+        return;
+    };
     if !uback_cfg.enabled || uback_cfg.backup_root.as_os_str().is_empty() {
         return;
     }
     let interval_secs = uback_cfg.poll_interval_seconds.max(5);
     let backup_root = expand_tilde(&uback_cfg.backup_root);
-    info!("Starting UBack background poller every {}s on {:?}", interval_secs, backup_root);
+    info!(
+        "Starting UBack background poller every {}s on {:?}",
+        interval_secs, backup_root
+    );
 
     let maildir_tx = if state.pipeline.has_enabled_file_sink() {
         Some(spawn_maildir_worker(state.pipeline.clone()))
@@ -50,10 +55,11 @@ pub fn spawn_uback_poller(state: AppState) {
             .await;
 
             if let Ok(mut ing) = state.ingestion.lock()
-                && ing.active {
-                    ing.active = false;
-                    ing.phase = "idle".to_string();
-                }
+                && ing.active
+            {
+                ing.active = false;
+                ing.phase = "idle".to_string();
+            }
 
             match res {
                 Ok(Ok(n)) if n > 0 => {
@@ -138,7 +144,10 @@ fn run_uback_pass_cached(
         .and_then(|c| c.lock().ok())
         .and_then(|mut g| g.take());
     if cached_set.is_none() {
-        let guard = st.db.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+        let guard = st
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
         cached_set = Some(load_indexed_hash_prefixes(guard.conn())?);
     }
     let mut existing_hashes = cached_set.unwrap_or_default();
@@ -175,9 +184,10 @@ fn run_uback_pass_cached(
     }
     let filter_ms = t_filter.elapsed().as_millis();
     if let Some(cache) = hash_cache
-        && let Ok(mut g) = cache.lock() {
-            *g = Some(existing_hashes);
-        }
+        && let Ok(mut g) = cache.lock()
+    {
+        *g = Some(existing_hashes);
+    }
     let skipped = total.saturating_sub(pending.len());
 
     let batch_size = st.config.ingestion.effective_batch_size();
@@ -187,20 +197,33 @@ fn run_uback_pass_cached(
 
     info!(
         "UBack scan complete: total={} pending={} skipped={} | batch_size={} io_workers={} memory_mode={} yield={}ms | scan={}ms load_hashes={}ms filter={}ms",
-        total, pending.len(), skipped, batch_size, io_workers, st.config.ingestion.memory_mode, yield_ms, scan_ms, load_hashes_ms, filter_ms
+        total,
+        pending.len(),
+        skipped,
+        batch_size,
+        io_workers,
+        st.config.ingestion.memory_mode,
+        yield_ms,
+        scan_ms,
+        load_hashes_ms,
+        filter_ms
     );
 
     // Dispatch Maildir .eml generation to the independent background worker in parallel!
     if let Some(ref tx) = maildir_tx
-        && !pending.is_empty() {
-            let _ = tx.send(MaildirJob {
-                messages: Arc::clone(&messages),
-                pending: pending.clone(),
-                batch_size,
-                log_every,
-            });
-            info!("UBack queued {} messages for independent background Maildir export", pending.len());
-        }
+        && !pending.is_empty()
+    {
+        let _ = tx.send(MaildirJob {
+            messages: Arc::clone(&messages),
+            pending: pending.clone(),
+            batch_size,
+            log_every,
+        });
+        info!(
+            "UBack queued {} messages for independent background Maildir export",
+            pending.len()
+        );
+    }
 
     // Index strictly into SQLite at full speed with deterministic EML paths
     let mut newly_indexed = 0usize;
@@ -233,7 +256,12 @@ fn run_uback_pass_cached(
             let rate = (chunk.len() as f64 * 1000.0) / sqlite_ms.max(1) as f64;
             info!(
                 "UBack sqlite batch {}/{}: {} msgs | sqlite={}ms ({:.1} msgs/s) | total_new={}",
-                batch_idx + 1, total_batches, chunk.len(), sqlite_ms, rate, newly_indexed
+                batch_idx + 1,
+                total_batches,
+                chunk.len(),
+                sqlite_ms,
+                rate,
+                newly_indexed
             );
         }
 
@@ -268,17 +296,24 @@ fn media_already_referenced(st: &AppState, msg: &CanonicalMessage) -> bool {
     if !msg.id.starts_with("uback_media_") {
         return false;
     }
-    let Some(ext) = msg.attachments.iter().find_map(|a| a.external_path.as_ref()) else {
+    let Some(ext) = msg
+        .attachments
+        .iter()
+        .find_map(|a| a.external_path.as_ref())
+    else {
         return false;
     };
-    let Ok(guard) = st.db.lock() else { return false };
+    let Ok(guard) = st.db.lock() else {
+        return false;
+    };
     let Ok(mut stmt) = guard
         .conn()
         .prepare_cached("SELECT 1 FROM attachments WHERE external_path = ?1 LIMIT 1")
     else {
         return false;
     };
-    stmt.exists([ext.to_string_lossy().as_ref()]).unwrap_or(false)
+    stmt.exists([ext.to_string_lossy().as_ref()])
+        .unwrap_or(false)
 }
 
 /// Refresh conversation names from msgstore chat subjects. Only fills missing
@@ -288,7 +323,9 @@ fn refresh_conversation_names(st: &AppState, names: &std::collections::HashMap<S
         return;
     }
     let Ok(mut guard) = st.db.lock() else { return };
-    let Ok(tx) = guard.conn_mut().transaction() else { return };
+    let Ok(tx) = guard.conn_mut().transaction() else {
+        return;
+    };
     let mut updated = 0usize;
     for (remote_id, subject) in names {
         let Ok(n) = tx.execute(
@@ -301,7 +338,10 @@ fn refresh_conversation_names(st: &AppState, names: &std::collections::HashMap<S
         updated += n;
     }
     if tx.commit().is_ok() && updated > 0 {
-        info!("Refreshed {} conversation name(s) from msgstore subjects", updated);
+        info!(
+            "Refreshed {} conversation name(s) from msgstore subjects",
+            updated
+        );
         st.invalidate_cache();
     }
 }
@@ -326,7 +366,10 @@ fn cleanup_superseded_media(
     if ext_paths.is_empty() {
         return Ok(());
     }
-    let mut guard = st.db.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+    let mut guard = st
+        .db
+        .lock()
+        .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
     let tx = guard.conn_mut().transaction()?;
     for ext in &ext_paths {
         let _ = tx.execute(
@@ -346,7 +389,8 @@ mod tests {
 
     #[test]
     fn test_run_uback_pass_and_cleanup_superseded_media() {
-        let dir = std::env::temp_dir().join(format!("mymessages_poller_unit_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("mymessages_poller_unit_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let acct_sms = dir.join("acct1").join("snapshots").join("sms");
         std::fs::create_dir_all(&acct_sms).unwrap();
@@ -382,7 +426,8 @@ mod tests {
 
     #[test]
     fn test_refresh_conversation_names_only_fills_unfriendly_names() {
-        let dir = std::env::temp_dir().join(format!("mymessages_poller_names_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("mymessages_poller_names_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let db = Database::open(dir.join("messages.sqlite3")).unwrap();
@@ -390,13 +435,16 @@ mod tests {
 
         {
             let guard = state.db.lock().unwrap();
-            guard.conn().execute_batch(
-                "INSERT INTO sources (id, name) VALUES ('whatsapp', 'WhatsApp');
+            guard
+                .conn()
+                .execute_batch(
+                    "INSERT INTO sources (id, name) VALUES ('whatsapp', 'WhatsApp');
                  INSERT INTO conversations (id, source_id, remote_id, name, is_group)
                    VALUES ('whatsapp:a:1@g.us', 'whatsapp', '1@g.us', 'Group 1', 1),
                           ('whatsapp:a:2@g.us', 'whatsapp', '2@g.us', 'Real Name', 1),
                           ('whatsapp:a:3@g.us', 'whatsapp', '3@g.us', NULL, 1);",
-            ).unwrap();
+                )
+                .unwrap();
         }
 
         let mut names = std::collections::HashMap::new();
@@ -407,7 +455,12 @@ mod tests {
 
         let guard = state.db.lock().unwrap();
         let name = |id: &str| -> Option<String> {
-            guard.conn().query_row("SELECT name FROM conversations WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+            guard
+                .conn()
+                .query_row("SELECT name FROM conversations WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })
+                .unwrap()
         };
         assert_eq!(name("whatsapp:a:1@g.us").as_deref(), Some("Friendly One"));
         assert_eq!(name("whatsapp:a:2@g.us").as_deref(), Some("Real Name"));
@@ -419,7 +472,8 @@ mod tests {
 
     #[test]
     fn test_run_uback_pass_with_background_maildir_worker() {
-        let dir = std::env::temp_dir().join(format!("mymessages_poller_maildir_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("mymessages_poller_maildir_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let acct_sms = dir.join("acct1").join("snapshots").join("sms");
         std::fs::create_dir_all(&acct_sms).unwrap();
@@ -464,7 +518,10 @@ mod tests {
             }
             n
         }
-        assert!(count_files(&mail_dir) >= 1, "maildir worker should have written the EML");
+        assert!(
+            count_files(&mail_dir) >= 1,
+            "maildir worker should have written the EML"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -473,7 +530,10 @@ mod tests {
     fn test_media_already_referenced_dedup() {
         use crate::models::{CanonicalAttachment, CanonicalMessage, CanonicalParticipant};
 
-        let dir = std::env::temp_dir().join(format!("mymessages_poller_media_ref_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "mymessages_poller_media_ref_{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let db = Database::open(dir.join("messages.sqlite3")).unwrap();
@@ -501,7 +561,11 @@ mod tests {
             conversation_id: "conv".into(),
             conversation_name: None,
             is_group: false,
-            sender: CanonicalParticipant { id: "s".into(), name: None, phone_number: None },
+            sender: CanonicalParticipant {
+                id: "s".into(),
+                name: None,
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: chrono::Utc::now(),
             body: None,
@@ -518,11 +582,20 @@ mod tests {
         };
 
         // Media-only UBack message for a file another adapter already references -> skip.
-        assert!(media_already_referenced(&state, &media_msg("uback_media_1", path)));
+        assert!(media_already_referenced(
+            &state,
+            &media_msg("uback_media_1", path)
+        ));
         // Different file -> keep.
-        assert!(!media_already_referenced(&state, &media_msg("uback_media_2", "D:/phone/acct/other.jpg")));
+        assert!(!media_already_referenced(
+            &state,
+            &media_msg("uback_media_2", "D:/phone/acct/other.jpg")
+        ));
         // Real (non media-only) UBack message -> keep even if the path is known.
-        assert!(!media_already_referenced(&state, &media_msg("whatsapp:acct:3EB0", path)));
+        assert!(!media_already_referenced(
+            &state,
+            &media_msg("whatsapp:acct:3EB0", path)
+        ));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

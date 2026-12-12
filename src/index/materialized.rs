@@ -216,22 +216,35 @@ mod tests {
             assert_eq!(raw, mat);
 
             let raw_ct1_chats: i64 = c
-                .query_row("SELECT COUNT(DISTINCT conversation_id) FROM messages WHERE sender_id = 'ct1'", [], |r| r.get(0))
+                .query_row(
+                    "SELECT COUNT(DISTINCT conversation_id) FROM messages WHERE sender_id = 'ct1'",
+                    [],
+                    |r| r.get(0),
+                )
                 .unwrap();
             let mat_ct1_chats: i64 = c
-                .query_row("SELECT COUNT(*) FROM contact_conv_pairs WHERE contact_id = 'ct1'", [], |r| r.get(0))
+                .query_row(
+                    "SELECT COUNT(*) FROM contact_conv_pairs WHERE contact_id = 'ct1'",
+                    [],
+                    |r| r.get(0),
+                )
                 .unwrap();
             assert_eq!(raw_ct1_chats, mat_ct1_chats);
 
-            let raw_months: i64 = c.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0)).unwrap();
-            let mat_months: i64 = c.query_row("SELECT SUM(total) FROM monthly_stats", [], |r| r.get(0)).unwrap();
+            let raw_months: i64 = c
+                .query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0))
+                .unwrap();
+            let mat_months: i64 = c
+                .query_row("SELECT SUM(total) FROM monthly_stats", [], |r| r.get(0))
+                .unwrap();
             assert_eq!(raw_months, mat_months);
         };
 
         // 1. Trigger-maintained parity after INSERT
         assert_parity(conn);
         // 2. Trigger-maintained parity after DELETE
-        conn.execute("DELETE FROM messages WHERE id = 'm2'", []).unwrap();
+        conn.execute("DELETE FROM messages WHERE id = 'm2'", [])
+            .unwrap();
         assert_parity(conn);
         // 3. Backfill parity
         backfill_materialized_stats(conn).unwrap();

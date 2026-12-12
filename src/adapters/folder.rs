@@ -1,10 +1,10 @@
-use std::fs;
-use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use crate::adapters::SourceAdapter;
 use crate::models::{CanonicalAttachment, CanonicalMessage, CanonicalParticipant};
@@ -21,10 +21,20 @@ impl FolderAdapter {
     }
 
     pub fn parse_message_json(val: &Value) -> Result<CanonicalMessage> {
-        let id = val["id"].as_str().context("Missing id in message json")?.to_string();
+        let id = val["id"]
+            .as_str()
+            .context("Missing id in message json")?
+            .to_string();
         let source = val["source"].as_str().unwrap_or("folder").to_string();
-        let account = val["account"].as_str().filter(|s| !s.is_empty()).unwrap_or("default").to_string();
-        let conversation_id = val["conversation_id"].as_str().context("Missing conversation_id")?.to_string();
+        let account = val["account"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("default")
+            .to_string();
+        let conversation_id = val["conversation_id"]
+            .as_str()
+            .context("Missing conversation_id")?
+            .to_string();
         let conversation_name = val["conversation_name"].as_str().map(|s| s.to_string());
         let is_group = val["is_group"].as_bool().unwrap_or(false);
 
@@ -35,7 +45,9 @@ impl FolderAdapter {
             phone_number: sender_obj["phone_number"].as_str().map(|s| s.to_string()),
         };
 
-        let ts_sec = val["timestamp"].as_i64().unwrap_or_else(|| Utc::now().timestamp());
+        let ts_sec = val["timestamp"]
+            .as_i64()
+            .unwrap_or_else(|| Utc::now().timestamp());
         let timestamp = DateTime::from_timestamp(ts_sec, 0).unwrap_or_else(Utc::now);
         let body = val["body"].as_str().map(|s| s.to_string());
         let is_from_me = val["is_from_me"].as_bool().unwrap_or(false);
@@ -44,7 +56,10 @@ impl FolderAdapter {
         if let Some(att_list) = val["attachments"].as_array() {
             for item in att_list {
                 let fname = item["filename"].as_str().map(|s| s.to_string());
-                let mime = item["mimetype"].as_str().unwrap_or("application/octet-stream").to_string();
+                let mime = item["mimetype"]
+                    .as_str()
+                    .unwrap_or("application/octet-stream")
+                    .to_string();
                 let b64 = item["base64"].as_str().unwrap_or("");
                 let data = BASE64.decode(b64.trim()).unwrap_or_default();
                 let mut att = CanonicalAttachment::new(fname, mime, data);
@@ -124,6 +139,9 @@ mod tests {
 
         let msg2 = &messages[1];
         assert_eq!(msg2.attachments.len(), 1);
-        assert_eq!(msg2.attachments[0].filename.as_deref(), Some("architecture_diagram.png"));
+        assert_eq!(
+            msg2.attachments[0].filename.as_deref(),
+            Some("architecture_diagram.png")
+        );
     }
 }

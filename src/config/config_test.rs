@@ -46,9 +46,13 @@ fn test_external_media_path_remapping() {
         "/home/host/NAS/phone".to_string(),
         PathBuf::from("/data/phone"),
     );
-    let mapped = cfg.resolve_external_media_path(Path::new("/home/host/NAS/phone/acct/whatsapp/IMG-1.jpg"));
+    let mapped =
+        cfg.resolve_external_media_path(Path::new("/home/host/NAS/phone/acct/whatsapp/IMG-1.jpg"));
     assert_eq!(mapped, PathBuf::from("/data/phone/acct/whatsapp/IMG-1.jpg"));
-    assert!(cfg.allowed_media_roots().contains(&PathBuf::from("/data/phone")));
+    assert!(
+        cfg.allowed_media_roots()
+            .contains(&PathBuf::from("/data/phone"))
+    );
 }
 
 #[test]
@@ -99,20 +103,44 @@ phone = "5511999990000"
     assert_eq!(waxum.history.days, 30);
     assert_eq!(waxum.history.batch_size, 200);
     assert_eq!(waxum.sessions.len(), 2);
-    assert_eq!(waxum.sessions["bob"].account.as_deref(), Some("phone_a"));
+    assert_eq!(
+        waxum.sessions["bob"].account.as_deref(),
+        Some("phone_a")
+    );
     assert!(!crate::sync::waxum_sync::session_enabled(waxum, "backup"));
     assert!(crate::sync::waxum_sync::session_enabled(waxum, "bob"));
-    assert!(cfg.allowed_media_roots().contains(&PathBuf::from("./data/media/backup")));
+    assert!(
+        cfg.allowed_media_roots()
+            .contains(&PathBuf::from("./data/media/backup"))
+    );
     let tg = cfg.adapters.telegram.as_ref().unwrap();
     assert_eq!(tg.history.chats, vec!["8612105618".to_string()]);
-    assert!(cfg.allowed_media_roots().contains(&PathBuf::from("./data/media/telegram")));
+    assert!(
+        cfg.allowed_media_roots()
+            .contains(&PathBuf::from("./data/media/telegram"))
+    );
 
     // Session/phone equivalence resolution.
-    assert_eq!(cfg.accounts.resolve_account("bob", None), "phone_a");
-    assert_eq!(cfg.accounts.resolve_account("unknown", Some("+55 11 99999-0000")), "phone_a");
+    assert_eq!(
+        cfg.accounts.resolve_account("bob", None),
+        "phone_a"
+    );
+    assert_eq!(
+        cfg.accounts
+            .resolve_account("unknown", Some("+55 11 99999-0000")),
+        "phone_a"
+    );
     assert_eq!(cfg.accounts.resolve_account("unknown", None), "unknown");
-    assert_eq!(cfg.accounts.resolve_phone("bob", None).as_deref(), Some("5511999990000"));
-    assert_eq!(cfg.accounts.resolve_phone("x", Some("5511999990000@s.whatsapp.net")).as_deref(), Some("5511999990000"));
+    assert_eq!(
+        cfg.accounts.resolve_phone("bob", None).as_deref(),
+        Some("5511999990000")
+    );
+    assert_eq!(
+        cfg.accounts
+            .resolve_phone("x", Some("5511999990000@s.whatsapp.net"))
+            .as_deref(),
+        Some("5511999990000")
+    );
 }
 
 fn minimal_storages() -> &'static str {

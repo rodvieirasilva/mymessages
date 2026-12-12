@@ -6,15 +6,17 @@ pub mod sms;
 pub mod telegram;
 pub mod wa_contacts;
 
+use anyhow::Result;
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
-use anyhow::Result;
 
 use crate::config::CredentialsStore;
 use crate::index::hash_to_u64_prefix;
 use crate::models::CanonicalMessage;
-use db_loader::{find_all_delta_dbs, find_latest_db, media_entries_to_messages, open_or_decrypt_db};
+use db_loader::{
+    find_all_delta_dbs, find_latest_db, media_entries_to_messages, open_or_decrypt_db,
+};
 use media_index::UbackMediaIndex;
 
 #[derive(Debug, Clone)]
@@ -157,7 +159,10 @@ impl UbackAdapter {
                     summary.warnings.extend(warns);
                 }
                 Err(e) => {
-                    summary.warnings.push(format!("Account '{}' ({}): {}", target.account, target.source, e));
+                    summary.warnings.push(format!(
+                        "Account '{}' ({}): {}",
+                        target.account, target.source, e
+                    ));
                 }
             }
         }
@@ -167,7 +172,10 @@ impl UbackAdapter {
             let tier = if is_unlinked {
                 2u8
             } else if !m.attachments.is_empty()
-                || m.body.as_deref().map(|b| b.trim().is_empty()).unwrap_or(true)
+                || m.body
+                    .as_deref()
+                    .map(|b| b.trim().is_empty())
+                    .unwrap_or(true)
             {
                 1u8
             } else {
@@ -177,9 +185,9 @@ impl UbackAdapter {
         });
 
         let mut seen_ids = HashSet::new();
-        summary.messages.retain(|m| {
-            seen_ids.insert((m.source.clone(), m.account.clone(), m.id.clone()))
-        });
+        summary
+            .messages
+            .retain(|m| seen_ids.insert((m.source.clone(), m.account.clone(), m.id.clone())));
         for m in summary.messages.iter_mut() {
             m.set_capture("backup");
         }
@@ -189,7 +197,10 @@ impl UbackAdapter {
 
     fn allows_account(&self, account: &str) -> bool {
         self.account_filter.is_empty()
-            || self.account_filter.iter().any(|f| f.eq_ignore_ascii_case(account))
+            || self
+                .account_filter
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(account))
     }
 
     fn retain_unseen(
@@ -266,7 +277,10 @@ impl UbackAdapter {
                     }
                 }
                 Err(e) => {
-                    warnings.push(format!("Could not read wa.db for '{}': {}", target.account, e));
+                    warnings.push(format!(
+                        "Could not read wa.db for '{}': {}",
+                        target.account, e
+                    ));
                 }
             }
         }
@@ -327,9 +341,7 @@ impl UbackAdapter {
             if total_scanned > 0 {
                 warnings.push(format!(
                     "Skipped encrypted DB {:?} (already scanned {} delta msgs): {}",
-                    db_file,
-                    total_scanned,
-                    e
+                    db_file, total_scanned, e
                 ));
             } else {
                 return Err(e);

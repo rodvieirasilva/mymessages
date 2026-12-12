@@ -1,8 +1,8 @@
+use anyhow::{Context, Result};
+use rusqlite::{Connection, OpenFlags};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use anyhow::{Context, Result};
-use rusqlite::{Connection, OpenFlags};
 
 #[derive(Debug, Clone)]
 pub struct WaContact {
@@ -26,9 +26,8 @@ pub fn read_wa_contacts(wa_db_path: &Path) -> Result<HashMap<String, WaContact>>
         return Ok(contacts);
     }
 
-    let mut stmt = conn.prepare(
-        "SELECT jid, display_name, number FROM wa_contacts WHERE jid IS NOT NULL",
-    )?;
+    let mut stmt =
+        conn.prepare("SELECT jid, display_name, number FROM wa_contacts WHERE jid IS NOT NULL")?;
     let rows = stmt.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
@@ -72,13 +71,18 @@ pub fn read_vcf_contacts(contacts_root: &Path) -> HashMap<String, WaContact> {
     vcf_files.sort();
 
     for path in vcf_files {
-        let Ok(content) = fs::read_to_string(&path) else { continue };
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
         parse_vcf_into(&content, &mut map);
     }
     map
 }
 
-pub fn lookup_contact<'a>(contacts: &'a HashMap<String, WaContact>, jid_or_phone: &str) -> Option<&'a WaContact> {
+pub fn lookup_contact<'a>(
+    contacts: &'a HashMap<String, WaContact>,
+    jid_or_phone: &str,
+) -> Option<&'a WaContact> {
     if let Some(c) = contacts.get(jid_or_phone) {
         return Some(c);
     }
@@ -141,12 +145,14 @@ fn decode_quoted_printable(input: &str) -> String {
     let raw = input.as_bytes();
     let mut i = 0;
     while i < raw.len() {
-        if raw[i] == b'=' && i + 2 < raw.len()
-            && let (Some(hi), Some(lo)) = (hex_val(raw[i + 1]), hex_val(raw[i + 2])) {
-                bytes.push((hi << 4) | lo);
-                i += 3;
-                continue;
-            }
+        if raw[i] == b'='
+            && i + 2 < raw.len()
+            && let (Some(hi), Some(lo)) = (hex_val(raw[i + 1]), hex_val(raw[i + 2]))
+        {
+            bytes.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
         bytes.push(raw[i]);
         i += 1;
     }
@@ -163,13 +169,19 @@ fn hex_val(b: u8) -> Option<u8> {
 }
 
 fn collect_vcf_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
             collect_vcf_files(&path, out);
         } else if path.is_file()
-            && path.extension().and_then(|s| s.to_str()).map(|s| s.eq_ignore_ascii_case("vcf")).unwrap_or(false)
+            && path
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.eq_ignore_ascii_case("vcf"))
+                .unwrap_or(false)
         {
             out.push(path);
         }
@@ -192,7 +204,8 @@ END:VCARD
 ";
         let mut map = HashMap::new();
         parse_vcf_into(vcf, &mut map);
-        let found = lookup_contact(&map, "5511666660000@s.whatsapp.net").expect("should resolve via last 8 digits");
+        let found = lookup_contact(&map, "5511666660000@s.whatsapp.net")
+            .expect("should resolve via last 8 digits");
         assert_eq!(found.display_name.as_deref(), Some("MÃE"));
     }
 }

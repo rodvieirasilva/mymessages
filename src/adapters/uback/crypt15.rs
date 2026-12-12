@@ -1,11 +1,11 @@
-use std::io::Read;
-use aes_gcm::aead::consts::{U12, U16};
 use aes_gcm::aead::Aead;
+use aes_gcm::aead::consts::{U12, U16};
 use aes_gcm::aes::Aes256;
 use aes_gcm::{Aes256Gcm, AesGcm, KeyInit};
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use flate2::read::ZlibDecoder;
 use sha2::{Digest, Sha256};
+use std::io::Read;
 
 type Aes256Gcm16 = AesGcm<Aes256, U16>;
 pub(crate) const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
@@ -43,10 +43,16 @@ pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
 
 /// Derive the 32-byte AES-256-GCM decryption key from a WhatsApp 64-digit hex key.
 pub fn derive_crypt15_key(hex_key: &str) -> Result<[u8; 32]> {
-    let clean: String = hex_key.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
+    let clean: String = hex_key
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .collect();
     let root_bytes = hex::decode(&clean).context("Invalid 64-digit hex WhatsApp key")?;
     if root_bytes.len() != 32 {
-        bail!("WhatsApp 64-digit key must decode to 32 bytes (got {})", root_bytes.len());
+        bail!(
+            "WhatsApp 64-digit key must decode to 32 bytes (got {})",
+            root_bytes.len()
+        );
     }
     let intermediate = hmac_sha256(&[0u8; 32], &root_bytes);
     let mut info = b"backup encryption".to_vec();
@@ -64,19 +70,22 @@ pub fn parse_crypt15_header(data: &[u8]) -> Result<(Vec<u8>, usize)> {
     // 1. Standard varint-prefixed BackupPrefix (matches WhatsAppCrypt15Decryptor.kt)
     if let Some((proto_len, proto_start)) = read_varint(data, 0) {
         let proto_end = proto_start.saturating_add(proto_len as usize);
-        if proto_len > 0 && proto_end <= data.len()
-            && let Some(iv) = extract_c15_iv(&data[proto_start..proto_end]) {
-                return Ok((iv, proto_end));
-            }
+        if proto_len > 0
+            && proto_end <= data.len()
+            && let Some(iv) = extract_c15_iv(&data[proto_start..proto_end])
+        {
+            return Ok((iv, proto_end));
+        }
     }
 
     // 2. Fallback: 1-byte length + optional 0x01 feature flag byte
     if data[1] == 0x01 {
         let proto_end = 2 + (data[0] as usize);
         if proto_end <= data.len()
-            && let Some(iv) = extract_c15_iv(&data[2..proto_end]) {
-                return Ok((iv, proto_end));
-            }
+            && let Some(iv) = extract_c15_iv(&data[2..proto_end])
+        {
+            return Ok((iv, proto_end));
+        }
     }
 
     bail!("Missing C15_IV field in Crypt15 protobuf header")
@@ -117,16 +126,20 @@ pub fn decrypt_crypt15(encrypted: &[u8], hex_key: &str) -> Result<Vec<u8>> {
 fn decrypt_gcm(key: &[u8; 32], iv: &[u8], ciphertext_and_tag: &[u8]) -> Result<Vec<u8>> {
     match iv.len() {
         12 => {
-            let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| anyhow!("AES key error: {}", e))?;
+            let cipher =
+                Aes256Gcm::new_from_slice(key).map_err(|e| anyhow!("AES key error: {}", e))?;
             cipher
                 .decrypt(aes_gcm::Nonce::<U12>::from_slice(iv), ciphertext_and_tag)
                 .map_err(|_| anyhow!("AES-256-GCM decryption failed (wrong key or corrupted file)"))
         }
         16 => {
-            let cipher = Aes256Gcm16::new_from_slice(key).map_err(|e| anyhow!("AES key error: {}", e))?;
+            let cipher =
+                Aes256Gcm16::new_from_slice(key).map_err(|e| anyhow!("AES key error: {}", e))?;
             cipher
                 .decrypt(aes_gcm::Nonce::<U16>::from_slice(iv), ciphertext_and_tag)
-                .map_err(|_| anyhow!("AES-256-GCM(16) decryption failed (wrong key or corrupted file)"))
+                .map_err(|_| {
+                    anyhow!("AES-256-GCM(16) decryption failed (wrong key or corrupted file)")
+                })
         }
         other => bail!("Unsupported Crypt15 IV length: {}", other),
     }
@@ -143,11 +156,14 @@ fn extract_c15_iv(buf: &[u8]) -> Option<Vec<u8>> {
             2 => {
                 let (len, next) = read_varint(buf, i)?;
                 let end = next + (len as usize);
-                if end > buf.len() { return None; }
+                if end > buf.len() {
+                    return None;
+                }
                 if (tag >> 3) == 3
-                    && let Some(iv) = extract_nested_bytes_field1(&buf[next..end]) {
-                        return Some(iv);
-                    }
+                    && let Some(iv) = extract_nested_bytes_field1(&buf[next..end])
+                {
+                    return Some(iv);
+                }
                 i = end;
             }
             5 => i += 4,
@@ -167,8 +183,12 @@ fn extract_nested_bytes_field1(buf: &[u8]) -> Option<Vec<u8>> {
             2 => {
                 let (len, next) = read_varint(buf, i)?;
                 let end = next + (len as usize);
-                if end > buf.len() { return None; }
-                if (tag >> 3) == 1 { return Some(buf[next..end].to_vec()); }
+                if end > buf.len() {
+                    return None;
+                }
+                if (tag >> 3) == 1 {
+                    return Some(buf[next..end].to_vec());
+                }
                 i = end;
             }
             _ => return None,
@@ -184,7 +204,9 @@ fn read_varint(buf: &[u8], mut idx: usize) -> Option<(u64, usize)> {
         let b = buf[idx];
         idx += 1;
         val |= ((b & 0x7f) as u64) << shift;
-        if (b & 0x80) == 0 { return Some((val, idx)); }
+        if (b & 0x80) == 0 {
+            return Some((val, idx));
+        }
         shift += 7;
     }
     None

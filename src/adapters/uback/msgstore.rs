@@ -1,12 +1,12 @@
-use std::collections::HashMap;
-use std::path::Path;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OpenFlags};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::path::Path;
 
-use crate::adapters::uback::media_index::{guess_mimetype, UbackMediaIndex};
-use crate::adapters::uback::wa_contacts::{lookup_contact, WaContact};
+use crate::adapters::uback::media_index::{UbackMediaIndex, guess_mimetype};
+use crate::adapters::uback::wa_contacts::{WaContact, lookup_contact};
 use crate::models::{CanonicalAttachment, CanonicalMessage, CanonicalParticipant};
 
 fn table_exists(conn: &Connection, name: &str) -> bool {
@@ -20,8 +20,12 @@ fn table_exists(conn: &Connection, name: &str) -> bool {
 
 fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
     let sql = format!("PRAGMA table_info({})", table);
-    let Ok(mut stmt) = conn.prepare(&sql) else { return false };
-    let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) else { return false };
+    let Ok(mut stmt) = conn.prepare(&sql) else {
+        return false;
+    };
+    let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) else {
+        return false;
+    };
     rows.flatten().any(|c| c.eq_ignore_ascii_case(column))
 }
 
@@ -29,7 +33,8 @@ fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
 /// so delta DBs (which omit `jid_map`) can still resolve LID senders to real phone numbers / VCF contacts.
 pub fn read_lid_map(msgstore_path: &Path) -> HashMap<String, String> {
     let mut map = HashMap::new();
-    let Ok(conn) = Connection::open_with_flags(msgstore_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+    let Ok(conn) = Connection::open_with_flags(msgstore_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    else {
         return map;
     };
     if !table_exists(&conn, "jid")
@@ -48,7 +53,8 @@ pub fn read_lid_map(msgstore_path: &Path) -> HashMap<String, String> {
     ) else {
         return map;
     };
-    let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) else {
+    let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+    else {
         return map;
     };
     for (lid, phone_jid) in rows.flatten() {
@@ -63,7 +69,8 @@ pub fn read_lid_map(msgstore_path: &Path) -> HashMap<String, String> {
 /// conversation names without re-indexing messages.
 pub fn read_chat_subjects(msgstore_path: &Path) -> HashMap<String, String> {
     let mut map = HashMap::new();
-    let Ok(conn) = Connection::open_with_flags(msgstore_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+    let Ok(conn) = Connection::open_with_flags(msgstore_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    else {
         return map;
     };
     if !table_exists(&conn, "chat") {
@@ -76,12 +83,18 @@ pub fn read_chat_subjects(msgstore_path: &Path) -> HashMap<String, String> {
     } else {
         return map;
     };
-    let select_jid = if join.is_empty() { "c.key_remote_jid" } else { "j.raw_string" };
+    let select_jid = if join.is_empty() {
+        "c.key_remote_jid"
+    } else {
+        "j.raw_string"
+    };
     let sql = format!(
         "SELECT {select_jid}, c.subject FROM chat c {join}
          WHERE c.subject IS NOT NULL AND c.subject != ''"
     );
-    let Ok(mut stmt) = conn.prepare(&sql) else { return map };
+    let Ok(mut stmt) = conn.prepare(&sql) else {
+        return map;
+    };
     let Ok(rows) = stmt.query_map([], |r| {
         Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
     }) else {
@@ -102,7 +115,14 @@ pub fn read_msgstore(
     contacts: &HashMap<String, WaContact>,
     media_index: &UbackMediaIndex,
 ) -> Result<Vec<CanonicalMessage>> {
-    read_msgstore_with_lids(msgstore_path, account, source, contacts, media_index, &HashMap::new())
+    read_msgstore_with_lids(
+        msgstore_path,
+        account,
+        source,
+        contacts,
+        media_index,
+        &HashMap::new(),
+    )
 }
 
 pub fn read_msgstore_with_lids(
@@ -145,18 +165,26 @@ pub fn read_msgstore_with_lids(
             "NULL, NULL, NULL, NULL, NULL, NULL, NULL"
         };
         let mut joins = String::new();
-        if has_chat { joins.push_str(" LEFT JOIN chat c ON c._id = m.chat_row_id"); }
-        if has_chat && has_jid { joins.push_str(" LEFT JOIN jid cj ON cj._id = c.jid_row_id"); }
+        if has_chat {
+            joins.push_str(" LEFT JOIN chat c ON c._id = m.chat_row_id");
+        }
+        if has_chat && has_jid {
+            joins.push_str(" LEFT JOIN jid cj ON cj._id = c.jid_row_id");
+        }
         if has_chat && has_jid_map {
             joins.push_str(" LEFT JOIN jid_map cjm ON cjm.lid_row_id = c.jid_row_id");
             joins.push_str(" LEFT JOIN jid cjp ON cjp._id = cjm.jid_row_id");
         }
-        if has_jid { joins.push_str(" LEFT JOIN jid sj ON sj._id = m.sender_jid_row_id"); }
+        if has_jid {
+            joins.push_str(" LEFT JOIN jid sj ON sj._id = m.sender_jid_row_id");
+        }
         if has_jid_map {
             joins.push_str(" LEFT JOIN jid_map sjm ON sjm.lid_row_id = m.sender_jid_row_id");
             joins.push_str(" LEFT JOIN jid sjp ON sjp._id = sjm.jid_row_id");
         }
-        if has_media { joins.push_str(" LEFT JOIN message_media mm ON mm.message_row_id = m._id"); }
+        if has_media {
+            joins.push_str(" LEFT JOIN message_media mm ON mm.message_row_id = m._id");
+        }
         format!(
             "SELECT COALESCE(m.key_id, CAST(m._id AS TEXT)), {chat_jid_expr}, {subject_expr},
                     COALESCE(m.from_me, 0), {sender_expr}, m.timestamp, m.text_data, {media_cols}
@@ -167,7 +195,11 @@ pub fn read_msgstore_with_lids(
     } else if table_exists(&conn, "messages") {
         let has_chat_list = table_exists(&conn, "chat_list");
         let subject_expr = if has_chat_list { "cl.subject" } else { "NULL" };
-        let join = if has_chat_list { " LEFT JOIN chat_list cl ON cl.key_remote_jid = m.key_remote_jid" } else { "" };
+        let join = if has_chat_list {
+            " LEFT JOIN chat_list cl ON cl.key_remote_jid = m.key_remote_jid"
+        } else {
+            ""
+        };
         format!(
             "SELECT COALESCE(m.key_id, CAST(m._id AS TEXT)), COALESCE(m.key_remote_jid, 'unknown@s.whatsapp.net'),
                     {subject_expr}, COALESCE(m.key_from_me, 0), COALESCE(m.remote_resource, ''),
@@ -233,25 +265,63 @@ impl RawWaRow {
         media_index: &UbackMediaIndex,
         lid_map: &HashMap<String, String>,
     ) -> Option<CanonicalMessage> {
-        let body = self.text_data.filter(|s| !s.is_empty()).or_else(|| self.media_caption.filter(|s| !s.is_empty()));
+        let body = self
+            .text_data
+            .filter(|s| !s.is_empty())
+            .or_else(|| self.media_caption.filter(|s| !s.is_empty()));
         let mut attachments = Vec::new();
-        if let Some(entry) = media_index.resolve(self.file_path.as_deref(), self.media_name.as_deref(), self.is_from_me) {
-            let mime = self.mime_type.filter(|m| !m.is_empty()).unwrap_or_else(|| guess_mimetype(&entry.filename).to_string());
-            let sha = self.file_hash.filter(|h| !h.is_empty()).unwrap_or_else(|| path_fallback_hash(&entry.path, entry.file_size));
-            let size = if entry.file_size > 0 { entry.file_size } else { self.file_size.unwrap_or(0).max(0) as u64 };
-            let mut att = CanonicalAttachment::from_external(Some(entry.filename.clone()), mime, entry.path.clone(), size, sha);
+        if let Some(entry) = media_index.resolve(
+            self.file_path.as_deref(),
+            self.media_name.as_deref(),
+            self.is_from_me,
+        ) {
+            let mime = self
+                .mime_type
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| guess_mimetype(&entry.filename).to_string());
+            let sha = self
+                .file_hash
+                .filter(|h| !h.is_empty())
+                .unwrap_or_else(|| path_fallback_hash(&entry.path, entry.file_size));
+            let size = if entry.file_size > 0 {
+                entry.file_size
+            } else {
+                self.file_size.unwrap_or(0).max(0) as u64
+            };
+            let mut att = CanonicalAttachment::from_external(
+                Some(entry.filename.clone()),
+                mime,
+                entry.path.clone(),
+                size,
+                sha,
+            );
             if let Some(dur) = self.media_duration.filter(|d| *d > 0) {
                 att = att.with_duration(dur as u32);
             }
             attachments.push(att);
         }
-        if body.is_none() && attachments.is_empty() { return None; }
+        if body.is_none() && attachments.is_empty() {
+            return None;
+        }
 
-        let chat_jid = lid_map.get(&self.chat_jid).cloned().unwrap_or(self.chat_jid);
+        let chat_jid = lid_map
+            .get(&self.chat_jid)
+            .cloned()
+            .unwrap_or(self.chat_jid);
         let is_group = chat_jid.ends_with("@g.us");
-        let ts_secs = if self.timestamp_ms > 10_000_000_000 { self.timestamp_ms / 1000 } else { self.timestamp_ms };
+        let ts_secs = if self.timestamp_ms > 10_000_000_000 {
+            self.timestamp_ms / 1000
+        } else {
+            self.timestamp_ms
+        };
         let timestamp = DateTime::from_timestamp(ts_secs, 0).unwrap_or_else(Utc::now);
-        let raw_sender = if self.is_from_me { "me".to_string() } else if !self.sender_jid.is_empty() { self.sender_jid } else { chat_jid.clone() };
+        let raw_sender = if self.is_from_me {
+            "me".to_string()
+        } else if !self.sender_jid.is_empty() {
+            self.sender_jid
+        } else {
+            chat_jid.clone()
+        };
         let sender_jid = lid_map.get(&raw_sender).cloned().unwrap_or(raw_sender);
         let sender_contact = lookup_contact(contacts, &sender_jid);
         let chat_contact = lookup_contact(contacts, &chat_jid);
@@ -259,13 +329,23 @@ impl RawWaRow {
         let sender_name = if self.is_from_me {
             Some(account.to_string())
         } else {
-            sender_contact.and_then(|c| c.display_name.clone()).or_else(|| Some(jid_short(&sender_jid)))
+            sender_contact
+                .and_then(|c| c.display_name.clone())
+                .or_else(|| Some(jid_short(&sender_jid)))
         };
-        let sender_phone = sender_contact.and_then(|c| c.phone_number.clone()).or_else(|| jid_phone(&sender_jid));
+        let sender_phone = sender_contact
+            .and_then(|c| c.phone_number.clone())
+            .or_else(|| jid_phone(&sender_jid));
         let conversation_name = if is_group {
-            self.chat_subject.filter(|s| !s.is_empty()).or_else(|| chat_contact.and_then(|c| c.display_name.clone())).or_else(|| Some(jid_short(&chat_jid)))
+            self.chat_subject
+                .filter(|s| !s.is_empty())
+                .or_else(|| chat_contact.and_then(|c| c.display_name.clone()))
+                .or_else(|| Some(jid_short(&chat_jid)))
         } else {
-            chat_contact.and_then(|c| c.display_name.clone()).or_else(|| self.chat_subject.filter(|s| !s.is_empty())).or_else(|| Some(jid_short(&chat_jid)))
+            chat_contact
+                .and_then(|c| c.display_name.clone())
+                .or_else(|| self.chat_subject.filter(|s| !s.is_empty()))
+                .or_else(|| Some(jid_short(&chat_jid)))
         };
 
         Some(CanonicalMessage {
@@ -275,7 +355,11 @@ impl RawWaRow {
             conversation_id: chat_jid,
             conversation_name,
             is_group,
-            sender: CanonicalParticipant { id: sender_jid, name: sender_name, phone_number: sender_phone },
+            sender: CanonicalParticipant {
+                id: sender_jid,
+                name: sender_name,
+                phone_number: sender_phone,
+            },
             recipients: Vec::new(),
             timestamp,
             body,
@@ -287,9 +371,15 @@ impl RawWaRow {
     }
 }
 
-fn jid_short(jid: &str) -> String { jid.split('@').next().unwrap_or(jid).to_string() }
+fn jid_short(jid: &str) -> String {
+    jid.split('@').next().unwrap_or(jid).to_string()
+}
 fn jid_phone(jid: &str) -> Option<String> {
-    if jid.ends_with("@s.whatsapp.net") || jid.ends_with("@c.us") { Some(jid_short(jid)) } else { None }
+    if jid.ends_with("@s.whatsapp.net") || jid.ends_with("@c.us") {
+        Some(jid_short(jid))
+    } else {
+        None
+    }
 }
 fn path_fallback_hash(path: &Path, size: u64) -> String {
     let mut h = Sha256::new();

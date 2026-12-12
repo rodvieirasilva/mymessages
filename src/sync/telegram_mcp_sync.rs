@@ -1,6 +1,6 @@
 //! Telegram history pull (via telegram-mcp) + event subscription.
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use serde_json::Value;
 use tracing::{info, warn};
 
@@ -8,8 +8,8 @@ use crate::api::state::AppState;
 use crate::config::{AccountsConfig, CredentialsStore, TelegramAdapterConfig};
 use crate::sync::telegram_mcp_api::TelegramMcp;
 use crate::sync::{
-    days_cutoff, default_media_dir, get_checkpoint, ingest_message, save_media_attachment,
-    set_checkpoint, IngestStatus,
+    IngestStatus, days_cutoff, default_media_dir, get_checkpoint, ingest_message,
+    save_media_attachment, set_checkpoint,
 };
 
 fn configured_chats(state: &AppState, cfg: &TelegramAdapterConfig) -> Result<Vec<String>> {
@@ -17,7 +17,10 @@ fn configured_chats(state: &AppState, cfg: &TelegramAdapterConfig) -> Result<Vec
         return Ok(cfg.history.chats.clone());
     }
     // Bots cannot list dialogs, so fall back to chats already in the vault.
-    let db = state.db.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+    let db = state
+        .db
+        .lock()
+        .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
     let mut stmt = db.conn().prepare(
         "SELECT remote_id FROM conversations WHERE source_id = 'telegram' ORDER BY updated_at DESC LIMIT 500",
     )?;
@@ -36,7 +39,10 @@ pub fn run_telegram_history_pass(
     }
     let mcp = TelegramMcp::from_config(cfg);
     if !mcp.has_token() {
-        bail!("telegram history sync needs {} (env or ~/.credentials)", cfg.token_env);
+        bail!(
+            "telegram history sync needs {} (env or ~/.credentials)",
+            cfg.token_env
+        );
     }
     mcp.initialize()?;
     run_telegram_history_pass_with_mcp(state, cfg, accounts, &mcp)
@@ -50,24 +56,41 @@ pub(crate) fn run_telegram_history_pass_with_mcp(
 ) -> Result<usize> {
     let chats = configured_chats(state, cfg)?;
     if chats.is_empty() {
-        warn!("telegram history sync: no chats configured ([adapters.telegram.history] chats) and none indexed yet");
+        warn!(
+            "telegram history sync: no chats configured ([adapters.telegram.history] chats) and none indexed yet"
+        );
         return Ok(0);
     }
 
-    let media_dir = cfg.media_dir.clone().unwrap_or_else(|| default_media_dir(state, "telegram"));
+    let media_dir = cfg
+        .media_dir
+        .clone()
+        .unwrap_or_else(|| default_media_dir(state, "telegram"));
     let cutoff = days_cutoff(cfg.history.days);
     let adapter = crate::adapters::TelegramAdapter::new();
-    let upstream_account = cfg.history.accounts.first().cloned().unwrap_or_else(|| "telegram".into());
+    let upstream_account = cfg
+        .history
+        .accounts
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "telegram".into());
     let account = accounts.resolve_account(&upstream_account, None);
     let batch = cfg.history.batch_size.clamp(1, 100);
     let mut indexed = 0usize;
 
     for chat in chats {
-        match pull_history(state, cfg, mcp, &adapter, &account, accounts, &chat, batch, cutoff, &media_dir) {
+        match pull_history(
+            state, cfg, mcp, &adapter, &account, accounts, &chat, batch, cutoff, &media_dir,
+        ) {
             Ok(n) => indexed += n,
             Err(e) => {
-                warn!("telegram history pull for {} unavailable ({}); falling back to the event log", chat, e);
-                match pull_events(state, cfg, mcp, &adapter, &account, accounts, &chat, batch, &media_dir) {
+                warn!(
+                    "telegram history pull for {} unavailable ({}); falling back to the event log",
+                    chat, e
+                );
+                match pull_events(
+                    state, cfg, mcp, &adapter, &account, accounts, &chat, batch, &media_dir,
+                ) {
                     Ok(n) => indexed += n,
                     Err(e) => warn!("telegram event pull for {} failed: {}", chat, e),
                 }
@@ -91,7 +114,10 @@ fn pull_history(
     media_dir: &std::path::Path,
 ) -> Result<usize> {
     let checkpoint: Option<i64> = {
-        let db = state.db.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
         get_checkpoint(db.conn(), "telegram", chat)?.and_then(|c| c.parse().ok())
     };
     // Safe margin: re-read a few messages behind the cursor; captured ones are
@@ -106,10 +132,13 @@ fn pull_history(
             "get_messages_after",
             serde_json::json!({ "chat_id": chat, "after_id": after, "limit": batch }),
         )?;
-        let page: Value = serde_json::from_str(&text).map_err(|_| {
-            anyhow::anyhow!("{}", text.chars().take(200).collect::<String>())
-        })?;
-        let messages = page.get("messages").and_then(|m| m.as_array()).cloned().unwrap_or_default();
+        let page: Value = serde_json::from_str(&text)
+            .map_err(|_| anyhow::anyhow!("{}", text.chars().take(200).collect::<String>()))?;
+        let messages = page
+            .get("messages")
+            .and_then(|m| m.as_array())
+            .cloned()
+            .unwrap_or_default();
         if messages.is_empty() {
             break;
         }
@@ -123,15 +152,22 @@ fn pull_history(
             let record = &record;
             newest = newest.max(record.get("id").and_then(|v| v.as_i64()));
             if let (Some(ts), Some(cut)) = (record_date(record), cutoff)
-                && ts < cut {
-                    reached_cutoff = true;
-                    continue;
-                }
-            match process_record(state, cfg, mcp, adapter, account, accounts, record, media_dir) {
+                && ts < cut
+            {
+                reached_cutoff = true;
+                continue;
+            }
+            match process_record(
+                state, cfg, mcp, adapter, account, accounts, record, media_dir,
+            ) {
                 Ok(Some(n)) => indexed += n,
                 Ok(None) => {}
                 Err(e) => {
-                    warn!("telegram message {} failed: {}", record.get("id").map(|v| v.to_string()).unwrap_or_default(), e);
+                    warn!(
+                        "telegram message {} failed: {}",
+                        record.get("id").map(|v| v.to_string()).unwrap_or_default(),
+                        e
+                    );
                     if let Some(id) = record.get("id").and_then(|v| v.as_i64()) {
                         failed_min = Some(failed_min.map_or(id, |m: i64| m.min(id)));
                     }
@@ -141,8 +177,16 @@ fn pull_history(
         after = page
             .get("next_after_id")
             .and_then(|v| v.as_i64())
-            .or_else(|| messages.iter().filter_map(|m| m.get("id").and_then(|v| v.as_i64())).max());
-        let has_more = page.get("has_more").and_then(|h| h.as_bool()).unwrap_or(false);
+            .or_else(|| {
+                messages
+                    .iter()
+                    .filter_map(|m| m.get("id").and_then(|v| v.as_i64()))
+                    .max()
+            });
+        let has_more = page
+            .get("has_more")
+            .and_then(|h| h.as_bool())
+            .unwrap_or(false);
         if !has_more || reached_cutoff {
             break;
         }
@@ -154,10 +198,15 @@ fn pull_history(
         if cursor < id {
             warn!(
                 "telegram cursor for {} moved back to {} (failed at {})",
-                chat, cursor, failed_min.unwrap_or(0)
+                chat,
+                cursor,
+                failed_min.unwrap_or(0)
             );
         }
-        let db = state.db.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
         set_checkpoint(db.conn(), "telegram", chat, &cursor.to_string())?;
     }
     Ok(indexed)
@@ -179,7 +228,10 @@ fn pull_events(
 ) -> Result<usize> {
     let scope = format!("{}:events", chat);
     let cursor = {
-        let db = state.db.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
         get_checkpoint(db.conn(), "telegram", &scope)?
     };
     let (boot, seq) = cursor
@@ -220,7 +272,9 @@ fn pull_events(
             "out": event.get("out"),
             "reply_to": event.get("reply_to"),
         });
-        match process_record(state, cfg, mcp, adapter, account, accounts, &record, media_dir) {
+        match process_record(
+            state, cfg, mcp, adapter, account, accounts, &record, media_dir,
+        ) {
             Ok(Some(n)) => indexed += n,
             Ok(None) => {}
             Err(e) => {
@@ -238,7 +292,10 @@ fn pull_events(
         last_seq = last_seq.max(server_last);
     }
     if page.get("gap").and_then(|g| g.as_bool()) == Some(true) {
-        warn!("telegram event log gap for {} - some events were dropped", chat);
+        warn!(
+            "telegram event log gap for {} - some events were dropped",
+            chat
+        );
     }
     if last_seq >= 0 {
         let boot = page
@@ -247,8 +304,16 @@ fn pull_events(
             .map(str::to_string)
             .or_else(|| boot.clone())
             .unwrap_or_default();
-        let db = state.db.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
-        set_checkpoint(db.conn(), "telegram", &scope, &format!("{}:{}", boot, last_seq))?;
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+        set_checkpoint(
+            db.conn(),
+            "telegram",
+            &scope,
+            &format!("{}:{}", boot, last_seq),
+        )?;
     }
     Ok(indexed)
 }
@@ -302,34 +367,35 @@ fn process_record(
                 "message_id": record.get("id").cloned().unwrap_or(Value::Null),
                 "include_metadata": true
             }),
-        ) {
-            let meta: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            let mimetype = msg.attachments[0].mimetype.clone();
-            let filename = meta
-                .get("filename")
-                .and_then(|f| f.as_str())
-                .map(str::to_string)
-                .or_else(|| msg.attachments[0].filename.clone());
-            let bytes = meta
-                .get("url")
-                .and_then(|u| u.as_str())
-                .and_then(|url| fetch_bytes(url).ok())
-                .unwrap_or_default();
-            let saved = save_media_attachment(
-                &crate::sync::MediaLocation {
-                    account_root: media_dir,
-                    source: &msg.source,
-                    is_from_me: msg.is_from_me,
-                    timestamp: msg.timestamp,
-                },
-                &msg.id,
-                0,
-                filename,
-                &mimetype,
-                bytes,
-            )?;
-            msg.attachments = vec![saved];
-        }
+        )
+    {
+        let meta: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let mimetype = msg.attachments[0].mimetype.clone();
+        let filename = meta
+            .get("filename")
+            .and_then(|f| f.as_str())
+            .map(str::to_string)
+            .or_else(|| msg.attachments[0].filename.clone());
+        let bytes = meta
+            .get("url")
+            .and_then(|u| u.as_str())
+            .and_then(|url| fetch_bytes(url).ok())
+            .unwrap_or_default();
+        let saved = save_media_attachment(
+            &crate::sync::MediaLocation {
+                account_root: media_dir,
+                source: &msg.source,
+                is_from_me: msg.is_from_me,
+                timestamp: msg.timestamp,
+            },
+            &msg.id,
+            0,
+            filename,
+            &mimetype,
+            bytes,
+        )?;
+        msg.attachments = vec![saved];
+    }
 
     match ingest_message(state, &msg)?.status {
         IngestStatus::Indexed => Ok(Some(1)),
@@ -353,12 +419,20 @@ pub fn ensure_telegram_events(cfg: &TelegramAdapterConfig) -> Result<bool> {
     if !cfg.enabled {
         return Ok(false);
     }
-    let Some(base) = cfg.webhook_base_url.as_deref().filter(|u| u.starts_with("https://")) else {
-        info!("telegram webhook subscription skipped: set [adapters.telegram] webhook_base_url to a public HTTPS URL (telegram-mcp rejects private addresses); history sync covers deliveries instead");
+    let Some(base) = cfg
+        .webhook_base_url
+        .as_deref()
+        .filter(|u| u.starts_with("https://"))
+    else {
+        info!(
+            "telegram webhook subscription skipped: set [adapters.telegram] webhook_base_url to a public HTTPS URL (telegram-mcp rejects private addresses); history sync covers deliveries instead"
+        );
         return Ok(false);
     };
     let Some(env) = cfg.webhook_secret_env.as_deref() else {
-        warn!("telegram webhook subscription skipped: webhook_secret_env is not set (needs a whsec_ secret)");
+        warn!(
+            "telegram webhook subscription skipped: webhook_secret_env is not set (needs a whsec_ secret)"
+        );
         return Ok(false);
     };
     let Some(secret) = CredentialsStore::load(None).get(env) else {
@@ -414,7 +488,10 @@ mod tests {
     fn mcp_frame(body: &str, result: Value) -> String {
         let req: Value = serde_json::from_str(body).unwrap_or(Value::Null);
         let id = req.get("id").cloned().unwrap_or(Value::Null);
-        format!("event: message\ndata: {}\n\n", json!({"jsonrpc":"2.0","id":id,"result":result}))
+        format!(
+            "event: message\ndata: {}\n\n",
+            json!({"jsonrpc":"2.0","id":id,"result":result})
+        )
     }
 
     fn tool_text(body: &str, text: &str) -> String {
@@ -429,7 +506,13 @@ mod tests {
             }
             let req: Value = serde_json::from_str(body).unwrap_or(Value::Null);
             match req.get("method").and_then(|m| m.as_str()).unwrap_or("") {
-                "initialize" => (200, mcp_frame(body, json!({"protocolVersion":"2025-03-26","capabilities":{}}))),
+                "initialize" => (
+                    200,
+                    mcp_frame(
+                        body,
+                        json!({"protocolVersion":"2025-03-26","capabilities":{}}),
+                    ),
+                ),
                 "notifications/initialized" => (200, String::new()),
                 "tools/call" => {
                     let name = req["params"]["name"].as_str().unwrap_or("");
@@ -450,7 +533,10 @@ mod tests {
                         });
                         (200, tool_text(body, &page.to_string()))
                     } else {
-                        (200, tool_text(body, &json!({"filename":"photo.jpg"}).to_string()))
+                        (
+                            200,
+                            tool_text(body, &json!({"filename":"photo.jpg"}).to_string()),
+                        )
                     }
                 }
                 _ => (200, mcp_frame(body, json!({}))),
@@ -466,7 +552,10 @@ mod tests {
         let mut accounts = AccountsConfig::default();
         accounts.identities.insert(
             "sfvs".into(),
-            crate::config::IdentityMapping { account: Some("phone_a".into()), phone: None },
+            crate::config::IdentityMapping {
+                account: Some("phone_a".into()),
+                phone: None,
+            },
         );
 
         let indexed = run_telegram_history_pass_with_mcp(&state, &cfg, &accounts, &mcp).unwrap();
@@ -474,14 +563,23 @@ mod tests {
         let db = Database::open(dir.join("messages.sqlite3")).unwrap();
         let (source, account, body): (String, String, String) = db
             .conn()
-            .query_row("SELECT source_id, account_id, coalesce(body,'') FROM messages", [], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })
+            .query_row(
+                "SELECT source_id, account_id, coalesce(body,'') FROM messages",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
             .unwrap();
-        assert_eq!((source.as_str(), account.as_str(), body.as_str()), ("telegram", "phone_a", "hello from telegram"));
+        assert_eq!(
+            (source.as_str(), account.as_str(), body.as_str()),
+            ("telegram", "phone_a", "hello from telegram")
+        );
         let cursor: String = db
             .conn()
-            .query_row("SELECT cursor FROM sync_checkpoints WHERE adapter='telegram' AND scope='42'", [], |r| r.get(0))
+            .query_row(
+                "SELECT cursor FROM sync_checkpoints WHERE adapter='telegram' AND scope='42'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(cursor, "7");
 
@@ -499,20 +597,25 @@ mod tests {
                 }
                 let req: Value = serde_json::from_str(body).unwrap_or(Value::Null);
                 match req.get("method").and_then(|m| m.as_str()).unwrap_or("") {
-                    "initialize" => (200, mcp_frame(body, json!({"protocolVersion":"2025-03-26"}))),
+                    "initialize" => (
+                        200,
+                        mcp_frame(body, json!({"protocolVersion":"2025-03-26"})),
+                    ),
                     "notifications/initialized" => (200, String::new()),
                     "tools/call" => {
                         let name = req["params"]["name"].as_str().unwrap_or("");
                         if name == "get_messages_after" {
-                            requested
-                                .lock()
-                                .unwrap()
-                                .push(req["params"]["arguments"]["after_id"].as_i64().unwrap_or(-1));
+                            requested.lock().unwrap().push(
+                                req["params"]["arguments"]["after_id"]
+                                    .as_i64()
+                                    .unwrap_or(-1),
+                            );
                             (
                                 200,
                                 tool_text(
                                     body,
-                                    &json!({"chat_id":42,"has_more":false,"messages":[]}).to_string(),
+                                    &json!({"chat_id":42,"has_more":false,"messages":[]})
+                                        .to_string(),
                                 ),
                             )
                         } else {
@@ -524,7 +627,8 @@ mod tests {
             }
         });
 
-        let dir = std::env::temp_dir().join(format!("mymessages_tg_overlap_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("mymessages_tg_overlap_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let state = test_state(&dir);
@@ -536,13 +640,22 @@ mod tests {
         let mcp = TelegramMcp::for_test(&format!("{}/mcp", server.base_url), Some("t"));
 
         run_telegram_history_pass_with_mcp(&state, &cfg, &AccountsConfig::default(), &mcp).unwrap();
-        assert_eq!(*requested.lock().unwrap(), vec![10], "no overlap by default");
+        assert_eq!(
+            *requested.lock().unwrap(),
+            vec![10],
+            "no overlap by default"
+        );
 
         requested.lock().unwrap().clear();
         let mut overlap_cfg = cfg.clone();
         overlap_cfg.history.overlap = 4;
-        run_telegram_history_pass_with_mcp(&state, &overlap_cfg, &AccountsConfig::default(), &mcp).unwrap();
-        assert_eq!(*requested.lock().unwrap(), vec![6], "re-reads 4 messages behind the cursor");
+        run_telegram_history_pass_with_mcp(&state, &overlap_cfg, &AccountsConfig::default(), &mcp)
+            .unwrap();
+        assert_eq!(
+            *requested.lock().unwrap(),
+            vec![6],
+            "re-reads 4 messages behind the cursor"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -555,14 +668,19 @@ mod tests {
             }
             let req: Value = serde_json::from_str(body).unwrap_or(Value::Null);
             match req.get("method").and_then(|m| m.as_str()).unwrap_or("") {
-                "initialize" => (200, mcp_frame(body, json!({"protocolVersion":"2025-03-26"}))),
+                "initialize" => (
+                    200,
+                    mcp_frame(body, json!({"protocolVersion":"2025-03-26"})),
+                ),
                 "notifications/initialized" => (200, String::new()),
                 "tools/call" => {
                     let name = req["params"]["name"].as_str().unwrap_or("");
                     if name == "get_messages_after" {
                         (200, tool_text(body, "Error: BotMethodInvalid"))
                     } else if name == "wait_for_events" {
-                        let after = req["params"]["arguments"]["after_seq"].as_i64().unwrap_or(-1);
+                        let after = req["params"]["arguments"]["after_seq"]
+                            .as_i64()
+                            .unwrap_or(-1);
                         let page = if after < 0 {
                             json!({
                                 "boot": "abc123",
@@ -597,12 +715,18 @@ mod tests {
         let cfg = test_cfg(&format!("{}/mcp", server.base_url), &dir.join("media"));
         let mcp = TelegramMcp::for_test(&format!("{}/mcp", server.base_url), Some("t"));
 
-        let indexed = run_telegram_history_pass_with_mcp(&state, &cfg, &AccountsConfig::default(), &mcp).unwrap();
+        let indexed =
+            run_telegram_history_pass_with_mcp(&state, &cfg, &AccountsConfig::default(), &mcp)
+                .unwrap();
         assert_eq!(indexed, 1);
         let db = Database::open(dir.join("messages.sqlite3")).unwrap();
         let sender: String = db
             .conn()
-            .query_row("SELECT coalesce(display_name,'') FROM contacts WHERE remote_id='42'", [], |r| r.get(0))
+            .query_row(
+                "SELECT coalesce(display_name,'') FROM contacts WHERE remote_id='42'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(sender, "Eve");
         let cursor: String = db
@@ -612,7 +736,9 @@ mod tests {
         assert_eq!(cursor, "abc123:5");
 
         // Second pass: no events, but the server head (last_seq) still advances the cursor.
-        let indexed_again = run_telegram_history_pass_with_mcp(&state, &cfg, &AccountsConfig::default(), &mcp).unwrap();
+        let indexed_again =
+            run_telegram_history_pass_with_mcp(&state, &cfg, &AccountsConfig::default(), &mcp)
+                .unwrap();
         assert_eq!(indexed_again, 0);
         let cursor: String = db
             .conn()

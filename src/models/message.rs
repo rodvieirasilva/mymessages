@@ -54,7 +54,8 @@ impl CanonicalMessage {
     /// indexed as `adapter` metadata (`meta.adapter:<name>` in search).
     pub fn tag_adapter(mut self, adapter: &str) -> Self {
         if let Some(obj) = self.raw_payload.as_object_mut() {
-            obj.entry("adapter").or_insert_with(|| serde_json::json!(adapter));
+            obj.entry("adapter")
+                .or_insert_with(|| serde_json::json!(adapter));
         }
         self
     }
@@ -63,7 +64,8 @@ impl CanonicalMessage {
     /// `import`), indexed as `capture` metadata (`meta.capture:webhook`).
     pub fn set_capture(&mut self, capture: &str) {
         if let Some(obj) = self.raw_payload.as_object_mut() {
-            obj.entry("capture").or_insert_with(|| serde_json::json!(capture));
+            obj.entry("capture")
+                .or_insert_with(|| serde_json::json!(capture));
         }
     }
 

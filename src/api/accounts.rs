@@ -1,14 +1,14 @@
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::api::state::AppState;
 use crate::index::{
-    build_account_tree, list_accounts_with_aliases, set_account_alias, AccountSummary,
-    AccountTreeNode,
+    AccountSummary, AccountTreeNode, build_account_tree, list_accounts_with_aliases,
+    set_account_alias,
 };
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -35,12 +35,19 @@ pub async fn list_accounts_handler(
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("DB lock error: {}", e),
+        )
     })?;
 
-    let accounts = list_accounts_with_aliases(db.conn(), &state.config.accounts.aliases).map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to list accounts: {}", e))
-    })?;
+    let accounts =
+        list_accounts_with_aliases(db.conn(), &state.config.accounts.aliases).map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to list accounts: {}", e),
+            )
+        })?;
 
     Ok(Json(accounts))
 }
@@ -58,7 +65,10 @@ pub async fn get_account_tree_handler(
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("DB lock error: {}", e),
+        )
     })?;
 
     let tree = build_account_tree(
@@ -66,7 +76,12 @@ pub async fn get_account_tree_handler(
         &state.config.accounts.aliases,
         &state.config.accounts.groups,
     )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to build account tree: {}", e)))?;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to build account tree: {}", e),
+        )
+    })?;
 
     Ok(Json(tree))
 }
@@ -94,12 +109,20 @@ pub async fn set_account_alias_handler(
         return Err((StatusCode::FORBIDDEN, "Server is in readonly mode".into()));
     }
     let db = state.db.lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("DB lock error: {}", e),
+        )
     })?;
     let saved = set_account_alias(db.conn(), &account_id, &body.alias).map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to set alias: {}", e))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to set alias: {}", e),
+        )
     })?;
-    state.db_dirty.store(true, std::sync::atomic::Ordering::Release);
+    state
+        .db_dirty
+        .store(true, std::sync::atomic::Ordering::Release);
     state.invalidate_cache();
     Ok(Json(SetAliasResponse {
         account_id,
@@ -126,7 +149,10 @@ mod tests {
         cfg.accounts.aliases.insert("acc1".into(), "Alex".into());
         let state = AppState::new(db, std::env::temp_dir(), cfg);
 
-        let resp = list_accounts_handler(State(state.clone())).await.unwrap().into_response();
+        let resp = list_accounts_handler(State(state.clone()))
+            .await
+            .unwrap()
+            .into_response();
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         let list: Vec<AccountSummary> = serde_json::from_slice(&bytes).unwrap();
@@ -136,14 +162,19 @@ mod tests {
         let upd = set_account_alias_handler(
             State(state.clone()),
             Path("acc1".into()),
-            Json(SetAliasRequest { alias: "Carolina".into() }),
+            Json(SetAliasRequest {
+                alias: "Carolina".into(),
+            }),
         )
         .await
         .unwrap()
         .into_response();
         assert_eq!(upd.status(), StatusCode::OK);
 
-        let tree_resp = get_account_tree_handler(State(state)).await.unwrap().into_response();
+        let tree_resp = get_account_tree_handler(State(state))
+            .await
+            .unwrap()
+            .into_response();
         assert_eq!(tree_resp.status(), StatusCode::OK);
         let tree_bytes = to_bytes(tree_resp.into_body(), usize::MAX).await.unwrap();
         let tree: Vec<AccountTreeNode> = serde_json::from_slice(&tree_bytes).unwrap();

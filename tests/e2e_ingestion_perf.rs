@@ -1,15 +1,15 @@
+use chrono::{TimeZone, Utc};
+use rusqlite::Connection;
 use std::collections::HashMap;
 use std::fs;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use chrono::{TimeZone, Utc};
-use rusqlite::Connection;
 
 use mymessages::adapters::uback::media_index::UbackMediaIndex;
 use mymessages::adapters::uback::msgstore::{read_lid_map, read_msgstore, read_msgstore_with_lids};
 use mymessages::adapters::uback::wa_contacts::WaContact;
 use mymessages::config::{AppConfig, StorageEntry};
-use mymessages::index::{load_indexed_hashes, Database};
+use mymessages::index::{Database, load_indexed_hashes};
 use mymessages::models::{CanonicalMessage, CanonicalParticipant};
 use mymessages::storage::{MaildirStorage, StoragePipeline};
 
@@ -30,7 +30,10 @@ fn make_sample_messages(count: usize) -> Vec<(CanonicalMessage, String)> {
                 },
                 recipients: vec![],
                 timestamp: Utc.timestamp_opt(1_700_000_000 + i as i64, 0).unwrap(),
-                body: Some(format!("Benchmark message body #{} with searchable text", i)),
+                body: Some(format!(
+                    "Benchmark message body #{} with searchable text",
+                    i
+                )),
                 attachments: vec![],
                 reply_to_id: None,
                 is_from_me: i % 2 == 0,
@@ -55,7 +58,9 @@ fn test_ingestion_bottleneck_single_vs_batch() {
     let items = make_sample_messages(count);
 
     // 1. Single-message ingestion (old behavior)
-    let db_single = Arc::new(Mutex::new(Database::open(single_dir.join("messages.sqlite3")).unwrap()));
+    let db_single = Arc::new(Mutex::new(
+        Database::open(single_dir.join("messages.sqlite3")).unwrap(),
+    ));
     let mail_single = Arc::new(MaildirStorage::new(single_dir.join("mail")));
     let mut cfg_s = AppConfig::default();
     cfg_s.storages = vec![
@@ -71,7 +76,9 @@ fn test_ingestion_bottleneck_single_vs_batch() {
     let single_ms = t_single.elapsed().as_millis().max(1);
 
     // 2. Batch ingestion (parallel Maildir + single SQLite transaction + preloaded hash set)
-    let db_batch = Arc::new(Mutex::new(Database::open(batch_dir.join("messages.sqlite3")).unwrap()));
+    let db_batch = Arc::new(Mutex::new(
+        Database::open(batch_dir.join("messages.sqlite3")).unwrap(),
+    ));
     let mail_batch = Arc::new(MaildirStorage::new(batch_dir.join("mail")));
     let mut cfg_b = AppConfig::default();
     cfg_b.storages = vec![
@@ -167,16 +174,25 @@ fn test_msgstore_lid_resolution_via_jid_map() {
     // Message 1: @lid resolved via jid_map -> phone -> VCF contact name!
     assert_eq!(msgs[0].sender.id, "5511999998888@s.whatsapp.net");
     assert_eq!(msgs[0].sender.name.as_deref(), Some("Maria Silva"));
-    assert_eq!(msgs[0].sender.phone_number.as_deref(), Some("+55 11 99999-8888"));
+    assert_eq!(
+        msgs[0].sender.phone_number.as_deref(),
+        Some("+55 11 99999-8888")
+    );
 
     // Message 2: @lid resolved via jid_map -> real phone number even without VCF!
     assert_eq!(msgs[1].sender.id, "5521988887777@s.whatsapp.net");
     assert_eq!(msgs[1].sender.name.as_deref(), Some("5521988887777"));
-    assert_eq!(msgs[1].sender.phone_number.as_deref(), Some("5521988887777"));
+    assert_eq!(
+        msgs[1].sender.phone_number.as_deref(),
+        Some("5521988887777")
+    );
 
     // Now test cross-DB lid_map: a delta DB with NO jid_map table still resolves @lid using full msgstore's lid_map!
     let lid_map = read_lid_map(&db_path);
-    assert_eq!(lid_map.get("2658651881663@lid").map(|s| s.as_str()), Some("5511999998888@s.whatsapp.net"));
+    assert_eq!(
+        lid_map.get("2658651881663@lid").map(|s| s.as_str()),
+        Some("5511999998888@s.whatsapp.net")
+    );
 
     let delta_path = dir.join("msgstore_delta.db");
     let dconn = Connection::open(&delta_path).unwrap();
@@ -197,7 +213,15 @@ fn test_msgstore_lid_resolution_via_jid_map() {
     .unwrap();
     drop(dconn);
 
-    let delta_msgs = read_msgstore_with_lids(&delta_path, "acct", "whatsapp", &contacts, &media_index, &lid_map).unwrap();
+    let delta_msgs = read_msgstore_with_lids(
+        &delta_path,
+        "acct",
+        "whatsapp",
+        &contacts,
+        &media_index,
+        &lid_map,
+    )
+    .unwrap();
     assert_eq!(delta_msgs.len(), 1);
     assert_eq!(delta_msgs[0].sender.id, "5511999998888@s.whatsapp.net");
     assert_eq!(delta_msgs[0].sender.name.as_deref(), Some("Maria Silva"));
@@ -211,7 +235,9 @@ fn test_independent_sqlite_and_maildir_parallel_sinks() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 
-    let db = Arc::new(Mutex::new(Database::open(dir.join("messages.sqlite3")).unwrap()));
+    let db = Arc::new(Mutex::new(
+        Database::open(dir.join("messages.sqlite3")).unwrap(),
+    ));
     let mail = Arc::new(MaildirStorage::new(dir.join("mail")));
     let mut cfg = AppConfig::default();
     cfg.storages = vec![
@@ -234,17 +260,29 @@ fn test_independent_sqlite_and_maildir_parallel_sinks() {
     pipeline.write_index_batch(&idx_refs).unwrap();
 
     // 2. Write Maildir independently
-    let file_refs: Vec<(&CanonicalMessage, &str)> = items.iter().map(|(m, h)| (m, h.as_str())).collect();
+    let file_refs: Vec<(&CanonicalMessage, &str)> =
+        items.iter().map(|(m, h)| (m, h.as_str())).collect();
     pipeline.write_file_batch(&file_refs).unwrap();
 
     // Verify every SQLite eml_path matches an actual file written by the independent Maildir sink!
     let guard = db.lock().unwrap();
-    let mut stmt = guard.conn().prepare("SELECT eml_path FROM messages").unwrap();
-    let db_paths: Vec<String> = stmt.query_map([], |r| r.get(0)).unwrap().flatten().collect();
+    let mut stmt = guard
+        .conn()
+        .prepare("SELECT eml_path FROM messages")
+        .unwrap();
+    let db_paths: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .flatten()
+        .collect();
     assert_eq!(db_paths.len(), 50);
     for rel in &db_paths {
         assert!(!rel.is_empty());
-        assert!(dir.join(rel).exists(), "Expected EML file at {:?}", dir.join(rel));
+        assert!(
+            dir.join(rel).exists(),
+            "Expected EML file at {:?}",
+            dir.join(rel)
+        );
     }
 
     let _ = fs::remove_dir_all(&dir);
@@ -258,11 +296,14 @@ fn test_memory_mode_sync_to_disk_and_rehydrate() {
     let disk_path = dir.join("messages.sqlite3");
 
     // 1. Start fresh in memory_mode and index 100 messages
-    let mem_db = Arc::new(Mutex::new(Database::open_in_memory_from_disk(&disk_path).unwrap()));
+    let mem_db = Arc::new(Mutex::new(
+        Database::open_in_memory_from_disk(&disk_path).unwrap(),
+    ));
     let items = make_sample_messages(100);
     {
         let mut guard = mem_db.lock().unwrap();
-        let refs: Vec<(&CanonicalMessage, &str, &str)> = items.iter().map(|(m, h)| (m, h.as_str(), "")).collect();
+        let refs: Vec<(&CanonicalMessage, &str, &str)> =
+            items.iter().map(|(m, h)| (m, h.as_str(), "")).collect();
         mymessages::index::index_messages_batch(guard.conn_mut(), &refs).unwrap();
     }
 
@@ -270,7 +311,10 @@ fn test_memory_mode_sync_to_disk_and_rehydrate() {
     let (snap_ms, copy_ms, bytes) = Database::sync_to_disk(&mem_db, &disk_path).unwrap();
     assert!(bytes > 0);
     assert!(disk_path.exists());
-    eprintln!("[MEM_SYNC] 100 msgs -> {} bytes (snap={}ms copy={}ms)", bytes, snap_ms, copy_ms);
+    eprintln!(
+        "[MEM_SYNC] 100 msgs -> {} bytes (snap={}ms copy={}ms)",
+        bytes, snap_ms, copy_ms
+    );
 
     // 3. Rehydrate a brand-new RAM DB from the synced disk file and verify search + count
     let restored = Database::open_in_memory_from_disk(&disk_path).unwrap();
@@ -297,7 +341,10 @@ fn test_memory_mode_sync_to_disk_and_rehydrate() {
 
 #[tokio::test]
 async fn test_e2e_cross_host_media_path_remapping() {
-    use axum::{body::Body, http::{Request, StatusCode}};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
     use http_body_util::BodyExt;
     use mymessages::api::{create_router, state::AppState};
     use mymessages::models::CanonicalAttachment;
@@ -326,7 +373,11 @@ async fn test_e2e_cross_host_media_path_remapping() {
         conversation_id: "chat_1".into(),
         conversation_name: Some("Remap Chat".into()),
         is_group: false,
-        sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+        sender: CanonicalParticipant {
+            id: "u1".into(),
+            name: Some("Alice".into()),
+            phone_number: None,
+        },
         recipients: vec![],
         timestamp: Utc::now(),
         body: Some("Photo".into()),
@@ -344,7 +395,8 @@ async fn test_e2e_cross_host_media_path_remapping() {
     let hash = msg.compute_content_hash();
     {
         let mut db_mut = db;
-        mymessages::index::index_messages_batch(db_mut.conn_mut(), &[(&msg, hash.as_str(), "")]).unwrap();
+        mymessages::index::index_messages_batch(db_mut.conn_mut(), &[(&msg, hash.as_str(), "")])
+            .unwrap();
     }
 
     // 2. Simulate Runner (Docker) where the same files are mounted at `runner_root` instead of `indexer_root`
@@ -385,7 +437,10 @@ async fn test_e2e_cross_host_media_path_remapping() {
 
 #[tokio::test]
 async fn test_e2e_hybrid_vector_search_and_validation() {
-    use axum::{body::Body, http::{Request, StatusCode}};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
     use mymessages::api::{create_router, state::AppState};
     use mymessages::index::embeddings::LocalRustEmbeddingProvider;
     use mymessages::index::vector::backfill_embeddings_batch;
@@ -399,7 +454,11 @@ async fn test_e2e_hybrid_vector_search_and_validation() {
         conversation_id: "chat_vec".into(),
         conversation_name: Some("Vector Chat".into()),
         is_group: false,
-        sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+        sender: CanonicalParticipant {
+            id: "u1".into(),
+            name: Some("Alice".into()),
+            phone_number: None,
+        },
         recipients: vec![],
         timestamp: Utc::now(),
         body: Some("Contrato de aluguel residencial".into()),
@@ -412,10 +471,19 @@ async fn test_e2e_hybrid_vector_search_and_validation() {
     mymessages::index::index_messages_batch(db.conn_mut(), &[(&msg, hash.as_str(), "")]).unwrap();
 
     // 1. Disabled vector search + use_vector=true -> 400 Bad Request
-    let disabled_state = AppState::new(Database::in_memory().unwrap(), std::env::temp_dir(), AppConfig::default());
+    let disabled_state = AppState::new(
+        Database::in_memory().unwrap(),
+        std::env::temp_dir(),
+        AppConfig::default(),
+    );
     let app_disabled = create_router(disabled_state, None);
     let resp_bad = app_disabled
-        .oneshot(Request::builder().uri("/v1/search?query=contrato&use_vector=true").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/v1/search?query=contrato&use_vector=true")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(resp_bad.status(), StatusCode::BAD_REQUEST);
@@ -460,7 +528,11 @@ fn test_e2e_embedding_toggle_lifecycle() {
         conversation_id: "chat_toggle".into(),
         conversation_name: Some("Toggle Chat".into()),
         is_group: false,
-        sender: CanonicalParticipant { id: "u1".into(), name: Some("Bob".into()), phone_number: None },
+        sender: CanonicalParticipant {
+            id: "u1".into(),
+            name: Some("Bob".into()),
+            phone_number: None,
+        },
         recipients: vec![],
         timestamp: Utc::now(),
         body: Some(body.into()),
@@ -476,16 +548,35 @@ fn test_e2e_embedding_toggle_lifecycle() {
     let m2 = make_msg("tog_2", "Second message before embeddings");
     let h1 = m1.compute_content_hash();
     let h2 = m2.compute_content_hash();
-    mymessages::index::index_messages_batch(db.conn_mut(), &[(&m1, h1.as_str(), ""), (&m2, h2.as_str(), "")]).unwrap();
-    assert!(create_embedding_provider(&cfg.search.vector).unwrap().is_none());
-    let cnt: i64 = db.conn().query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0)).unwrap();
+    mymessages::index::index_messages_batch(
+        db.conn_mut(),
+        &[(&m1, h1.as_str(), ""), (&m2, h2.as_str(), "")],
+    )
+    .unwrap();
+    assert!(
+        create_embedding_provider(&cfg.search.vector)
+            .unwrap()
+            .is_none()
+    );
+    let cnt: i64 = db
+        .conn()
+        .query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(cnt, 0);
 
     // 2. Enabled: backfill -> 2 embeddings
     cfg.search.vector.enabled = true;
-    let prov = create_embedding_provider(&cfg.search.vector).unwrap().unwrap();
-    assert_eq!(backfill_embeddings_batch(db.conn_mut(), prov.as_ref(), 10).unwrap(), 2);
-    let cnt: i64 = db.conn().query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0)).unwrap();
+    let prov = create_embedding_provider(&cfg.search.vector)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        backfill_embeddings_batch(db.conn_mut(), prov.as_ref(), 10).unwrap(),
+        2
+    );
+    let cnt: i64 = db
+        .conn()
+        .query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(cnt, 2);
 
     // 3. Disabled again: ingest 3rd message -> still 2 embeddings
@@ -493,22 +584,40 @@ fn test_e2e_embedding_toggle_lifecycle() {
     let m3 = make_msg("tog_3", "Third message while disabled");
     let h3 = m3.compute_content_hash();
     mymessages::index::index_messages_batch(db.conn_mut(), &[(&m3, h3.as_str(), "")]).unwrap();
-    assert!(create_embedding_provider(&cfg.search.vector).unwrap().is_none());
-    let cnt: i64 = db.conn().query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0)).unwrap();
+    assert!(
+        create_embedding_provider(&cfg.search.vector)
+            .unwrap()
+            .is_none()
+    );
+    let cnt: i64 = db
+        .conn()
+        .query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(cnt, 2);
 
     // 4. Re-enabled: backfill -> all 3 messages embedded
     cfg.search.vector.enabled = true;
-    let prov2 = create_embedding_provider(&cfg.search.vector).unwrap().unwrap();
-    assert_eq!(backfill_embeddings_batch(db.conn_mut(), prov2.as_ref(), 10).unwrap(), 1);
-    let cnt: i64 = db.conn().query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0)).unwrap();
+    let prov2 = create_embedding_provider(&cfg.search.vector)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        backfill_embeddings_batch(db.conn_mut(), prov2.as_ref(), 10).unwrap(),
+        1
+    );
+    let cnt: i64 = db
+        .conn()
+        .query_row("SELECT count(*) FROM message_embeddings", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(cnt, 3);
 }
 
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn test_e2e_separate_read_connection_and_readonly_mode() {
-    use axum::{body::Body, http::{Request, StatusCode}};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
     use mymessages::api::{create_router, state::AppState};
     use tower::ServiceExt;
 
@@ -526,7 +635,11 @@ async fn test_e2e_separate_read_connection_and_readonly_mode() {
         conversation_id: "chat_wal".into(),
         conversation_name: Some("WAL Chat".into()),
         is_group: false,
-        sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+        sender: CanonicalParticipant {
+            id: "u1".into(),
+            name: Some("Alice".into()),
+            phone_number: None,
+        },
         recipients: vec![],
         timestamp: Utc::now(),
         body: Some("Concurrent WAL read test".into()),
@@ -544,20 +657,33 @@ async fn test_e2e_separate_read_connection_and_readonly_mode() {
     cfg.server.readonly = true;
 
     let state = AppState::new(db, dir.clone(), cfg);
-    assert!(state.read_db.is_some(), "separate_read_connection should open read_db in WAL mode");
+    assert!(
+        state.read_db.is_some(),
+        "separate_read_connection should open read_db in WAL mode"
+    );
 
     // Even if the write `db` mutex is held, `reader_db()` serves `/v1/search` and `/v1/stats`!
     let _write_guard = state.db.lock().unwrap();
     let app = create_router(state.clone(), None);
     let resp_search = app
         .clone()
-        .oneshot(Request::builder().uri("/v1/search?query=Concurrent").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/v1/search?query=Concurrent")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(resp_search.status(), StatusCode::OK);
 
     let resp_stats = app
-        .oneshot(Request::builder().uri("/v1/stats").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/v1/stats")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(resp_stats.status(), StatusCode::OK);

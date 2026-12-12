@@ -4,9 +4,9 @@
 //! plain-text API errors into a structured problem document so every client
 //! sees one stable shape: `{type, title, status, detail, instance}`.
 
-use axum::body::{to_bytes, Body};
+use axum::body::{Body, to_bytes};
 use axum::extract::Request;
-use axum::http::{header, HeaderValue};
+use axum::http::{HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
@@ -26,7 +26,9 @@ pub async fn problem_details_middleware(req: Request, next: Next) -> Response {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     // Already structured (JSON bodies, e.g. the 429 from the rate limiter).
-    if content_type.starts_with("application/json") || content_type.starts_with("application/problem+json") {
+    if content_type.starts_with("application/json")
+        || content_type.starts_with("application/problem+json")
+    {
         return resp;
     }
 
@@ -56,15 +58,20 @@ pub async fn problem_details_middleware(req: Request, next: Next) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::Router;
     use axum::body::Body as TestBody;
     use axum::http::StatusCode;
     use axum::routing::get;
-    use axum::Router;
     use tower::ServiceExt;
 
     async fn send(router: Router, path: &str) -> Response {
         router
-            .oneshot(Request::builder().uri(path).body(TestBody::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .body(TestBody::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap()
     }
@@ -77,7 +84,10 @@ mod tests {
                 get(|| async { (StatusCode::FORBIDDEN, "adapter is disabled") }),
             )
             .route("/v1/ok", get(|| async { "fine" }))
-            .route("/other", get(|| async { (StatusCode::NOT_FOUND, "not api") }))
+            .route(
+                "/other",
+                get(|| async { (StatusCode::NOT_FOUND, "not api") }),
+            )
             .layer(axum::middleware::from_fn(problem_details_middleware));
 
         let resp = send(router.clone(), "/v1/fail").await;

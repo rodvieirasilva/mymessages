@@ -1,7 +1,7 @@
-use std::path::Path;
 use anyhow::Result;
 use rusqlite::Connection;
 use serde::Serialize;
+use std::path::Path;
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

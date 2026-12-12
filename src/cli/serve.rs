@@ -1,16 +1,16 @@
+use anyhow::{Context, Result};
+use axum::response::IntoResponse;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use anyhow::{Context, Result};
-use axum::response::IntoResponse;
 use tracing::{error, info, warn};
 
 use crate::api::create_router;
 use crate::api::state::AppState;
 use crate::cli::uback_poller::spawn_uback_poller;
-use crate::config::{expand_tilde, AppConfig};
-use crate::index::{get_vault_stats, Database};
+use crate::config::{AppConfig, expand_tilde};
+use crate::index::{Database, get_vault_stats};
 
 pub async fn run_serve_command(
     config: Option<PathBuf>,
@@ -37,14 +37,25 @@ where
 {
     let t_start = std::time::Instant::now();
     let mut cfg = AppConfig::load_or_default(config.as_deref());
-    if let Some(h) = host { cfg.server.host = h; }
-    if let Some(p) = port { cfg.server.port = p; }
-    if readonly { cfg.server.readonly = true; }
-    if let Some(tmp) = std::env::var_os("MYMESSAGES_TMP_DIR").map(PathBuf::from).or_else(|| cfg.server.tmp_dir.clone()) {
+    if let Some(h) = host {
+        cfg.server.host = h;
+    }
+    if let Some(p) = port {
+        cfg.server.port = p;
+    }
+    if readonly {
+        cfg.server.readonly = true;
+    }
+    if let Some(tmp) = std::env::var_os("MYMESSAGES_TMP_DIR")
+        .map(PathBuf::from)
+        .or_else(|| cfg.server.tmp_dir.clone())
+    {
         let expanded = expand_tilde(&tmp);
         fs::create_dir_all(&expanded)
             .with_context(|| format!("Failed to create tmp_dir {:?}", expanded))?;
-        unsafe { std::env::set_var("TMPDIR", &expanded); }
+        unsafe {
+            std::env::set_var("TMPDIR", &expanded);
+        }
         info!("Using TMPDIR: {:?}", expanded);
     }
     let base_data_dir = data_dir.unwrap_or_else(|| {
@@ -56,14 +67,21 @@ where
     fs::create_dir_all(&base_data_dir)
         .with_context(|| format!("Failed to create data dir {:?}", base_data_dir))?;
 
-    let db_path = cfg.get_storage_path("sqlite")
+    let db_path = cfg
+        .get_storage_path("sqlite")
         .unwrap_or_else(|| base_data_dir.join("messages.sqlite3"));
     let memory_mode = cfg.ingestion.memory_mode;
     let static_opt = cfg.server.static_dir.clone().filter(|p| p.exists());
     let addr = format!("{}:{}", cfg.server.host, cfg.server.port);
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    info!("HTTP listener bound on http://{} (startup={}ms) — loading database {:?} (memory_mode={})...", addr, t_start.elapsed().as_millis(), db_path, memory_mode);
+    info!(
+        "HTTP listener bound on http://{} (startup={}ms) — loading database {:?} (memory_mode={})...",
+        addr,
+        t_start.elapsed().as_millis(),
+        db_path,
+        memory_mode
+    );
 
     let ready_app: std::sync::Arc<tokio::sync::RwLock<Option<axum::Router>>> =
         std::sync::Arc::new(tokio::sync::RwLock::new(None));
@@ -86,19 +104,17 @@ where
             db.apply_tuning(&cfg_c.ingestion)?;
             if !cfg_c.server.readonly {
                 if !cfg_c.accounts.aliases.is_empty()
-                    && let Err(e) = crate::index::sync_account_aliases(
-                        db.conn(),
-                        &cfg_c.accounts.aliases,
-                    ) {
-                        warn!("Failed to sync account aliases: {}", e);
-                    }
+                    && let Err(e) =
+                        crate::index::sync_account_aliases(db.conn(), &cfg_c.accounts.aliases)
+                {
+                    warn!("Failed to sync account aliases: {}", e);
+                }
                 if !cfg_c.accounts.groups.is_empty()
-                    && let Err(e) = crate::index::sync_account_groups(
-                        db.conn(),
-                        &cfg_c.accounts.groups,
-                    ) {
-                        warn!("Failed to sync account groups: {}", e);
-                    }
+                    && let Err(e) =
+                        crate::index::sync_account_groups(db.conn(), &cfg_c.accounts.groups)
+                {
+                    warn!("Failed to sync account groups: {}", e);
+                }
             }
             let state = AppState::new(db, base_data_dir, cfg_c);
             Ok::<AppState, anyhow::Error>(state)
@@ -131,7 +147,9 @@ where
                 );
 
                 if state.config.server.readonly {
-                    info!("Server running in READ-ONLY mode: all ingestion pollers, webhooks, and background embeddings are disabled.");
+                    info!(
+                        "Server running in READ-ONLY mode: all ingestion pollers, webhooks, and background embeddings are disabled."
+                    );
                 } else {
                     spawn_uback_poller(state.clone());
                     crate::cli::history_poller::spawn_history_sync_pollers(state.clone());
@@ -139,7 +157,9 @@ where
                     if state.config.ingestion.memory_mode {
                         spawn_disk_sync_worker(state.clone());
                     }
-                    if state.config.search.vector.enabled && state.config.search.vector.index_in_background {
+                    if state.config.search.vector.enabled
+                        && state.config.search.vector.index_in_background
+                    {
                         spawn_embedding_backfill_worker(state.clone());
                     }
                 }
@@ -148,7 +168,10 @@ where
                 tokio::task::spawn_blocking(move || {
                     let t_warm = std::time::Instant::now();
                     crate::api::stats::warm_dashboard_stats_cache(&warm_state);
-                    info!("Pre-warmed Dashboard stats cache in {}ms", t_warm.elapsed().as_millis());
+                    info!(
+                        "Pre-warmed Dashboard stats cache in {}ms",
+                        t_warm.elapsed().as_millis()
+                    );
                 });
 
                 if state.config.server.check_for_updates {
@@ -216,8 +239,12 @@ where
             }
             let path = req.uri().path();
             let elapsed_ms = t_start.elapsed().as_millis() as u64;
-            if path == "/health" || path == "/v1/health" || path == "/api/v1/health"
-                || path == "/healthz" || path == "/readyz" {
+            if path == "/health"
+                || path == "/v1/health"
+                || path == "/api/v1/health"
+                || path == "/healthz"
+                || path == "/readyz"
+            {
                 return (
                     axum::http::StatusCode::OK,
                     axum::Json(serde_json::json!({
@@ -266,20 +293,24 @@ where
     let shutdown_state_opt = shutdown_state_slot.lock().ok().and_then(|mut g| g.take());
     if let Some(shutdown_state) = shutdown_state_opt {
         if shutdown_state.config.ingestion.memory_mode {
-        if shutdown_state.db_dirty.swap(false, Ordering::AcqRel) || !shutdown_state.db_path.exists() {
-            match Database::sync_to_disk(&shutdown_state.db, &shutdown_state.db_path) {
-                Ok((snap_ms, copy_ms, bytes)) => info!(
-                    "Final RAM -> disk sync complete: {:.2} MB (snapshot={}ms copy={}ms)",
-                    bytes as f64 / 1_048_576.0,
-                    snap_ms,
-                    copy_ms
-                ),
-                Err(e) => warn!("Final RAM -> disk sync failed: {}", e),
+            if shutdown_state.db_dirty.swap(false, Ordering::AcqRel)
+                || !shutdown_state.db_path.exists()
+            {
+                match Database::sync_to_disk(&shutdown_state.db, &shutdown_state.db_path) {
+                    Ok((snap_ms, copy_ms, bytes)) => info!(
+                        "Final RAM -> disk sync complete: {:.2} MB (snapshot={}ms copy={}ms)",
+                        bytes as f64 / 1_048_576.0,
+                        snap_ms,
+                        copy_ms
+                    ),
+                    Err(e) => warn!("Final RAM -> disk sync failed: {}", e),
+                }
             }
+        } else if let Ok(guard) = shutdown_state.db.lock() {
+            let _ = guard
+                .conn()
+                .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;");
         }
-    } else if let Ok(guard) = shutdown_state.db.lock() {
-        let _ = guard.conn().execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;");
-    }
     }
     cleanup_temp_files();
     info!("Shutdown complete.");
@@ -307,7 +338,9 @@ fn spawn_embedding_backfill_worker(state: AppState) {
             let batch_size = vec_cfg.batch_size.max(1);
             let res = tokio::task::spawn_blocking(move || -> anyhow::Result<usize> {
                 let rows = {
-                    let guard = db_arc.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+                    let guard = db_arc
+                        .lock()
+                        .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
                     crate::index::vector::fetch_unembedded_messages(
                         guard.conn(),
                         prov.model_name(),
@@ -319,7 +352,9 @@ fn spawn_embedding_backfill_worker(state: AppState) {
                 }
                 let texts: Vec<&str> = rows.iter().map(|(_, b)| b.as_str()).collect();
                 let vectors = prov.embed_batch(&texts)?;
-                let mut guard = db_arc.lock().map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+                let mut guard = db_arc
+                    .lock()
+                    .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
                 crate::index::vector::insert_embeddings_batch(
                     guard.conn_mut(),
                     prov.model_name(),
@@ -348,7 +383,8 @@ fn spawn_disk_sync_worker(state: AppState) {
             let db = state.db.clone();
             let target = state.db_path.clone();
             let dirty_flag = state.db_dirty.clone();
-            let res = tokio::task::spawn_blocking(move || Database::sync_to_disk(&db, &target)).await;
+            let res =
+                tokio::task::spawn_blocking(move || Database::sync_to_disk(&db, &target)).await;
             match res {
                 Ok(Ok((snap_ms, copy_ms, bytes))) => info!(
                     "RAM -> disk sync complete: {:.2} MB | snapshot={}ms copy={}ms",
@@ -375,7 +411,9 @@ async fn shutdown_signal() {
     };
     #[cfg(unix)]
     let terminate = async {
-        if let Ok(mut sig) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        if let Ok(mut sig) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
             sig.recv().await;
         }
     };

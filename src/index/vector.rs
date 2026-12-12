@@ -1,6 +1,6 @@
-use std::collections::HashMap;
 use anyhow::Result;
 use rusqlite::Connection;
+use std::collections::HashMap;
 
 use crate::index::embeddings::EmbeddingProvider;
 use crate::index::fts::attach_message_attachments_batch;
@@ -15,7 +15,9 @@ pub fn encode_f32_blob(vec: &[f32]) -> Vec<u8> {
 }
 
 pub fn decode_f32_blob(blob: &[u8]) -> Vec<f32> {
-    blob.as_chunks::<4>().0.iter()
+    blob.as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect()
 }
@@ -308,7 +310,9 @@ pub fn execute_hybrid_search(
     let vec_results = if want_vector && !raw_query.trim().is_empty() {
         let provider = crate::index::embeddings::create_embedding_provider(&cfg.vector)
             .map_err(SearchExecError::Internal)?
-            .ok_or_else(|| SearchExecError::InvalidRequest("Vector provider not configured".into()))?;
+            .ok_or_else(|| {
+                SearchExecError::InvalidRequest("Vector provider not configured".into())
+            })?;
         let qv = provider
             .embed_batch(&[raw_query])
             .map_err(SearchExecError::Internal)?
@@ -316,14 +320,25 @@ pub fn execute_hybrid_search(
             .next()
             .unwrap_or_default();
         let top_k = compiled.limit.min(cfg.vector_top_k.max(1));
-        vector_search_with_scan_limit(conn, &qv, provider.model_name(), top_k, cfg.vector_scan_limit)
-            .map_err(SearchExecError::Internal)?
+        vector_search_with_scan_limit(
+            conn,
+            &qv,
+            provider.model_name(),
+            top_k,
+            cfg.vector_scan_limit,
+        )
+        .map_err(SearchExecError::Internal)?
     } else {
         Vec::new()
     };
 
     if want_fts5 && want_vector && should_merge {
-        Ok(merge_rrf(fts_results, vec_results, cfg.vector.hybrid_weight, compiled.limit))
+        Ok(merge_rrf(
+            fts_results,
+            vec_results,
+            cfg.vector.hybrid_weight,
+            compiled.limit,
+        ))
     } else if !want_fts5 {
         Ok(vec_results)
     } else {
@@ -335,7 +350,7 @@ pub fn execute_hybrid_search(
 mod tests {
     use super::*;
     use crate::index::embeddings::LocalRustEmbeddingProvider;
-    use crate::index::{index_message, Database};
+    use crate::index::{Database, index_message};
     use crate::models::{CanonicalMessage, CanonicalParticipant};
     use chrono::Utc;
 
@@ -349,7 +364,11 @@ mod tests {
             conversation_id: "c_1".into(),
             conversation_name: Some("Docs".into()),
             is_group: false,
-            sender: CanonicalParticipant { id: "u1".into(), name: Some("Alice".into()), phone_number: None },
+            sender: CanonicalParticipant {
+                id: "u1".into(),
+                name: Some("Alice".into()),
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: Utc::now(),
             body: Some("Contrato de aluguel assinado".into()),
@@ -364,7 +383,11 @@ mod tests {
         let n = backfill_embeddings_batch(db.conn_mut(), &provider, 10).unwrap();
         assert_eq!(n, 1);
 
-        let qv = provider.embed_batch(&["contrato aluguel"]).unwrap().pop().unwrap();
+        let qv = provider
+            .embed_batch(&["contrato aluguel"])
+            .unwrap()
+            .pop()
+            .unwrap();
         let res = vector_search(db.conn(), &qv, "local-minilm-384", 5).unwrap();
         assert_eq!(res.len(), 1);
         assert_eq!(res[0].id, "whatsapp:v_1");

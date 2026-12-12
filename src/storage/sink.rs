@@ -1,20 +1,28 @@
-use std::sync::{Arc, Mutex};
 use anyhow::Result;
+use std::sync::{Arc, Mutex};
 
-use crate::index::{index_message, index_messages_batch, Database};
+use crate::index::{Database, index_message, index_messages_batch};
 use crate::models::CanonicalMessage;
-use crate::storage::{build_eml, MaildirStorage};
+use crate::storage::{MaildirStorage, build_eml};
 
 pub trait StorageSink: Send + Sync {
     fn name(&self) -> &str;
     fn is_enabled(&self) -> bool;
-    fn write_message_with_path(&self, msg: &CanonicalMessage, content_hash: &str, path: &str) -> Result<Option<String>>;
+    fn write_message_with_path(
+        &self,
+        msg: &CanonicalMessage,
+        content_hash: &str,
+        path: &str,
+    ) -> Result<Option<String>>;
 
     fn expected_path(&self, _msg: &CanonicalMessage, _content_hash: &str) -> Option<String> {
         None
     }
 
-    fn write_batch_with_paths(&self, items: &[(&CanonicalMessage, &str, &str)]) -> Result<Vec<Option<String>>> {
+    fn write_batch_with_paths(
+        &self,
+        items: &[(&CanonicalMessage, &str, &str)],
+    ) -> Result<Vec<Option<String>>> {
         let mut out = Vec::with_capacity(items.len());
         for &(msg, hash, path) in items {
             out.push(self.write_message_with_path(msg, hash, path)?);
@@ -80,7 +88,12 @@ impl StorageSink for MaildirSink {
         )
     }
 
-    fn write_message_with_path(&self, msg: &CanonicalMessage, content_hash: &str, _path: &str) -> Result<Option<String>> {
+    fn write_message_with_path(
+        &self,
+        msg: &CanonicalMessage,
+        content_hash: &str,
+        _path: &str,
+    ) -> Result<Option<String>> {
         if !self.enabled {
             return Ok(None);
         }
@@ -97,7 +110,10 @@ impl StorageSink for MaildirSink {
         Ok(Some(rel_path.to_string_lossy().to_string()))
     }
 
-    fn write_batch_with_paths(&self, items: &[(&CanonicalMessage, &str, &str)]) -> Result<Vec<Option<String>>> {
+    fn write_batch_with_paths(
+        &self,
+        items: &[(&CanonicalMessage, &str, &str)],
+    ) -> Result<Vec<Option<String>>> {
         if !self.enabled {
             return Ok(vec![None; items.len()]);
         }
@@ -110,7 +126,8 @@ impl StorageSink for MaildirSink {
         }
         // Pre-warm unique chat directories once before fanning out I/O
         for &(msg, _, _) in items {
-            self.storage.init_chat_folders(&msg.source, &msg.account, &msg.conversation_id)?;
+            self.storage
+                .init_chat_folders(&msg.source, &msg.account, &msg.conversation_id)?;
         }
         let workers = self.io_workers.min(items.len());
         let chunk_size = items.len().div_ceil(workers);
@@ -138,7 +155,10 @@ impl StorageSink for MaildirSink {
                 }));
             }
             for h in handles {
-                results.push(h.join().unwrap_or_else(|_| Err(anyhow::anyhow!("Maildir worker panicked"))));
+                results.push(
+                    h.join()
+                        .unwrap_or_else(|_| Err(anyhow::anyhow!("Maildir worker panicked"))),
+                );
             }
         });
         let mut out = Vec::with_capacity(items.len());
@@ -174,20 +194,34 @@ impl StorageSink for SqliteSink {
         self.enabled
     }
 
-    fn write_message_with_path(&self, msg: &CanonicalMessage, content_hash: &str, path: &str) -> Result<Option<String>> {
+    fn write_message_with_path(
+        &self,
+        msg: &CanonicalMessage,
+        content_hash: &str,
+        path: &str,
+    ) -> Result<Option<String>> {
         if !self.enabled {
             return Ok(None);
         }
-        let mut db = self.db.lock().map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
+        let mut db = self
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
         index_message(db.conn_mut(), msg, content_hash, path)?;
         Ok(Some(msg.id.clone()))
     }
 
-    fn write_batch_with_paths(&self, items: &[(&CanonicalMessage, &str, &str)]) -> Result<Vec<Option<String>>> {
+    fn write_batch_with_paths(
+        &self,
+        items: &[(&CanonicalMessage, &str, &str)],
+    ) -> Result<Vec<Option<String>>> {
         if !self.enabled {
             return Ok(vec![None; items.len()]);
         }
-        let mut db = self.db.lock().map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
+        let mut db = self
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock error: {}", e))?;
         index_messages_batch(db.conn_mut(), items)?;
         Ok(items.iter().map(|(m, _, _)| Some(m.id.clone())).collect())
     }
@@ -215,7 +249,11 @@ mod tests {
             conversation_id: "chat_1".into(),
             conversation_name: None,
             is_group: false,
-            sender: CanonicalParticipant { id: "u1".into(), name: None, phone_number: None },
+            sender: CanonicalParticipant {
+                id: "u1".into(),
+                name: None,
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: Utc::now(),
             body: Some("Testing sink".into()),
@@ -228,11 +266,15 @@ mod tests {
         assert_eq!(maildir_sink.name(), "my_maildir");
         assert!(maildir_sink.is_enabled());
 
-        let res_mail = maildir_sink.write_message_with_path(&msg, "hash123", "").unwrap();
+        let res_mail = maildir_sink
+            .write_message_with_path(&msg, "hash123", "")
+            .unwrap();
         assert!(res_mail.is_some());
 
         let eml_path = res_mail.unwrap();
-        let res_sql = sqlite_sink.write_message_with_path(&msg, "hash123", &eml_path).unwrap();
+        let res_sql = sqlite_sink
+            .write_message_with_path(&msg, "hash123", &eml_path)
+            .unwrap();
         assert_eq!(res_sql, Some("sink_msg_1".into()));
 
         let _ = std::fs::remove_dir_all(temp_dir);

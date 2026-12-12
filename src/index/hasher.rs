@@ -1,6 +1,6 @@
-use std::collections::HashSet;
 use anyhow::{Context, Result};
 use rusqlite::Connection;
+use std::collections::HashSet;
 
 pub fn is_hash_indexed(conn: &Connection, content_hash: &str) -> Result<bool> {
     let mut stmt = conn
@@ -25,9 +25,10 @@ pub fn load_indexed_hashes(conn: &Connection) -> Result<HashSet<String>> {
 /// Convert a hex content hash into a compact 64-bit key (8 bytes vs ~96 bytes per `String`).
 pub fn hash_to_u64_prefix(hash: &str) -> u64 {
     if hash.len() >= 16
-        && let Ok(v) = u64::from_str_radix(&hash[..16], 16) {
-            return v;
-        }
+        && let Ok(v) = u64::from_str_radix(&hash[..16], 16)
+    {
+        return v;
+    }
     let mut h: u64 = 0xcbf29ce484222325;
     for b in hash.as_bytes() {
         h ^= u64::from(*b);

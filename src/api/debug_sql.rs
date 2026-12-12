@@ -1,8 +1,8 @@
+#[cfg(any(debug_assertions, feature = "debug-tools"))]
+use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-#[cfg(any(debug_assertions, feature = "debug-tools"))]
-use axum::Json;
 #[cfg(any(debug_assertions, feature = "debug-tools"))]
 use serde::Serialize;
 
@@ -145,7 +145,9 @@ pub async fn debug_sql_plans_handler(State(state): State<AppState>) -> impl Into
             let plan = explain_query(conn, sql);
             let has_full_table_scan = plan.iter().any(|line| {
                 let up = line.to_ascii_uppercase();
-                up.contains("SCAN ") && !up.contains("USING COVERING INDEX") && !up.contains("VIRTUAL TABLE")
+                up.contains("SCAN ")
+                    && !up.contains("USING COVERING INDEX")
+                    && !up.contains("VIRTUAL TABLE")
             });
             SqlPlanEntry {
                 name: (*name).to_string(),
@@ -190,8 +192,20 @@ mod tests {
         cfg.observability.debug_sql_explain = false;
         cfg.observability.prometheus_enabled = false;
         let state_off = AppState::new(db, std::env::temp_dir(), cfg);
-        assert_eq!(debug_sql_plans_handler(State(state_off.clone())).await.into_response().status(), StatusCode::NOT_FOUND);
-        assert_eq!(prometheus_metrics_handler(State(state_off)).await.into_response().status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            debug_sql_plans_handler(State(state_off.clone()))
+                .await
+                .into_response()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            prometheus_metrics_handler(State(state_off))
+                .await
+                .into_response()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
 
         let db2 = Database::in_memory().unwrap();
         let mut cfg2 = AppConfig::default();
@@ -204,14 +218,26 @@ mod tests {
         state_on.metrics.record_cache_miss();
         state_on.metrics.set_cache_entries(2);
 
-        let resp_debug = debug_sql_plans_handler(State(state_on.clone())).await.into_response();
+        let resp_debug = debug_sql_plans_handler(State(state_on.clone()))
+            .await
+            .into_response();
         assert_eq!(resp_debug.status(), StatusCode::OK);
-        let body: serde_json::Value = serde_json::from_slice(&to_bytes(resp_debug.into_body(), usize::MAX).await.unwrap()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(resp_debug.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
         assert!(body["plans"].as_array().unwrap().len() >= 10);
 
-        let resp_prom = prometheus_metrics_handler(State(state_on)).await.into_response();
+        let resp_prom = prometheus_metrics_handler(State(state_on))
+            .await
+            .into_response();
         assert_eq!(resp_prom.status(), StatusCode::OK);
-        let prom_text = String::from_utf8(to_bytes(resp_prom.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+        let prom_text = String::from_utf8(
+            to_bytes(resp_prom.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
         assert!(prom_text.contains("mymessages_http_requests_total"));
         assert!(prom_text.contains("mymessages_http_request_duration_seconds_bucket"));
         assert!(prom_text.contains("mymessages_db_query_duration_seconds_bucket"));

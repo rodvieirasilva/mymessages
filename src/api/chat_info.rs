@@ -85,8 +85,14 @@ pub async fn get_chat_info_handler(
     if let Some((body, _)) = state.cache_get(&cache_key) {
         return Ok((
             [
-                (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
-                (axum::http::header::HeaderName::from_static("server-timing"), "cache;dur=0".to_string()),
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "application/json".to_string(),
+                ),
+                (
+                    axum::http::header::HeaderName::from_static("server-timing"),
+                    "cache;dur=0".to_string(),
+                ),
             ],
             body,
         ));
@@ -95,20 +101,38 @@ pub async fn get_chat_info_handler(
     let cache_key_bg = cache_key.clone();
     let body = tokio::task::spawn_blocking(move || {
         let db = state_bg.reader_db().lock().map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB lock error: {}", e),
+            )
         })?;
         let info = query_chat_info(db.conn(), &state_bg.config.accounts.aliases, &chat_id)?;
-        let json = serde_json::to_string(&info)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Serialize error: {}", e)))?;
+        let json = serde_json::to_string(&info).map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Serialize error: {}", e),
+            )
+        })?;
         state_bg.cache_put(cache_key_bg, json.clone(), None);
         Ok::<String, (StatusCode, String)>(json)
     })
     .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Chat info task error: {}", e)))??;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Chat info task error: {}", e),
+        )
+    })??;
     Ok((
         [
-            (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
-            (axum::http::header::HeaderName::from_static("server-timing"), "chat_info;dur=1".to_string()),
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/json".to_string(),
+            ),
+            (
+                axum::http::header::HeaderName::from_static("server-timing"),
+                "chat_info;dur=1".to_string(),
+            ),
         ],
         body,
     ))
@@ -137,7 +161,18 @@ pub fn query_chat_info(
              LEFT JOIN account_aliases aa ON aa.account_id = c.account_id
              WHERE c.id = ?1",
             [chat_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                ))
+            },
         )
         .map_err(|_| (StatusCode::NOT_FOUND, "Conversation not found".into()))?;
 
@@ -147,9 +182,15 @@ pub fn query_chat_info(
         .filter(|s| !s.is_empty())
         .or_else(|| db_alias.filter(|s| !s.trim().is_empty()));
 
-    let (total_messages, sent_messages, received_messages, messages_with_media, first_message_at, last_message_at, active_days): (
-        i64, i64, i64, i64, Option<i64>, Option<i64>, i64,
-    ) = conn
+    let (
+        total_messages,
+        sent_messages,
+        received_messages,
+        messages_with_media,
+        first_message_at,
+        last_message_at,
+        active_days,
+    ): (i64, i64, i64, i64, Option<i64>, Option<i64>, i64) = conn
         .query_row(
             "SELECT COUNT(*),
                     COALESCE(SUM(CASE WHEN is_from_me = 1 THEN 1 ELSE 0 END), 0),
@@ -159,7 +200,17 @@ pub fn query_chat_info(
                     COUNT(DISTINCT strftime('%Y-%m-%d', timestamp, 'unixepoch'))
              FROM messages WHERE conversation_id = ?1",
             [&chat_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            },
         )
         .unwrap_or((0, 0, 0, 0, None, None, 0));
 
@@ -187,7 +238,12 @@ pub fn query_chat_info(
              FROM messages WHERE conversation_id = ?1
              GROUP BY d ORDER BY cnt DESC LIMIT 1",
             [&chat_id],
-            |r| Ok(BusiestDay { date: r.get(0)?, count: r.get(1)? }),
+            |r| {
+                Ok(BusiestDay {
+                    date: r.get(0)?,
+                    count: r.get(1)?,
+                })
+            },
         )
         .ok();
 
@@ -230,7 +286,10 @@ pub fn query_chat_info(
         )
         .and_then(|mut s| {
             let rows = s.query_map([&chat_id], |r| {
-                Ok(MediaTypeStat { media_type: r.get(0)?, count: r.get(1)? })
+                Ok(MediaTypeStat {
+                    media_type: r.get(0)?,
+                    count: r.get(1)?,
+                })
             })?;
             Ok(rows.flatten().collect())
         })
@@ -240,29 +299,41 @@ pub fn query_chat_info(
     if let Ok(mut s) = conn.prepare(
         "SELECT CAST(strftime('%H', timestamp, 'unixepoch') AS INTEGER) AS h, COUNT(*)
          FROM messages WHERE conversation_id = ?1 GROUP BY h",
-    )
-        && let Ok(rows) = s.query_map([&chat_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))) {
-            for (h, c) in rows.flatten() {
-                if (0..24).contains(&h) {
-                    hour_counts[h as usize] = c;
-                }
+    ) && let Ok(rows) = s.query_map([&chat_id], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+    }) {
+        for (h, c) in rows.flatten() {
+            if (0..24).contains(&h) {
+                hour_counts[h as usize] = c;
             }
         }
-    let by_hour = (0..24).map(|h| HourBucket { hour: h as i64, count: hour_counts[h] }).collect();
+    }
+    let by_hour = (0..24)
+        .map(|h| HourBucket {
+            hour: h as i64,
+            count: hour_counts[h],
+        })
+        .collect();
 
     let mut wd_counts = [0i64; 7];
     if let Ok(mut s) = conn.prepare(
         "SELECT CAST(strftime('%w', timestamp, 'unixepoch') AS INTEGER) AS w, COUNT(*)
          FROM messages WHERE conversation_id = ?1 GROUP BY w",
-    )
-        && let Ok(rows) = s.query_map([&chat_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))) {
-            for (w, c) in rows.flatten() {
-                if (0..7).contains(&w) {
-                    wd_counts[w as usize] = c;
-                }
+    ) && let Ok(rows) = s.query_map([&chat_id], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+    }) {
+        for (w, c) in rows.flatten() {
+            if (0..7).contains(&w) {
+                wd_counts[w as usize] = c;
             }
         }
-    let by_weekday = (0..7).map(|w| WeekdayBucket { weekday: w as i64, count: wd_counts[w] }).collect();
+    }
+    let by_weekday = (0..7)
+        .map(|w| WeekdayBucket {
+            weekday: w as i64,
+            count: wd_counts[w],
+        })
+        .collect();
 
     let mut monthly_activity: Vec<MonthlyActivityPoint> = conn
         .prepare(
@@ -275,7 +346,12 @@ pub fn query_chat_info(
         )
         .and_then(|mut s| {
             let rows = s.query_map([&chat_id], |r| {
-                Ok(MonthlyActivityPoint { month: r.get(0)?, sent: r.get(1)?, received: r.get(2)?, total: r.get(3)? })
+                Ok(MonthlyActivityPoint {
+                    month: r.get(0)?,
+                    sent: r.get(1)?,
+                    received: r.get(2)?,
+                    total: r.get(3)?,
+                })
             })?;
             Ok(rows.flatten().collect())
         })

@@ -1,25 +1,31 @@
 pub mod adapters;
 pub mod credentials;
 
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
 
 pub use adapters::{
     AdaptersConfig, EvolutionAdapterConfig, FolderAdapterConfig, HistorySyncConfig,
     TelegramAdapterConfig, UbackAdapterConfig, WahaAdapterConfig, WaxumAdapterConfig,
     WaxumSessionConfig,
 };
-pub use credentials::{expand_tilde, CredentialsStore};
+pub use credentials::{CredentialsStore, expand_tilde};
 
 fn default_update_repo() -> String {
     crate::cli::update::DEFAULT_GITHUB_REPO.to_string()
 }
-fn default_response_cache_entries() -> usize { 64 }
-fn default_update_check_timeout_seconds() -> u64 { 5 }
-fn default_update_download_timeout_seconds() -> u64 { 60 }
+fn default_response_cache_entries() -> usize {
+    64
+}
+fn default_update_check_timeout_seconds() -> u64 {
+    5
+}
+fn default_update_download_timeout_seconds() -> u64 {
+    60
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ServerConfig {
@@ -111,18 +117,42 @@ impl StorageEntry {
     }
 }
 
-fn default_batch_size() -> usize { 500 }
-fn default_parallel_threshold() -> usize { 4 }
-fn default_log_every_batches() -> usize { 5 }
-fn default_sqlite_cache_kb() -> i64 { 32_000 }
-fn default_sqlite_read_cache_kb() -> i64 { 8_000 }
-fn default_sqlite_read_pool_size() -> usize { 4 }
-fn default_sqlite_busy_timeout_ms() -> u64 { 5_000 }
-fn default_sqlite_synchronous() -> String { "NORMAL".to_string() }
-fn default_disk_sync_interval_seconds() -> u64 { 60 }
-fn default_batch_yield_ms() -> u64 { 5 }
-fn default_max_metadata_entries() -> usize { 100 }
-fn default_max_metadata_value_len() -> usize { 500 }
+fn default_batch_size() -> usize {
+    500
+}
+fn default_parallel_threshold() -> usize {
+    4
+}
+fn default_log_every_batches() -> usize {
+    5
+}
+fn default_sqlite_cache_kb() -> i64 {
+    32_000
+}
+fn default_sqlite_read_cache_kb() -> i64 {
+    8_000
+}
+fn default_sqlite_read_pool_size() -> usize {
+    4
+}
+fn default_sqlite_busy_timeout_ms() -> u64 {
+    5_000
+}
+fn default_sqlite_synchronous() -> String {
+    "NORMAL".to_string()
+}
+fn default_disk_sync_interval_seconds() -> u64 {
+    60
+}
+fn default_batch_yield_ms() -> u64 {
+    5
+}
+fn default_max_metadata_entries() -> usize {
+    100
+}
+fn default_max_metadata_value_len() -> usize {
+    500
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct IngestionConfig {
@@ -228,15 +258,33 @@ impl IngestionConfig {
     }
 }
 
-fn default_vector_provider() -> String { "local".to_string() }
-fn default_vector_model() -> String { "local-minilm-384".to_string() }
-fn default_vector_endpoint() -> String { "http://127.0.0.1:11434".to_string() }
-fn default_vector_dimensions() -> usize { 384 }
-fn default_vector_batch_size() -> usize { 64 }
-fn default_vector_backfill_interval_seconds() -> u64 { 10 }
-fn default_hybrid_weight() -> f32 { 0.5 }
-fn default_true() -> bool { true }
-fn default_languages() -> Vec<String> { vec!["pt".to_string(), "en".to_string()] }
+fn default_vector_provider() -> String {
+    "local".to_string()
+}
+fn default_vector_model() -> String {
+    "local-minilm-384".to_string()
+}
+fn default_vector_endpoint() -> String {
+    "http://127.0.0.1:11434".to_string()
+}
+fn default_vector_dimensions() -> usize {
+    384
+}
+fn default_vector_batch_size() -> usize {
+    64
+}
+fn default_vector_backfill_interval_seconds() -> u64 {
+    10
+}
+fn default_hybrid_weight() -> f32 {
+    0.5
+}
+fn default_true() -> bool {
+    true
+}
+fn default_languages() -> Vec<String> {
+    vec!["pt".to_string(), "en".to_string()]
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LanguageSearchConfig {
@@ -319,11 +367,21 @@ impl Default for VectorSearchConfig {
     }
 }
 
-fn default_fts_candidate_limit() -> usize { 500 }
-fn default_vector_top_k() -> usize { 50 }
-fn default_vector_scan_limit() -> usize { 5000 }
-fn default_global_default_limit() -> usize { 8 }
-fn default_facets_sample_limit() -> usize { 2000 }
+fn default_fts_candidate_limit() -> usize {
+    500
+}
+fn default_vector_top_k() -> usize {
+    50
+}
+fn default_vector_scan_limit() -> usize {
+    5000
+}
+fn default_global_default_limit() -> usize {
+    8
+}
+fn default_facets_sample_limit() -> usize {
+    2000
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SearchConfig {
@@ -393,7 +451,9 @@ impl IdentityMapping {
             .as_deref()
             .map(|p| {
                 let p: String = p.chars().filter(|c| c.is_ascii_digit()).collect();
-                !p.is_empty() && !digits.is_empty() && (p == digits || p.ends_with(&digits) || digits.ends_with(&p))
+                !p.is_empty()
+                    && !digits.is_empty()
+                    && (p == digits || p.ends_with(&digits) || digits.ends_with(&p))
             })
             .unwrap_or(false)
     }
@@ -416,15 +476,17 @@ impl AccountsConfig {
     /// Falls back to the first identity whose phone matches `phone_hint`, then to `upstream`.
     pub fn resolve_account(&self, upstream: &str, phone_hint: Option<&str>) -> String {
         if let Some(m) = self.identities.get(upstream)
-            && let Some(acct) = &m.account {
-                return acct.clone();
-            }
+            && let Some(acct) = &m.account
+        {
+            return acct.clone();
+        }
         if let Some(phone) = phone_hint {
             for m in self.identities.values() {
                 if let Some(acct) = &m.account
-                    && m.matches_phone(phone) {
-                        return acct.clone();
-                    }
+                    && m.matches_phone(phone)
+                {
+                    return acct.clone();
+                }
             }
         }
         upstream.to_string()
@@ -433,9 +495,10 @@ impl AccountsConfig {
     /// Canonical phone number for an upstream session/account name or raw phone/JID.
     pub fn resolve_phone(&self, upstream: &str, phone_hint: Option<&str>) -> Option<String> {
         if let Some(m) = self.identities.get(upstream)
-            && m.phone.is_some() {
-                return m.phone.clone();
-            }
+            && m.phone.is_some()
+        {
+            return m.phone.clone();
+        }
         self.resolve_contact_phone(phone_hint)
     }
 
@@ -444,15 +507,20 @@ impl AccountsConfig {
     pub fn resolve_contact_phone(&self, phone_hint: Option<&str>) -> Option<String> {
         let hint = phone_hint?;
         if let Some(m) = self.identities.values().find(|m| m.matches_phone(hint))
-            && m.phone.is_some() {
-                return m.phone.clone();
-            }
+            && m.phone.is_some()
+        {
+            return m.phone.clone();
+        }
         crate::models::canonical_phone(hint)
     }
 }
 
-fn default_slow_query_ms() -> u64 { 250 }
-fn default_max_slow_samples() -> usize { 50 }
+fn default_slow_query_ms() -> u64 {
+    250
+}
+fn default_max_slow_samples() -> usize {
+    50
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ObservabilityConfig {
@@ -551,13 +619,15 @@ impl AppConfig {
             }
         }
         if let Some(ref uback) = self.adapters.uback
-            && !uback.backup_root.as_os_str().is_empty() {
-                roots.push(expand_tilde(&uback.backup_root));
-            }
+            && !uback.backup_root.as_os_str().is_empty()
+        {
+            roots.push(expand_tilde(&uback.backup_root));
+        }
         if let Ok(env_root) = std::env::var("MYMESSAGES_UBACK_ROOT")
-            && !env_root.trim().is_empty() {
-                roots.push(expand_tilde(Path::new(env_root.trim())));
-            }
+            && !env_root.trim().is_empty()
+        {
+            roots.push(expand_tilde(Path::new(env_root.trim())));
+        }
         if let Some(waxum) = &self.adapters.waxum {
             for session in waxum.sessions.values() {
                 if let Some(dir) = &session.media_dir {
@@ -566,9 +636,10 @@ impl AppConfig {
             }
         }
         if let Some(telegram) = &self.adapters.telegram
-            && let Some(dir) = &telegram.media_dir {
-                roots.push(expand_tilde(dir));
-            }
+            && let Some(dir) = &telegram.media_dir
+        {
+            roots.push(expand_tilde(dir));
+        }
         roots
     }
 
@@ -602,15 +673,17 @@ impl AppConfig {
     pub fn load_or_default(path_opt: Option<&Path>) -> Self {
         if let Some(path) = path_opt
             && path.exists()
-                && let Ok(cfg) = Self::load_from_file(path) {
-                    return cfg;
-                }
+            && let Ok(cfg) = Self::load_from_file(path)
+        {
+            return cfg;
+        }
 
         let default_path = Path::new("mymessages.toml");
         if default_path.exists()
-            && let Ok(cfg) = Self::load_from_file(default_path) {
-                return cfg;
-            }
+            && let Ok(cfg) = Self::load_from_file(default_path)
+        {
+            return cfg;
+        }
 
         Self::default()
     }

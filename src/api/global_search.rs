@@ -1,12 +1,12 @@
+use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::api::people::PersonSummary;
-use crate::api::search_facets::{compute_search_facets_with_limit, SearchFacetsResponse};
+use crate::api::search_facets::{SearchFacetsResponse, compute_search_facets_with_limit};
 use crate::api::state::AppState;
 use crate::index::fts::attach_context_windows;
 use crate::index::search_models::effective_search_config;
@@ -75,7 +75,10 @@ pub async fn global_search_handler(
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let resp = tokio::task::spawn_blocking(move || {
         let db = state.reader_db().lock().map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB lock error: {}", e),
+            )
         })?;
         let conn = db.conn();
         let default_lim = state.config.search.global_default_limit.clamp(1, 50);
@@ -104,7 +107,12 @@ pub async fn global_search_handler(
             &state.config.accounts.groups,
             &mut compiled,
         )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Account scope error: {}", e)))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Account scope error: {}", e),
+            )
+        })?;
         let acct_json = crate::index::account_ids_json(compiled.account_ids.as_deref());
         let search_cfg = effective_search_config(
             &state.config.search,
@@ -133,7 +141,11 @@ pub async fn global_search_handler(
         }
 
         let clean_q = q.query.trim();
-        let query_opt = if clean_q.is_empty() { None } else { Some(clean_q) };
+        let query_opt = if clean_q.is_empty() {
+            None
+        } else {
+            Some(clean_q)
+        };
         let (chats, _) = crate::index::list_chats_paginated(
             conn,
             q.source.as_deref(),
@@ -194,7 +206,9 @@ pub async fn global_search_handler(
             .unwrap_or_default();
 
         let facets = if q.include_facets.unwrap_or(false) {
-            let lim = q.facets_sample_limit.unwrap_or(state.config.search.facets_sample_limit);
+            let lim = q
+                .facets_sample_limit
+                .unwrap_or(state.config.search.facets_sample_limit);
             compute_search_facets_with_limit(conn, &compiled, lim).ok()
         } else {
             None
@@ -208,7 +222,12 @@ pub async fn global_search_handler(
         })
     })
     .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Global search task error: {}", e)))??;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Global search task error: {}", e),
+        )
+    })??;
 
     Ok(Json(resp))
 }
@@ -217,7 +236,7 @@ pub async fn global_search_handler(
 mod tests {
     use super::*;
     use crate::config::AppConfig;
-    use crate::index::{index_message, Database};
+    use crate::index::{Database, index_message};
     use crate::models::{CanonicalMessage, CanonicalParticipant};
     use axum::body::to_bytes;
     use chrono::Utc;
@@ -232,7 +251,11 @@ mod tests {
             conversation_id: "c1".into(),
             conversation_name: Some("Alice Chat".into()),
             is_group: false,
-            sender: CanonicalParticipant { id: "alice".into(), name: Some("Alice".into()), phone_number: None },
+            sender: CanonicalParticipant {
+                id: "alice".into(),
+                name: Some("Alice".into()),
+                phone_number: None,
+            },
             recipients: vec![],
             timestamp: Utc::now(),
             body: Some("hello Alice test".into()),

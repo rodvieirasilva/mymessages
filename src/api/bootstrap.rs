@@ -6,7 +6,9 @@ use utoipa::ToSchema;
 
 use crate::api::state::{AppState, IngestionStatus};
 use crate::cli::update::UpdateStatus;
-use crate::index::{build_account_tree, list_accounts_with_aliases, AccountSummary, AccountTreeNode};
+use crate::index::{
+    AccountSummary, AccountTreeNode, build_account_tree, list_accounts_with_aliases,
+};
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct BootstrapResponse {
@@ -45,20 +47,30 @@ pub async fn bootstrap_handler(
         .unwrap_or_else(|_| UpdateStatus::current_only(&state.config.server.update_repo));
 
     if let Some((cached_json, _)) = state.cache_get("bootstrap")
-        && let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&cached_json) {
-            val["ingestion"] = serde_json::to_value(&ingestion).unwrap_or_default();
-            val["update"] = serde_json::to_value(&update).unwrap_or_default();
-            if let Ok(body) = serde_json::to_string(&val) {
-                return Ok(([(axum::http::header::CONTENT_TYPE, "application/json")], body));
-            }
+        && let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&cached_json)
+    {
+        val["ingestion"] = serde_json::to_value(&ingestion).unwrap_or_default();
+        val["update"] = serde_json::to_value(&update).unwrap_or_default();
+        if let Ok(body) = serde_json::to_string(&val) {
+            return Ok((
+                [(axum::http::header::CONTENT_TYPE, "application/json")],
+                body,
+            ));
         }
+    }
 
     let db = state.reader_db().lock().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("DB lock error: {}", e))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("DB lock error: {}", e),
+        )
     })?;
     let accounts =
         list_accounts_with_aliases(db.conn(), &state.config.accounts.aliases).map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to list accounts: {}", e))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to list accounts: {}", e),
+            )
         })?;
     let tree = build_account_tree(
         db.conn(),
@@ -66,7 +78,10 @@ pub async fn bootstrap_handler(
         &state.config.accounts.groups,
     )
     .map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to build account tree: {}", e))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to build account tree: {}", e),
+        )
     })?;
 
     let payload = BootstrapResponse {
@@ -81,7 +96,10 @@ pub async fn bootstrap_handler(
     };
     let body = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
     state.cache_put("bootstrap".into(), body.clone(), None);
-    Ok(([(axum::http::header::CONTENT_TYPE, "application/json")], body))
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        body,
+    ))
 }
 
 #[cfg(test)]
@@ -95,7 +113,10 @@ mod tests {
     async fn test_bootstrap_handler() {
         let db = Database::in_memory().unwrap();
         let state = AppState::new(db, std::env::temp_dir(), AppConfig::default());
-        let resp = bootstrap_handler(State(state)).await.unwrap().into_response();
+        let resp = bootstrap_handler(State(state))
+            .await
+            .unwrap()
+            .into_response();
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();

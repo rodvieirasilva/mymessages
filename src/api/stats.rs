@@ -1,7 +1,7 @@
+use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -141,7 +141,10 @@ pub async fn stats_handler(
         return (
             [
                 (axum::http::header::CONTENT_TYPE, "application/json"),
-                (axum::http::header::HeaderName::from_static("server-timing"), "cache;dur=0"),
+                (
+                    axum::http::header::HeaderName::from_static("server-timing"),
+                    "cache;dur=0",
+                ),
             ],
             body,
         )
@@ -151,21 +154,37 @@ pub async fn stats_handler(
     let state_bg = state.clone();
     let cache_key_bg = cache_key.clone();
     let res = tokio::task::spawn_blocking(move || {
-        compute_stats_blocking(&state_bg, &query, include_activity, activity_limit, &cache_key_bg)
+        compute_stats_blocking(
+            &state_bg,
+            &query,
+            include_activity,
+            activity_limit,
+            &cache_key_bg,
+        )
     })
     .await;
 
     match res {
         Ok(Ok((body, server_timing))) => (
             [
-                (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
-                (axum::http::header::HeaderName::from_static("server-timing"), server_timing),
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "application/json".to_string(),
+                ),
+                (
+                    axum::http::header::HeaderName::from_static("server-timing"),
+                    server_timing,
+                ),
             ],
             body,
         )
             .into_response(),
         Ok(Err(msg)) => (StatusCode::INTERNAL_SERVER_ERROR, msg).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Stats task failed: {}", e)).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Stats task failed: {}", e),
+        )
+            .into_response(),
     }
 }
 
@@ -177,7 +196,10 @@ fn compute_stats_blocking(
     cache_key: &str,
 ) -> Result<(String, String), String> {
     let t_total = std::time::Instant::now();
-    let guard = state.reader_db().lock().map_err(|_| "DB lock failed".to_string())?;
+    let guard = state
+        .reader_db()
+        .lock()
+        .map_err(|_| "DB lock failed".to_string())?;
     let conn = guard.conn();
 
     let scope_ids = crate::index::resolve_account_scope(
@@ -198,7 +220,8 @@ fn compute_stats_blocking(
     // 1. Single-pass per-(account, source) scan -> derives accounts, sources, totals, sent/received, media msgs, min/max ts
     let t_acct = std::time::Instant::now();
     let mut accounts = Vec::new();
-    let mut src_map: std::collections::BTreeMap<String, (i64, i64)> = std::collections::BTreeMap::new();
+    let mut src_map: std::collections::BTreeMap<String, (i64, i64)> =
+        std::collections::BTreeMap::new();
     let mut total_messages: i64 = 0;
     let mut total_chats: i64 = 0;
     let mut sent_messages: i64 = 0;
@@ -221,56 +244,65 @@ fn compute_stats_blocking(
          WHERE (?1 IS NULL OR cs.account_id IN (SELECT value FROM json_each(?1)))
          GROUP BY cs.account_id, cs.source_id
          ORDER BY total DESC",
-    )
-        && let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, Option<String>>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, i64>(3)?,
-                r.get::<_, i64>(4)?,
-                r.get::<_, i64>(5)?,
-                r.get::<_, i64>(6)?,
-                r.get::<_, Option<i64>>(7)?,
-                r.get::<_, Option<i64>>(8)?,
-                r.get::<_, i64>(9)?,
-            ))
-        }) {
-            for (account_id, db_alias, source, chat_count, sent, received, with_media, min_ts, max_ts, total) in
-                rows.flatten()
-            {
-                total_messages += total;
-                total_chats += chat_count;
-                sent_messages += sent;
-                received_messages += received;
-                messages_with_media += with_media;
-                if let Some(ts) = min_ts {
-                    oldest_timestamp = Some(oldest_timestamp.map_or(ts, |cur| cur.min(ts)));
-                }
-                if let Some(ts) = max_ts {
-                    newest_timestamp = Some(newest_timestamp.map_or(ts, |cur| cur.max(ts)));
-                }
-                let entry = src_map.entry(source.clone()).or_insert((0, 0));
-                entry.0 += total;
-                entry.1 += chat_count;
-                let cfg_alias = state
-                    .config
-                    .accounts
-                    .aliases
-                    .get(&account_id)
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty());
-                accounts.push(AccountStats {
-                    account: account_id,
-                    account_alias: cfg_alias.or_else(|| db_alias.filter(|s| !s.trim().is_empty())),
-                    source,
-                    chat_count,
-                    sent_count: sent,
-                    received_count: received,
-                    total_count: total,
-                });
+    ) && let Ok(rows) = stmt.query_map(rusqlite::params![acct], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, i64>(4)?,
+            r.get::<_, i64>(5)?,
+            r.get::<_, i64>(6)?,
+            r.get::<_, Option<i64>>(7)?,
+            r.get::<_, Option<i64>>(8)?,
+            r.get::<_, i64>(9)?,
+        ))
+    }) {
+        for (
+            account_id,
+            db_alias,
+            source,
+            chat_count,
+            sent,
+            received,
+            with_media,
+            min_ts,
+            max_ts,
+            total,
+        ) in rows.flatten()
+        {
+            total_messages += total;
+            total_chats += chat_count;
+            sent_messages += sent;
+            received_messages += received;
+            messages_with_media += with_media;
+            if let Some(ts) = min_ts {
+                oldest_timestamp = Some(oldest_timestamp.map_or(ts, |cur| cur.min(ts)));
             }
+            if let Some(ts) = max_ts {
+                newest_timestamp = Some(newest_timestamp.map_or(ts, |cur| cur.max(ts)));
+            }
+            let entry = src_map.entry(source.clone()).or_insert((0, 0));
+            entry.0 += total;
+            entry.1 += chat_count;
+            let cfg_alias = state
+                .config
+                .accounts
+                .aliases
+                .get(&account_id)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            accounts.push(AccountStats {
+                account: account_id,
+                account_alias: cfg_alias.or_else(|| db_alias.filter(|s| !s.trim().is_empty())),
+                source,
+                chat_count,
+                sent_count: sent,
+                received_count: received,
+                total_count: total,
+            });
         }
+    }
     let mut sources: Vec<SourceStats> = src_map
         .into_iter()
         .map(|(source, (message_count, chat_count))| SourceStats {
@@ -316,13 +348,15 @@ fn compute_stats_blocking(
     let recent_chats: Vec<RecentChatStat> = chat_rows
         .iter()
         .take(5)
-        .map(|(id, name, source, last_message_at, message_count)| RecentChatStat {
-            id: id.clone(),
-            name: name.clone(),
-            source: source.clone(),
-            last_message_at: *last_message_at,
-            message_count: *message_count,
-        })
+        .map(
+            |(id, name, source, last_message_at, message_count)| RecentChatStat {
+                id: id.clone(),
+                name: name.clone(),
+                source: source.clone(),
+                last_message_at: *last_message_at,
+                message_count: *message_count,
+            },
+        )
         .collect();
     chat_rows.sort_by_key(|a| std::cmp::Reverse(a.4));
     let top_chats: Vec<TopChatStat> = chat_rows
@@ -346,7 +380,10 @@ fn compute_stats_blocking(
         )
         .and_then(|mut s| {
             let rows = s.query_map([], |r| {
-                Ok(MediaTypeStat { media_type: r.get(0)?, count: r.get(1)? })
+                Ok(MediaTypeStat {
+                    media_type: r.get(0)?,
+                    count: r.get(1)?,
+                })
             })?;
             Ok(rows.flatten().collect())
         })
@@ -360,7 +397,10 @@ fn compute_stats_blocking(
         )
         .and_then(|mut s| {
             let rows = s.query_map(rusqlite::params![acct], |r| {
-                Ok(MediaTypeStat { media_type: r.get(0)?, count: r.get(1)? })
+                Ok(MediaTypeStat {
+                    media_type: r.get(0)?,
+                    count: r.get(1)?,
+                })
             })?;
             Ok(rows.flatten().collect())
         })
@@ -428,23 +468,47 @@ fn compute_stats_blocking(
     let fs_path_str = fs_path_str.split('?').next().unwrap_or(fs_path_str);
     let mut db_size_bytes = std::fs::metadata(fs_path_str).map(|m| m.len()).unwrap_or(0);
     if db_size_bytes == 0 {
-        let page_count: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap_or(0);
-        let page_size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap_or(0);
+        let page_count: i64 = conn
+            .query_row("PRAGMA page_count", [], |r| r.get(0))
+            .unwrap_or(0);
+        let page_size: i64 = conn
+            .query_row("PRAGMA page_size", [], |r| r.get(0))
+            .unwrap_or(0);
         db_size_bytes = (page_count.max(0) as u64) * (page_size.max(0) as u64);
     }
 
     let total_ms = t_total.elapsed().as_millis();
-    state.metrics.observe_db_query("stats_acct_scan", acct_ms as u64);
-    state.metrics.observe_db_query("stats_conv_types", conv_ms as u64);
-    state.metrics.observe_db_query("stats_chat_ranks", chats_ms as u64);
-    state.metrics.observe_db_query("stats_attachments", att_ms as u64);
-    state.metrics.observe_db_query("stats_embeddings", emb_ms as u64);
+    state
+        .metrics
+        .observe_db_query("stats_acct_scan", acct_ms as u64);
+    state
+        .metrics
+        .observe_db_query("stats_conv_types", conv_ms as u64);
+    state
+        .metrics
+        .observe_db_query("stats_chat_ranks", chats_ms as u64);
+    state
+        .metrics
+        .observe_db_query("stats_attachments", att_ms as u64);
+    state
+        .metrics
+        .observe_db_query("stats_embeddings", emb_ms as u64);
     if include_activity {
-        state.metrics.observe_db_query("stats_activity", act_ms as u64);
+        state
+            .metrics
+            .observe_db_query("stats_activity", act_ms as u64);
     }
     tracing::info!(
         "GET /v1/stats breakdown (account={:?}, activity={}): acct_scan={}ms conv={}ms chat_ranks={}ms att={}ms emb={}ms activity={}ms total={}ms",
-        query.account, include_activity, acct_ms, conv_ms, chats_ms, att_ms, emb_ms, act_ms, total_ms
+        query.account,
+        include_activity,
+        acct_ms,
+        conv_ms,
+        chats_ms,
+        att_ms,
+        emb_ms,
+        act_ms,
+        total_ms
     );
     let server_timing = format!(
         "acct_scan;dur={}, conv;dur={}, chat_ranks;dur={}, att;dur={}, emb;dur={}, activity;dur={}",
@@ -529,7 +593,11 @@ pub async fn stats_activity_handler(
         limit
     );
     if let Some((body, _)) = state.cache_get(&cache_key) {
-        return ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response();
+        return (
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            body,
+        )
+            .into_response();
     }
 
     let guard = match state.reader_db().lock() {
@@ -556,24 +624,37 @@ pub async fn stats_activity_handler(
          LIMIT ?3",
     ) {
         Ok(s) => s,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, format!("Query error: {}", e)).into_response(),
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Query error: {}", e),
+            )
+                .into_response();
+        }
     };
 
     let mut points: Vec<MonthlyActivityPoint> = stmt
-        .query_map(rusqlite::params![acct_json.as_deref(), params.source, limit], |r| {
-            Ok(MonthlyActivityPoint {
-                month: r.get(0)?,
-                sent: r.get(1)?,
-                received: r.get(2)?,
-                total: r.get(3)?,
-            })
-        })
+        .query_map(
+            rusqlite::params![acct_json.as_deref(), params.source, limit],
+            |r| {
+                Ok(MonthlyActivityPoint {
+                    month: r.get(0)?,
+                    sent: r.get(1)?,
+                    received: r.get(2)?,
+                    total: r.get(3)?,
+                })
+            },
+        )
         .map(|rows| rows.flatten().collect())
         .unwrap_or_default();
     points.reverse();
     if let Ok(body) = serde_json::to_string(&points) {
         state.cache_put(cache_key, body.clone(), None);
-        return ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response();
+        return (
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            body,
+        )
+            .into_response();
     }
     Json(points).into_response()
 }
@@ -597,11 +678,17 @@ mod tests {
             .await
             .into_response();
         assert_eq!(resp.status(), StatusCode::OK);
-        let resp_ing = ingestion_status_handler(State(state.clone())).await.into_response();
+        let resp_ing = ingestion_status_handler(State(state.clone()))
+            .await
+            .into_response();
         assert_eq!(resp_ing.status(), StatusCode::OK);
         let resp_act = stats_activity_handler(
             State(state),
-            axum::extract::Query(ActivityQuery { account: None, source: None, limit: Some(12) }),
+            axum::extract::Query(ActivityQuery {
+                account: None,
+                source: None,
+                limit: Some(12),
+            }),
         )
         .await
         .into_response();

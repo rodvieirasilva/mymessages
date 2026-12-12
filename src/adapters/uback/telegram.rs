@@ -1,10 +1,10 @@
-use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::path::{Path, PathBuf};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use crate::models::{CanonicalAttachment, CanonicalMessage, CanonicalParticipant, MediaType};
 
@@ -65,7 +65,10 @@ pub fn read_telegram_dir(tg_root: &Path, account: &str) -> Result<Vec<CanonicalM
             .map(|s| s.to_ascii_lowercase())
             .unwrap_or_default();
 
-        if matches!(ext.as_str(), "db" | "db-wal" | "db-shm" | "sqlite" | "sqlite3") {
+        if matches!(
+            ext.as_str(),
+            "db" | "db-wal" | "db-shm" | "sqlite" | "sqlite3"
+        ) {
             continue;
         }
         let name_str = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
@@ -75,24 +78,28 @@ pub fn read_telegram_dir(tg_root: &Path, account: &str) -> Result<Vec<CanonicalM
 
         if ext == "json" {
             if let Ok(content) = fs::read_to_string(&path)
-                && let Ok(records) = serde_json::from_str::<Vec<UbackTelegramRecord>>(&content) {
-                    for (idx, rec) in records.into_iter().enumerate() {
-                        let body = rec.body.trim().to_string();
-                        if body.is_empty() {
-                            continue;
-                        }
-                        let chat_id = rec.chat_id.unwrap_or_else(|| "telegram".to_string());
-                        let ts_secs = rec
-                            .date_unixtime
-                            .or_else(|| rec.date_ms.map(|ms| if ms > 10_000_000_000 { ms / 1000 } else { ms }))
-                            .unwrap_or(0);
-                        let timestamp = DateTime::from_timestamp(ts_secs, 0).unwrap_or_else(Utc::now);
-                        let msg_id = rec
-                            .id
-                            .map(|v| format!("tg_{}", v.to_string().trim_matches('"')))
-                            .unwrap_or_else(|| format!("tg_{}_{}", ts_secs, idx));
+                && let Ok(records) = serde_json::from_str::<Vec<UbackTelegramRecord>>(&content)
+            {
+                for (idx, rec) in records.into_iter().enumerate() {
+                    let body = rec.body.trim().to_string();
+                    if body.is_empty() {
+                        continue;
+                    }
+                    let chat_id = rec.chat_id.unwrap_or_else(|| "telegram".to_string());
+                    let ts_secs = rec
+                        .date_unixtime
+                        .or_else(|| {
+                            rec.date_ms
+                                .map(|ms| if ms > 10_000_000_000 { ms / 1000 } else { ms })
+                        })
+                        .unwrap_or(0);
+                    let timestamp = DateTime::from_timestamp(ts_secs, 0).unwrap_or_else(Utc::now);
+                    let msg_id = rec
+                        .id
+                        .map(|v| format!("tg_{}", v.to_string().trim_matches('"')))
+                        .unwrap_or_else(|| format!("tg_{}_{}", ts_secs, idx));
 
-                        messages.push(CanonicalMessage {
+                    messages.push(CanonicalMessage {
                             id: msg_id,
                             source: "telegram".to_string(),
                             account: account.to_string(),
@@ -112,8 +119,8 @@ pub fn read_telegram_dir(tg_root: &Path, account: &str) -> Result<Vec<CanonicalM
                             is_from_me: rec.is_from_me,
                             raw_payload: serde_json::json!({ "uback_telegram_json": path.display().to_string() }),
                         }.tag_adapter("uback_telegram"));
-                    }
                 }
+            }
             continue;
         }
 
@@ -185,17 +192,20 @@ fn read_telegram_sqlite(
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, Option<String>>(2)?,
             ))
-        }) {
-            for row in rows.flatten() {
-                let (id, title, chat_type) = row;
-                let name = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| id.to_string());
-                let is_group = chat_type
-                    .as_deref()
-                    .map(|t| t.contains("Group") || t.contains("Supergroup"))
-                    .unwrap_or(false);
-                chats.insert(id, (name, is_group));
-            }
+        })
+    {
+        for row in rows.flatten() {
+            let (id, title, chat_type) = row;
+            let name = title
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| id.to_string());
+            let is_group = chat_type
+                .as_deref()
+                .map(|t| t.contains("Group") || t.contains("Supergroup"))
+                .unwrap_or(false);
+            chats.insert(id, (name, is_group));
         }
+    }
 
     let mut out = Vec::new();
     let mut stmt = conn.prepare(
@@ -226,7 +236,11 @@ fn read_telegram_sqlite(
             .cloned()
             .unwrap_or_else(|| (chat_id.to_string(), false));
         let sender_id = sender_id_opt.unwrap_or_else(|| chat_id.to_string());
-        let ts_secs = if date_raw > 10_000_000_000 { date_raw / 1000 } else { date_raw };
+        let ts_secs = if date_raw > 10_000_000_000 {
+            date_raw / 1000
+        } else {
+            date_raw
+        };
         let timestamp = DateTime::from_timestamp(ts_secs, 0).unwrap_or_else(Utc::now);
 
         out.push(CanonicalMessage {
@@ -265,7 +279,9 @@ fn simple_hash(s: &str) -> String {
 }
 
 fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -277,13 +293,19 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn collect_files_with_ext(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
             collect_files_with_ext(&path, ext, out);
         } else if path.is_file()
-            && path.extension().and_then(|s| s.to_str()).map(|s| s.eq_ignore_ascii_case(ext)).unwrap_or(false)
+            && path
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.eq_ignore_ascii_case(ext))
+                .unwrap_or(false)
         {
             out.push(path);
         }
@@ -313,7 +335,11 @@ mod tests {
         drop(conn);
 
         // Duplicate delta in deltas/ should be deduplicated
-        fs::copy(&db_path, dir.join("deltas/2026/11/telegram_delta_20261123.db")).unwrap();
+        fs::copy(
+            &db_path,
+            dir.join("deltas/2026/11/telegram_delta_20261123.db"),
+        )
+        .unwrap();
 
         fs::write(
             dir.join("messages.json"),
@@ -325,7 +351,10 @@ mod tests {
         let msgs = read_telegram_dir(&dir, "acct1").unwrap();
         assert_eq!(msgs.len(), 3);
         assert!(msgs.iter().all(|m| m.source == "telegram"));
-        let delta_msg = msgs.iter().find(|m| m.body.as_deref() == Some("Hello from Telegram delta")).unwrap();
+        let delta_msg = msgs
+            .iter()
+            .find(|m| m.body.as_deref() == Some("Hello from Telegram delta"))
+            .unwrap();
         assert!(delta_msg.is_group);
         assert_eq!(delta_msg.conversation_name.as_deref(), Some("Rust Brasil"));
 
