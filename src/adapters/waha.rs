@@ -128,7 +128,7 @@ impl SourceAdapter for WahaAdapter {
             is_group,
             is_from_me: from_me,
             raw_payload: payload.clone(),
-        }))
+        }.tag_adapter("waha")))
     }
 }
 

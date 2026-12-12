@@ -53,6 +53,14 @@ pub fn parse_flexible_date(input: &str) -> Option<i64> {
     None
 }
 
+/// Like [`parse_flexible_date`], but a plain `YYYY-MM-DD` means the END of that
+/// day (23:59:59) so an inclusive upper bound covers the whole day.
+pub fn parse_end_date(input: &str) -> Option<i64> {
+    let ts = parse_flexible_date(input)?;
+    let date_only = NaiveDate::parse_from_str(input.trim(), "%Y-%m-%d").is_ok();
+    Some(if date_only { ts + 86_399 } else { ts })
+}
+
 pub fn val_to_timestamp(v: &serde_json::Value) -> Option<i64> {
     if let Some(n) = v.as_i64() {
         Some(n)
@@ -85,5 +93,9 @@ mod tests {
         assert!(parse_flexible_date("2024-01-01").is_some());
         assert!(parse_flexible_date("1710000000").is_some());
         assert!(parse_flexible_date("invalid").is_none());
+
+        let start = parse_flexible_date("2024-01-01").unwrap();
+        assert_eq!(parse_end_date("2024-01-01"), Some(start + 86_399));
+        assert_eq!(parse_end_date("1710000000"), Some(1710000000));
     }
 }

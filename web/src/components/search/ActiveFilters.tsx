@@ -46,6 +46,14 @@ export function ActiveFilters({ filters, chatLabel, senderLabel, onChange }: Act
       onClear: () => onChange({ is_from_me: undefined }),
     });
   }
+  if (filters.from_date || filters.to_date) {
+    const range = `${filters.from_date || '…'} → ${filters.to_date || '…'}`;
+    chips.push({
+      key: 'date',
+      label: `Date: ${range}`,
+      onClear: () => onChange({ from_date: undefined, to_date: undefined }),
+    });
+  }
 
   if (chips.length === 0) return null;
 
@@ -74,6 +82,8 @@ export function ActiveFilters({ filters, chatLabel, senderLabel, onChange }: Act
             media_type: undefined,
             has_media: undefined,
             is_from_me: undefined,
+            from_date: undefined,
+            to_date: undefined,
           })
         }
         className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-1.5"

@@ -35,6 +35,11 @@ impl CredentialsStore {
         Self { values }
     }
 
+    /// Look a single value up by key (env vars were merged in at load time).
+    pub fn get(&self, key: &str) -> Option<String> {
+        self.values.get(key).cloned()
+    }
+
     pub fn from_file(path: &Path) -> Result<Self> {
         let values = parse_kv_file(path)?;
         Ok(Self { values })
@@ -89,8 +94,7 @@ pub fn default_credentials_path() -> Option<PathBuf> {
             return Some(p);
         }
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    let creds = home.join(".credentials");
+    let creds = home_dir()?.join(".credentials");
     if creds.exists() {
         Some(creds)
     } else {
@@ -98,11 +102,19 @@ pub fn default_credentials_path() -> Option<PathBuf> {
     }
 }
 
+/// User home directory: `$HOME`, falling back to `%USERPROFILE%` on Windows.
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+}
+
 pub fn expand_tilde(path: &Path) -> PathBuf {
     if let Some(s) = path.to_str()
         && let Some(rest) = s.strip_prefix("~/")
-            && let Some(home) = std::env::var_os("HOME") {
-                return PathBuf::from(home).join(rest);
+            && let Some(home) = home_dir() {
+                return home.join(rest);
             }
     path.to_path_buf()
 }

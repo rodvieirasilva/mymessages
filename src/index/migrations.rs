@@ -62,6 +62,26 @@ const MIGRATIONS: &[Migration] = &[
             );
         ",
     },
+    Migration {
+        version: 11,
+        name: "011_sync_checkpoints",
+        sql: "
+            CREATE TABLE IF NOT EXISTS sync_checkpoints (
+                adapter TEXT NOT NULL,
+                scope TEXT NOT NULL,
+                cursor TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (adapter, scope)
+            );
+        ",
+    },
+    Migration {
+        version: 12,
+        name: "012_attachments_sha_index",
+        sql: "
+            CREATE INDEX IF NOT EXISTS idx_attachments_sha ON attachments(sha256);
+        ",
+    },
 ];
 
 const TIMESTAMP_TABLES: &[&str] = &[
@@ -75,6 +95,7 @@ const TIMESTAMP_TABLES: &[&str] = &[
     "message_metadata",
     "message_embeddings",
     "account_aliases",
+    "sync_checkpoints",
 ];
 
 fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {

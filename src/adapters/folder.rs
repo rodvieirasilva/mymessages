@@ -89,7 +89,7 @@ impl FolderAdapter {
             let content = fs::read_to_string(entry.path())?;
             let val: Value = serde_json::from_str(&content)?;
             if let Ok(msg) = Self::parse_message_json(&val) {
-                messages.push(msg);
+                messages.push(msg.tag_adapter("folder"));
             }
         }
 

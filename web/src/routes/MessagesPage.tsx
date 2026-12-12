@@ -33,6 +33,8 @@ export function MessagesPage({
     Boolean(filters.account) ||
     Boolean(filters.sender_id) ||
     Boolean(filters.media_type) ||
+    Boolean(filters.from_date) ||
+    Boolean(filters.to_date) ||
     filters.has_media !== undefined ||
     filters.is_from_me !== undefined;
 

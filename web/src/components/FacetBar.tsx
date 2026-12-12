@@ -1,4 +1,5 @@
 import type { AccountSummary, SearchFilters } from '../types';
+import { DateRangeRow } from './search/DateRangeRow';
 
 export interface FacetBarProps {
   filters: SearchFilters;
@@ -119,6 +120,7 @@ export function FacetBar({ filters, accounts, onChange }: FacetBarProps) {
           onChange({ is_from_me: val === undefined ? undefined : val === 'true' })
         }
       />
+      <DateRangeRow from={filters.from_date} to={filters.to_date} onChange={onChange} />
     </div>
   );
 }

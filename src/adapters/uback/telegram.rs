@@ -111,7 +111,7 @@ pub fn read_telegram_dir(tg_root: &Path, account: &str) -> Result<Vec<CanonicalM
                             reply_to_id: None,
                             is_from_me: rec.is_from_me,
                             raw_payload: serde_json::json!({ "uback_telegram_json": path.display().to_string() }),
-                        });
+                        }.tag_adapter("uback_telegram"));
                     }
                 }
             continue;
@@ -164,7 +164,7 @@ pub fn read_telegram_dir(tg_root: &Path, account: &str) -> Result<Vec<CanonicalM
             reply_to_id: None,
             is_from_me: false,
             raw_payload: serde_json::json!({ "uback_telegram_media": path.display().to_string() }),
-        });
+        }.tag_adapter("uback_telegram"));
     }
 
     Ok(messages)

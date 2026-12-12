@@ -65,7 +65,63 @@ WAHA (`devlikeapro/waha`) provides another self-hosted WhatsApp HTTP engine (sup
 
 ---
 
-## 4. UBack Adapter (WhatsApp Media & `.crypt15` Backups)
+## 4. Waxum Adapter (WhatsApp REST API gateway)
+
+[Waxum](https://waxum.imtaqin.id) is a Rust multi-session WhatsApp gateway (`Authorization: Bearer <token>`, every route under `/api/v1`). It runs on the homelab phone and pushes events to webhooks; `mymessages` also pulls recent history from it.
+
+### Ingestion Flow
+1. Waxum `POST`s to `/v1/webhook/waxum` with `{"session_id", "event": "message", "timestamp", "offline", "data": {...}}`.
+2. The adapter maps `data`:
+   - **Message ID**: `data.message_id`
+   - **Chat**: `data.chat` (`...@s.whatsapp.net` person, `...@g.us` group)
+   - **Sender**: `data.from` / `data.sender_jid` + `data.from_phone` + `data.push_name`
+   - **Timestamp**: `data.timestamp` (or `data.msg_timestamp` `YYYY-MM-DD HH:MM:SS` UTC)
+   - **Direction**: `data.is_from_me` (history rows use `direction: "in" | "out"`)
+   - **Content**: `data.text`, `data.caption`, and `data.media` (a download pointer: `direct_path`, `media_key`, `file_sha256`, `file_enc_sha256`, `file_length`, `media_type`, `mimetype`)
+3. When `download_media = true`, `mymessages` calls `POST /api/v1/sessions/{session_id}/media/download` with the pointer and stores the decrypted bytes under the session's `media_dir` (indexed as `external_path`, streamed back by `GET /v1/attachments/{id}`). `media_dir` is configured per session and should live inside that session's phone backup tree (e.g. `.../phone/<account>/waxum`) so live media sits next to UBack data and the same file is never stored twice - every configured dir is automatically an allowed media root.
+4. `status@broadcast` (and anything in `ignored_chats`) is skipped.
+
+### History Sync (pull)
+`[adapters.waxum.history]` walks `GET /api/v1/sessions/{id}/messages` page by page (newest first) using a per-session cursor stored in the `sync_checkpoints` table, stopping at `days` old or the previous cursor. Sessions can be limited with `accounts`. Webhook and history overlap is deduplicated by message id.
+
+**Cursors and the safe margin.** `sync_checkpoints` is keyed by `(adapter, scope)`: waxum keeps one cursor per session, telegram one per chat plus one for the event log (`<chat>:events`). A pass only commits its cursor after every message in it was processed, and `history.overlap` (default `20`) re-reads that many messages *behind* the cursor on the next pass. Re-reading is free: messages already captured are skipped by id/hash before any media download, so a message indexed just before a crash or a failed cursor write is picked up again instead of being lost.
+
+### Multiple sessions, multiple destinations
+Waxum hosts several sessions (several phones/numbers). Each session can be routed independently:
+
+```toml
+[adapters.waxum.sessions.bob]
+account = "phone_a"                # vault account override
+media_dir = "./data/media/bob"     # per-session media destination (required per session)
+enabled = true
+
+[adapters.waxum.sessions.second_phone]
+account = "second_account"
+media_dir = "./data/media/second_phone"
+enabled = false                       # skip this session entirely
+```
+
+The effective account is: session override → `[accounts.identities]` (session name or phone) → session id. There is no adapter-wide media dir: each session declares its own destination (falling back to `<data_dir>/media/waxum`), and every configured dir is an allowed media root so attachments stream correctly from all of them.
+
+### Webhook Registration
+With `register_webhook = true` and `webhook_base_url` set, the server ensures every waxum session has a webhook pointing at `<webhook_base_url><webhook_path>` on startup. Set `webhook_secret_env` to have deliveries HMAC-signed (`X-Webhook-Timestamp` + `X-Webhook-Signature: sha256=<hex>`); the adapter verifies it when configured.
+
+> **Public URL required:** waxum's SSRF guard (like telegram-mcp's) refuses webhook targets that resolve to private/LAN addresses, so `webhook_base_url` must be a publicly routable `http(s)` URL (e.g. a Tailscale Funnel or Cloudflare Tunnel hostname). Without one, registration logs a warning and history sync remains the working ingestion path.
+
+---
+
+## 5. Telegram Adapter (telegram-mcp)
+
+[telegram-mcp](https://github.com/chigwell/telegram-mcp) exposes a Telegram account/bot as MCP tools over Streamable HTTP (`http://telegram.home.arpa/mcp`, bearer token). `mymessages` speaks JSON-RPC 2.0 to it.
+
+### Ingestion Flow
+- **Push**: telegram-mcp's Events protocol can deliver message events to `/v1/webhook/telegram`. It only accepts **public HTTPS** callbacks, so on a LAN `https` URL the subscription is skipped and history sync is used instead. Push events carry ids only; a content-bearing payload (`text`/`media`/`sender_name`) is indexed, an id-only stub is ignored so the richer history pull is not blocked.
+- **Pull**: `[adapters.telegram.history]` calls `get_messages_after {chat_id, after_id, limit}` per chat (cursor in `sync_checkpoints`), parses the JSON records (`id`, `date`, `sender`, `text`, `media`, `out`, `reply_to`...), optionally downloads media via `download_media` (only the signed URL is fetchable remotely), and ingests with `source = "telegram"`.
+- Chats come from `history.chats`; when empty, already-indexed Telegram conversations are refreshed (bots cannot list dialogs).
+
+---
+
+## 6. UBack Adapter (WhatsApp Media & `.crypt15` Backups)
 
 `mymessages` natively supports the [UBack](https://github.com/rodvieirasilva/uback) Android backup layout for **SMS** (`snapshots/sms/`), **WhatsApp** (`whatsapp/`), **WhatsApp Business** (`whatsapp-business/`), and **Telegram** (`telegram/deltas/`, JSON exports, and media) across multiple device/account folders — **with zero media duplication**.
 
@@ -112,16 +168,31 @@ mymessages adapter run uback --path /path/to/uback/phone-backups --credentials ~
 
 ---
 
-## 5. Future Adapters
+## 7. Future Adapters
 
 Because all platform specifics stop at the adapter level, adding new platforms is straightforward:
 
 | Adapter | Source ID | Input Format | Ingestion Method |
 | :--- | :--- | :--- | :--- |
-| **Telegram** | `telegram` | JSON export or Bot Webhook | Batch CLI or HTTP Webhook |
 | **Signal** | `signal` | `signal-backup-decode` output | Batch CLI import |
 | **Discord** | `discord` | Discord Bot Gateway / Webhook | Live Webhook or Export |
 | **SMS** | `sms` | SMS Backup & Restore XML | Batch CLI import |
+
+### Account Identity Equivalence
+
+Different upstream services name the same human differently (`bob` waxum session, `sfvs` telegram account, `phone_a` phone backup). Map them once in `[accounts.identities]`:
+
+```toml
+[accounts.identities.bob]
+account = "phone_a"   # canonical vault account id
+phone = "5511999990000"    # matched against JIDs/LIDs/phone fields
+
+[accounts.identities.sfvs]
+account = "phone_a"
+phone = "5511999990000"
+```
+
+All adapters resolve the upstream session name (and phone, when the payload carries one) through this map before indexing, so the Web UI account switcher and cross-account search group the same person together.
 
 ---
 

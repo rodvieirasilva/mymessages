@@ -82,7 +82,8 @@ pub fn reindex_from_folder(
         duplicates_skipped: 0,
     };
 
-    for msg in messages {
+    for mut msg in messages {
+        msg.set_capture("import");
         let hash = msg.compute_content_hash();
         let res = pipeline.write_all(&msg, &hash)?;
         if res.db_indexed || res.eml_path.is_some() {

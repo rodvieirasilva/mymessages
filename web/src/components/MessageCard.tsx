@@ -1,6 +1,7 @@
 import { Paperclip } from 'lucide-react';
 import { getAttachmentUrl } from '../api';
 import { formatDate } from '../lib/format';
+import { linkify } from '../lib/linkify';
 import type { SearchResult } from '../types';
 import { SpaLink } from './ui/SpaLink';
 
@@ -54,7 +55,7 @@ export function MessageCard({ msg, hideViewInChat = false }: MessageCardProps) {
 
       {msg.body && (
         <div className="text-sm text-slate-900 dark:text-slate-100 whitespace-pre-wrap break-words leading-relaxed">
-          {msg.body}
+          {linkify(msg.body)}
         </div>
       )}
 

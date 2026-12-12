@@ -69,6 +69,8 @@ function readInitialFilters(storedAccount?: string): SearchFilters {
     media_type: mediaType,
     has_media: hasMediaParam !== null ? hasMediaParam === 'true' : mediaType ? true : undefined,
     is_from_me: isFromMeParam !== null ? isFromMeParam === 'true' : undefined,
+    from_date: params.get('from_date') || undefined,
+    to_date: params.get('to_date') || undefined,
   };
 }
 
@@ -194,16 +196,20 @@ function RootShell() {
     });
   };
 
-  const handleSearchSubmit = () => {
-    const q = searchInput.trim();
+  const handleSearchSubmit = (queryOverride?: string) => {
+    const q = (queryOverride ?? searchInput).trim();
     updateFilters({ query: q, chat_id: undefined });
-    void navigate({
-      to: '/search',
-      search: {
-        q: q || undefined,
-        account: filters.account,
-      } as never,
-    });
+    const search: Record<string, unknown> = {};
+    if (q) search.q = q;
+    if (filters.account) search.account = filters.account;
+    if (filters.source) search.source = filters.source;
+    if (filters.sender_id) search.sender_id = filters.sender_id;
+    if (filters.media_type) search.media_type = filters.media_type;
+    if (filters.has_media !== undefined) search.has_media = filters.has_media;
+    if (filters.is_from_me !== undefined) search.is_from_me = filters.is_from_me;
+    if (filters.from_date) search.from_date = filters.from_date;
+    if (filters.to_date) search.to_date = filters.to_date;
+    void navigate({ to: '/search', search: search as never });
   };
 
   return (
@@ -233,7 +239,11 @@ function RootShell() {
           pageTitle={pageTitle}
           searchValue={searchInput}
           onSearchChange={setSearchInput}
-          onSearchSubmit={handleSearchSubmit}
+          onSearchSubmit={() => handleSearchSubmit()}
+          onPickExample={(query) => {
+            setSearchInput(query);
+            handleSearchSubmit(query);
+          }}
           onSearchClear={() => {
             setSearchInput('');
             updateFilters({ query: '' });

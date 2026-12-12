@@ -13,6 +13,13 @@ use crate::index::{list_accounts, reindex_from_folder, reindex_from_maildir, Dat
 use crate::mcp::run_mcp_server;
 use crate::storage::{MaildirStorage, StoragePipeline};
 
+/// `true` for a real file or a SQLite URI (`file:...`, `sqlite://...`), which
+/// `Database::open` understands but `Path::exists` does not.
+fn db_path_exists(path: &std::path::Path) -> bool {
+    let raw = path.to_string_lossy();
+    path.exists() || raw.starts_with("file:") || raw.starts_with("sqlite://")
+}
+
 pub async fn execute_command(command: Commands) -> Result<()> {
     match command {
         Commands::Serve { config, port, host, data_dir, readonly } => {
@@ -47,7 +54,7 @@ pub async fn execute_command(command: Commands) -> Result<()> {
             let cfg = AppConfig::load_or_default(config.as_deref());
             let db_path = cfg.get_storage_path("sqlite")
                 .unwrap_or_else(|| PathBuf::from("./data/messages.sqlite3"));
-            if !db_path.exists() {
+            if !db_path_exists(&db_path) {
                 println!("No database found at {:?}", db_path);
                 return Ok(());
             }
@@ -175,7 +182,7 @@ pub async fn execute_command(command: Commands) -> Result<()> {
         Commands::Stats { config } => {
             let cfg = AppConfig::load_or_default(config.as_deref());
             let db_path = cfg.get_storage_path("sqlite").unwrap_or_else(|| PathBuf::from("./data/messages.sqlite3"));
-            if !db_path.exists() {
+            if !db_path_exists(&db_path) {
                 println!("No database found at {:?}", db_path);
                 return Ok(());
             }
@@ -225,7 +232,42 @@ pub async fn execute_command(command: Commands) -> Result<()> {
                 download_timeout,
             )?;
         }
+
+        Commands::RepairTimestamps { config, dry_run } => {
+            let cfg = AppConfig::load_or_default(config.as_deref());
+            let db_path = cfg
+                .get_storage_path("sqlite")
+                .unwrap_or_else(|| PathBuf::from("./data/messages.sqlite3"));
+            if !db_path_exists(&db_path) {
+                println!("No database found at {:?}", db_path);
+                return Ok(());
+            }
+            let db = Database::open(&db_path)?;
+            let bad: i64 = db.conn().query_row(
+                "SELECT count(*) FROM messages WHERE timestamp >= ?1",
+                [crate::models::message::TIMESTAMP_MS_THRESHOLD],
+                |r| r.get(0),
+            )?;
+            if dry_run {
+                println!("{} message(s) have millisecond/microsecond timestamps", bad);
+                return Ok(());
+            }
+            let micros = db.conn().execute(
+                "UPDATE messages SET timestamp = timestamp / 1000000 WHERE timestamp >= 100000000000000",
+                [],
+            )?;
+            let millis = db.conn().execute(
+                "UPDATE messages SET timestamp = timestamp / 1000 WHERE timestamp >= ?1 AND timestamp < 100000000000000",
+                [crate::models::message::TIMESTAMP_MS_THRESHOLD],
+            )?;
+            crate::index::materialized::backfill_materialized_stats(db.conn())?;
+            println!("Repaired {} message timestamp(s) ({} ms, {} us); stats rebuilt", millis + micros, millis, micros);
+        }
     }
 
     Ok(())
 }
+
+#[path = "handlers_test.rs"]
+#[cfg(test)]
+mod tests;

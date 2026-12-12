@@ -37,6 +37,7 @@ pub struct UbackAdapter {
     credentials: CredentialsStore,
     account_filter: Vec<String>,
     index_media_without_db: bool,
+    chat_names: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl UbackAdapter {
@@ -51,7 +52,17 @@ impl UbackAdapter {
             credentials,
             account_filter,
             index_media_without_db,
+            chat_names: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
+    }
+
+    /// Chat subjects (remote JID -> subject) discovered during the last scan,
+    /// for refreshing friendly conversation names without re-indexing.
+    pub fn take_chat_names(&self) -> std::collections::HashMap<String, String> {
+        self.chat_names
+            .lock()
+            .map(|mut g| std::mem::take(&mut *g))
+            .unwrap_or_default()
     }
 
     /// Discover all UBack WhatsApp & WhatsApp Business folders under `backup_root`.
@@ -169,6 +180,9 @@ impl UbackAdapter {
         summary.messages.retain(|m| {
             seen_ids.insert((m.source.clone(), m.account.clone(), m.id.clone()))
         });
+        for m in summary.messages.iter_mut() {
+            m.set_capture("backup");
+        }
 
         Ok(summary)
     }
@@ -266,6 +280,9 @@ impl UbackAdapter {
             match open_or_decrypt_db(db_file, &target.account, &self.credentials) {
                 Ok(temp_msgstore) => {
                     lid_map = msgstore::read_lid_map(temp_msgstore.path());
+                    if let Ok(mut names) = self.chat_names.lock() {
+                        names.extend(msgstore::read_chat_subjects(temp_msgstore.path()));
+                    }
                     opened_msgstore = Some(temp_msgstore);
                 }
                 Err(e) => {

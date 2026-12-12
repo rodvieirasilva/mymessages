@@ -67,3 +67,27 @@ fn test_search_and_metadata_filter() {
     let res_multi = search_messages(db.conn(), &q_multi).unwrap();
     assert_eq!(res_multi.len(), 1);
 }
+
+#[test]
+fn test_search_query_date_params_compile() {
+    use crate::index::lucene::parse_flexible_date;
+
+    let start = parse_flexible_date("2026-01-01").unwrap();
+    let q = SearchQuery {
+        from_date: Some("2026-01-01".into()),
+        to_date: Some("2026-01-02".into()),
+        ..Default::default()
+    };
+    let compiled = q.to_compiled();
+    assert_eq!(compiled.from_timestamp, Some(start));
+    // A plain date upper bound covers the whole day.
+    assert_eq!(compiled.to_timestamp, Some(start + 86_400 + 86_399));
+
+    let lucene = SearchQuery {
+        query: "after:2026-01-01 before:2026-01-02".into(),
+        ..Default::default()
+    };
+    let compiled2 = lucene.to_compiled();
+    assert_eq!(compiled2.from_timestamp, Some(start));
+    assert_eq!(compiled2.to_timestamp, Some(start + 86_400));
+}

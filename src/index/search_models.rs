@@ -24,6 +24,10 @@ pub struct SearchQuery {
     /// Comma-separated list of media types (e.g. `image,document`).
     pub media_types: Option<String>,
     pub is_from_me: Option<bool>,
+    /// Messages at or after this date (`YYYY-MM-DD`, RFC 3339, or unix seconds).
+    pub from_date: Option<String>,
+    /// Messages up to this date; a plain `YYYY-MM-DD` includes the whole day.
+    pub to_date: Option<String>,
     pub limit: Option<usize>,
     pub offset: Option<usize>,
     /// Search mode: `keyword` (default), `hybrid`, or `semantic`.
@@ -84,6 +88,8 @@ impl SearchQuery {
             media_type: self.media_type.clone(),
             media_types: parse_csv_list(self.media_types.as_deref()),
             is_from_me: self.is_from_me,
+            from_timestamp: self.from_date.as_deref().and_then(crate::index::lucene::parse_flexible_date),
+            to_timestamp: self.to_date.as_deref().and_then(crate::index::lucene::parse_end_date),
             limit: self.limit.unwrap_or(50).clamp(1, 100),
             offset: self.offset.unwrap_or(0),
             ..Default::default()

@@ -15,6 +15,21 @@ pub fn default_account() -> String {
     "default".to_string()
 }
 
+/// Normalize an upstream timestamp to unix seconds: some payloads send
+/// milliseconds (or microseconds), which otherwise land in the year 58915.
+pub fn timestamp_secs(raw: i64) -> i64 {
+    if raw.abs() >= 100_000_000_000_000 {
+        raw / 1_000_000
+    } else if raw.abs() > 10_000_000_000 {
+        raw / 1_000
+    } else {
+        raw
+    }
+}
+
+/// Threshold above which a stored timestamp is really milliseconds.
+pub const TIMESTAMP_MS_THRESHOLD: i64 = 10_000_000_000;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CanonicalMessage {
     pub id: String,
@@ -35,6 +50,23 @@ pub struct CanonicalMessage {
 }
 
 impl CanonicalMessage {
+    /// Record which ingestion adapter produced this message. The value is
+    /// indexed as `adapter` metadata (`meta.adapter:<name>` in search).
+    pub fn tag_adapter(mut self, adapter: &str) -> Self {
+        if let Some(obj) = self.raw_payload.as_object_mut() {
+            obj.entry("adapter").or_insert_with(|| serde_json::json!(adapter));
+        }
+        self
+    }
+
+    /// Record how the message was captured (`webhook`, `polling`, `backup`,
+    /// `import`), indexed as `capture` metadata (`meta.capture:webhook`).
+    pub fn set_capture(&mut self, capture: &str) {
+        if let Some(obj) = self.raw_payload.as_object_mut() {
+            obj.entry("capture").or_insert_with(|| serde_json::json!(capture));
+        }
+    }
+
     pub fn compute_content_hash(&self) -> String {
         let mut hasher = Sha256::new();
         hasher.update(self.source.as_bytes());
@@ -97,5 +129,12 @@ mod tests {
         let mut msg4 = msg1.clone();
         msg4.account = "acct_b".into();
         assert_ne!(msg1.compute_content_hash(), msg4.compute_content_hash());
+    }
+
+    #[test]
+    fn test_timestamp_secs_normalizes_units() {
+        assert_eq!(timestamp_secs(1_797_038_803), 1_797_038_803);
+        assert_eq!(timestamp_secs(1_797_038_803_000), 1_797_038_803);
+        assert_eq!(timestamp_secs(1_797_038_803_000_000), 1_797_038_803);
     }
 }

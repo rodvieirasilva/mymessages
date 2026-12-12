@@ -59,6 +59,42 @@ pub fn read_lid_map(msgstore_path: &Path) -> HashMap<String, String> {
     map
 }
 
+/// Read `chat.subject` keyed by remote JID so pollers can refresh friendly
+/// conversation names without re-indexing messages.
+pub fn read_chat_subjects(msgstore_path: &Path) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let Ok(conn) = Connection::open_with_flags(msgstore_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return map;
+    };
+    if !table_exists(&conn, "chat") {
+        return map;
+    }
+    let join = if column_exists(&conn, "chat", "jid_row_id") && table_exists(&conn, "jid") {
+        "LEFT JOIN jid j ON j._id = c.jid_row_id"
+    } else if column_exists(&conn, "chat", "key_remote_jid") {
+        ""
+    } else {
+        return map;
+    };
+    let select_jid = if join.is_empty() { "c.key_remote_jid" } else { "j.raw_string" };
+    let sql = format!(
+        "SELECT {select_jid}, c.subject FROM chat c {join}
+         WHERE c.subject IS NOT NULL AND c.subject != ''"
+    );
+    let Ok(mut stmt) = conn.prepare(&sql) else { return map };
+    let Ok(rows) = stmt.query_map([], |r| {
+        Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
+    }) else {
+        return map;
+    };
+    for (jid, subject) in rows.flatten() {
+        if let Some(jid) = jid.filter(|j| !j.is_empty()) {
+            map.insert(jid, subject);
+        }
+    }
+    map
+}
+
 pub fn read_msgstore(
     msgstore_path: &Path,
     account: &str,

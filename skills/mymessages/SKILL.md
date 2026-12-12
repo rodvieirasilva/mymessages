@@ -121,6 +121,7 @@ Query parameters (all optional; `[search]` in `mymessages.toml` sets UI/default 
 - `has_media`: `true` or `false`
 - `media_type` / `media_types`: Single media type or comma-separated list (`image,document`)
 - `is_from_me`: `true` (outgoing) or `false` (incoming)
+- `from_date` / `to_date`: Date bounds (`YYYY-MM-DD`, RFC 3339 or unix seconds; a plain `to_date` includes the whole day) - same as `after:` / `before:` in the query string
 - `mode`: `keyword` (default FTS5), `hybrid` (FTS5 + vector RRF), or `semantic` (pure vector)
 - `fts_candidate_limit`: Per-request override for max FTS5 candidates (default: 500)
 - `vector_top_k`: Per-request override for vector top-K results (default: 50)

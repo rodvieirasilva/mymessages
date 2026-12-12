@@ -35,6 +35,31 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
                 println!("   - Accounts Filter:    {:?}", uback_cfg.accounts);
                 println!("   - Keys Configured:    {:?}", creds.whatsapp_accounts());
             }
+            if let Some(waxum_cfg) = &cfg.adapters.waxum {
+                println!("5. Waxum Adapter (WhatsApp API gateway):");
+                println!("   - Enabled:            {}", waxum_cfg.enabled);
+                println!("   - API URL:            {}", waxum_cfg.api_url);
+                println!("   - Webhook Path:       {}", waxum_cfg.webhook_path);
+                println!("   - History Sync:       {} ({} days, batch {})", waxum_cfg.history.enabled, waxum_cfg.history.days, waxum_cfg.history.batch_size);
+                for (session, sc) in &waxum_cfg.sessions {
+                    println!(
+                        "   - Session '{}': account={:?} media_dir={:?} enabled={}",
+                        session,
+                        sc.account,
+                        sc.media_dir,
+                        sc.enabled.unwrap_or(true)
+                    );
+                }
+            }
+            if let Some(tg_cfg) = &cfg.adapters.telegram {
+                println!("6. Telegram Adapter (telegram-mcp):");
+                println!("   - Enabled:            {}", tg_cfg.enabled);
+                println!("   - MCP URL:            {}", tg_cfg.mcp_url);
+                println!("   - Webhook Path:       {}", tg_cfg.webhook_path);
+                println!("   - History Sync:       {} ({} days, batch {})", tg_cfg.history.enabled, tg_cfg.history.days, tg_cfg.history.batch_size);
+                println!("   - Chats:              {:?}", tg_cfg.history.chats);
+                println!("   - Media Dir:          {:?}", tg_cfg.media_dir);
+            }
         }
         AdapterCommands::Run {
             name,
@@ -120,6 +145,19 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
                     "UBack sync complete: accounts={:?}, indexed={}, duplicates_skipped={}",
                     summary.accounts_scanned, newly_indexed, skipped
                 );
+            } else if name == "waxum" || name == "telegram" {
+                let cli_db = Database::open(&db_path)?;
+                let state = crate::api::state::AppState::new(cli_db, base_data_dir.clone(), cfg.clone());
+                let n = if name == "waxum" {
+                    let mut waxum_cfg = cfg.adapters.waxum.clone().unwrap_or_default();
+                    waxum_cfg.history.enabled = true;
+                    crate::sync::waxum_sync::run_waxum_history_pass(&state, &waxum_cfg, &cfg.accounts)?
+                } else {
+                    let mut tg_cfg = cfg.adapters.telegram.clone().unwrap_or_default();
+                    tg_cfg.history.enabled = true;
+                    crate::sync::telegram_mcp_sync::run_telegram_history_pass(&state, &tg_cfg, &cfg.accounts)?
+                };
+                println!("{} history sync indexed {} messages.", name, n);
             } else {
                 println!("Adapter '{}' is an event-driven webhook adapter. Start with 'serve' to receive webhooks.", name);
             }
@@ -127,3 +165,7 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
     }
     Ok(())
 }
+
+#[path = "adapter_cmd_test.rs"]
+#[cfg(test)]
+mod tests;

@@ -28,6 +28,8 @@ use crate::index::{SearchQuery, SearchRequest, SearchResult};
         ("media_type" = Option<String>, Query, description = "Filter by media type (image, audio, video, document)"),
         ("media_types" = Option<String>, Query, description = "Comma-separated list of media types"),
         ("is_from_me" = Option<bool>, Query, description = "Filter by outgoing (true) or incoming (false)"),
+        ("from_date" = Option<String>, Query, description = "Messages on/after this date (YYYY-MM-DD, RFC 3339 or unix seconds)"),
+        ("to_date" = Option<String>, Query, description = "Messages up to this date (YYYY-MM-DD includes the whole day)"),
         ("mode" = Option<String>, Query, description = "Search mode: keyword (default), hybrid, or semantic"),
         ("fts_candidate_limit" = Option<usize>, Query, description = "Per-request override for max FTS5 candidates"),
         ("vector_top_k" = Option<usize>, Query, description = "Per-request override for vector top-K results"),

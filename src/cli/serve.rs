@@ -19,6 +19,22 @@ pub async fn run_serve_command(
     data_dir: Option<PathBuf>,
     readonly: bool,
 ) -> Result<()> {
+    run_serve_command_with_shutdown(config, port, host, data_dir, readonly, shutdown_signal()).await
+}
+
+/// Same as [`run_serve_command`] but with an injectable shutdown future (tests,
+/// embedders). Resolves after the HTTP server stops and storage is flushed.
+pub async fn run_serve_command_with_shutdown<F>(
+    config: Option<PathBuf>,
+    port: Option<u16>,
+    host: Option<String>,
+    data_dir: Option<PathBuf>,
+    readonly: bool,
+    shutdown: F,
+) -> Result<()>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
     let t_start = std::time::Instant::now();
     let mut cfg = AppConfig::load_or_default(config.as_deref());
     if let Some(h) = host { cfg.server.host = h; }
@@ -118,6 +134,8 @@ pub async fn run_serve_command(
                     info!("Server running in READ-ONLY mode: all ingestion pollers, webhooks, and background embeddings are disabled.");
                 } else {
                     spawn_uback_poller(state.clone());
+                    crate::cli::history_poller::spawn_history_sync_pollers(state.clone());
+                    crate::cli::history_poller::spawn_webhook_registration(state.clone());
                     if state.config.ingestion.memory_mode {
                         spawn_disk_sync_worker(state.clone());
                     }
@@ -237,7 +255,7 @@ pub async fn run_serve_command(
     });
 
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(shutdown)
         .await?;
 
     info!("Shutting down cleanly: persisting SQLite DB and cleaning temp files...");
@@ -459,3 +477,7 @@ mod tests {
         assert!(!tmp.exists());
     }
 }
+
+#[path = "serve_test.rs"]
+#[cfg(test)]
+mod lifecycle_tests;

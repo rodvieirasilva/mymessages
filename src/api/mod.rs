@@ -26,6 +26,7 @@ use axum::routing::{any, get, post};
 use axum::Router;
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
+use tower_http::limit::RequestBodyLimitLayer;
 
 pub use state::AppState;
 
@@ -78,7 +79,9 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .route("/debug/sql-plans", get(debug_sql::debug_sql_plans_handler))
         .route("/mcp", post(mcp::mcp_http_handler))
         .route("/webhook/evolution", post(webhook::evolution_webhook_handler))
-        .route("/webhook/waha", post(webhook::waha_webhook_handler));
+        .route("/webhook/waha", post(webhook::waha_webhook_handler))
+        .route("/webhook/waxum", post(webhook::waxum_webhook_handler))
+        .route("/webhook/telegram", post(webhook::telegram_webhook_handler));
 
     let app = Router::new()
         .route("/health", get(health::health_handler))
@@ -86,6 +89,8 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .route("/metrics", get(metrics::prometheus_metrics_handler))
         .nest("/v1", api_routes.clone())
         .nest("/api/v1", api_routes)
+        // Webhook media payloads (base64) can be large; cap everything at 32 MiB.
+        .layer(RequestBodyLimitLayer::new(32 * 1024 * 1024))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             timing::api_timing_middleware,

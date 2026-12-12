@@ -226,6 +226,40 @@ mod tests {
     }
 
     #[test]
+    fn test_http_embedding_providers_ollama_and_openai() {
+        use crate::sync::test_http::TestHttpServer;
+        let server = TestHttpServer::spawn(|_method, path, body| {
+            let req: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            match path {
+                "/api/embed" => {
+                    assert_eq!(req["model"], "nomic");
+                    (200, serde_json::json!({"embeddings": [[3.0, 4.0], [0.0, 2.0]]}).to_string())
+                }
+                "/v1/embeddings" => (
+                    200,
+                    serde_json::json!({"data": [{"embedding": [1.0, 1.0]}]}).to_string(),
+                ),
+                _ => (404, "{}".to_string()),
+            }
+        });
+
+        let ollama = OllamaEmbeddingProvider::new(&server.base_url, "nomic", 2);
+        let vectors = ollama.embed_batch(&["a", "b"]).unwrap();
+        assert_eq!(vectors.len(), 2);
+        assert!((vectors[0][0] - 0.6).abs() < 1e-5 && (vectors[0][1] - 0.8).abs() < 1e-5);
+        assert!(ollama.embed_batch(&[]).unwrap().is_empty());
+
+        let openai = OpenAiEmbeddingProvider::new(&server.base_url, "text-embedding", 2, None);
+        let v = openai.embed_batch(&["x"]).unwrap();
+        assert_eq!(v.len(), 1);
+        assert!((v[0][0] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
+        assert!(openai.embed_batch(&[]).unwrap().is_empty());
+
+        let unreachable = OllamaEmbeddingProvider::new(format!("{}/nope", server.base_url), "m", 2);
+        assert!(unreachable.embed_batch(&["x"]).is_err());
+    }
+
+    #[test]
     fn test_create_embedding_provider_factory() {
         let mut cfg = VectorSearchConfig::default();
         assert!(create_embedding_provider(&cfg).unwrap().is_none());

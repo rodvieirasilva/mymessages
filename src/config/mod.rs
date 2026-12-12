@@ -8,8 +8,9 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 pub use adapters::{
-    AdaptersConfig, EvolutionAdapterConfig, FolderAdapterConfig, UbackAdapterConfig,
-    WahaAdapterConfig,
+    AdaptersConfig, EvolutionAdapterConfig, FolderAdapterConfig, HistorySyncConfig,
+    TelegramAdapterConfig, UbackAdapterConfig, WahaAdapterConfig, WaxumAdapterConfig,
+    WaxumSessionConfig,
 };
 pub use credentials::{expand_tilde, CredentialsStore};
 
@@ -367,11 +368,79 @@ pub struct AccountGroupConfig {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IdentityMapping {
+    /// Canonical mymessages account id this upstream session/account is stored under.
+    #[serde(default)]
+    pub account: Option<String>,
+    /// Phone number (E.164 digits) that identifies the same person across platforms.
+    #[serde(default)]
+    pub phone: Option<String>,
+}
+
+impl IdentityMapping {
+    /// True when `raw` matches this mapping's phone (digits only, ignoring `+`/spaces).
+    pub fn matches_phone(&self, raw: &str) -> bool {
+        let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+        self.phone
+            .as_deref()
+            .map(|p| {
+                let p: String = p.chars().filter(|c| c.is_ascii_digit()).collect();
+                !p.is_empty() && !digits.is_empty() && (p == digits || p.ends_with(&digits) || digits.ends_with(&p))
+            })
+            .unwrap_or(false)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AccountsConfig {
     #[serde(default)]
     pub aliases: BTreeMap<String, String>,
     #[serde(default)]
     pub groups: Vec<AccountGroupConfig>,
+    /// Cross-platform identity equivalence, e.g. `bob = { account = "phone_a", phone = "5511999990000" }`.
+    /// Keys are upstream session/account names (waxum session, telegram account, JID, LID...).
+    #[serde(default)]
+    pub identities: BTreeMap<String, IdentityMapping>,
+}
+
+impl AccountsConfig {
+    /// Canonical account id for an upstream session/account name.
+    /// Falls back to the first identity whose phone matches `phone_hint`, then to `upstream`.
+    pub fn resolve_account(&self, upstream: &str, phone_hint: Option<&str>) -> String {
+        if let Some(m) = self.identities.get(upstream)
+            && let Some(acct) = &m.account {
+                return acct.clone();
+            }
+        if let Some(phone) = phone_hint {
+            for m in self.identities.values() {
+                if let Some(acct) = &m.account
+                    && m.matches_phone(phone) {
+                        return acct.clone();
+                    }
+            }
+        }
+        upstream.to_string()
+    }
+
+    /// Canonical phone number for an upstream session/account name or raw phone/JID.
+    pub fn resolve_phone(&self, upstream: &str, phone_hint: Option<&str>) -> Option<String> {
+        if let Some(m) = self.identities.get(upstream)
+            && m.phone.is_some() {
+                return m.phone.clone();
+            }
+        self.resolve_contact_phone(phone_hint)
+    }
+
+    /// Canonical phone for a *contact* (never the session's own number):
+    /// matches a known identity by phone suffix, else normalizes the digits.
+    pub fn resolve_contact_phone(&self, phone_hint: Option<&str>) -> Option<String> {
+        let hint = phone_hint?;
+        if let Some(m) = self.identities.values().find(|m| m.matches_phone(hint))
+            && m.phone.is_some() {
+                return m.phone.clone();
+            }
+        crate::models::canonical_phone(hint)
+    }
 }
 
 fn default_slow_query_ms() -> u64 { 250 }
@@ -406,8 +475,10 @@ impl Default for ObservabilityConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppConfig {
+    #[serde(default)]
     pub server: ServerConfig,
     pub storages: Vec<StorageEntry>,
+    #[serde(default)]
     pub adapters: AdaptersConfig,
     #[serde(default)]
     pub accounts: AccountsConfig,
@@ -478,6 +549,17 @@ impl AppConfig {
         if let Ok(env_root) = std::env::var("MYMESSAGES_UBACK_ROOT")
             && !env_root.trim().is_empty() {
                 roots.push(expand_tilde(Path::new(env_root.trim())));
+            }
+        if let Some(waxum) = &self.adapters.waxum {
+            for session in waxum.sessions.values() {
+                if let Some(dir) = &session.media_dir {
+                    roots.push(expand_tilde(dir));
+                }
+            }
+        }
+        if let Some(telegram) = &self.adapters.telegram
+            && let Some(dir) = &telegram.media_dir {
+                roots.push(expand_tilde(dir));
             }
         roots
     }

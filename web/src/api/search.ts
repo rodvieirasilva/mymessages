@@ -21,6 +21,8 @@ function buildSearchParams(
   if (filters.media_type) params.set('media_type', filters.media_type);
   if (filters.has_media !== undefined) params.set('has_media', String(filters.has_media));
   if (filters.is_from_me !== undefined) params.set('is_from_me', String(filters.is_from_me));
+  if (filters.from_date) params.set('from_date', filters.from_date);
+  if (filters.to_date) params.set('to_date', filters.to_date);
   if (filters.mode && filters.mode !== 'keyword') params.set('mode', filters.mode);
   return params;
 }

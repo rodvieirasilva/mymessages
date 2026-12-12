@@ -67,6 +67,10 @@ export interface SearchFilters {
   media_type?: string;
   is_from_me?: boolean;
   mode?: SearchMode;
+  /** Inclusive lower bound (`YYYY-MM-DD`). */
+  from_date?: string;
+  /** Inclusive upper bound (`YYYY-MM-DD` includes the whole day). */
+  to_date?: string;
 }
 
 export interface HealthStatus {

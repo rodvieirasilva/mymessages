@@ -59,6 +59,41 @@ fn create_synthetic_wa_db(path: &Path, jid: &str, display_name: &str) {
 }
 
 #[test]
+fn test_read_chat_subjects_from_msgstore() {
+    let dir = std::env::temp_dir().join(format!("mymessages_uback_subjects_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    // Modern schema: chat.jid_row_id -> jid.raw_string
+    let db = dir.join("msgstore.db");
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE jid (_id INTEGER PRIMARY KEY, raw_string TEXT);
+         CREATE TABLE chat (_id INTEGER PRIMARY KEY, jid_row_id INTEGER, subject TEXT);",
+    )
+    .unwrap();
+    conn.execute("INSERT INTO jid (_id, raw_string) VALUES (1, '123@g.us')", []).unwrap();
+    conn.execute("INSERT INTO chat (_id, jid_row_id, subject) VALUES (1, 1, 'Friendly Group')", []).unwrap();
+    drop(conn);
+    let subjects = msgstore::read_chat_subjects(&db);
+    assert_eq!(subjects.get("123@g.us").map(String::as_str), Some("Friendly Group"));
+
+    // Legacy schema: chat.key_remote_jid
+    let legacy = dir.join("legacy.db");
+    let conn = Connection::open(&legacy).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE chat (_id INTEGER PRIMARY KEY, key_remote_jid TEXT, subject TEXT);",
+    )
+    .unwrap();
+    conn.execute("INSERT INTO chat (_id, key_remote_jid, subject) VALUES (1, '456@s.whatsapp.net', 'Legacy Chat')", []).unwrap();
+    drop(conn);
+    let subjects = msgstore::read_chat_subjects(&legacy);
+    assert_eq!(subjects.get("456@s.whatsapp.net").map(String::as_str), Some("Legacy Chat"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn test_uback_multi_account_crypt15_zero_duplication() {
     let root = std::env::temp_dir().join(format!("mymessages_uback_test_{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);

@@ -39,11 +39,15 @@ pub fn read_wa_contacts(wa_db_path: &Path) -> Result<HashMap<String, WaContact>>
 
     for row in rows.flatten() {
         let (jid, display_name, number) = row;
+        let phone_number = number
+            .as_deref()
+            .and_then(crate::models::canonical_phone)
+            .or_else(|| crate::models::canonical_phone(&jid));
         contacts.insert(
             jid,
             WaContact {
                 display_name: display_name.filter(|s| !s.trim().is_empty()),
-                phone_number: number.filter(|s| !s.trim().is_empty()),
+                phone_number,
             },
         );
     }
@@ -73,17 +77,8 @@ pub fn lookup_contact<'a>(contacts: &'a HashMap<String, WaContact>, jid_or_phone
     if let Some(c) = contacts.get(jid_or_phone) {
         return Some(c);
     }
-    let raw_user = jid_or_phone.split('@').next().unwrap_or(jid_or_phone);
-    let digits: String = raw_user.chars().filter(|c| c.is_ascii_digit()).collect();
-    if digits.is_empty() {
-        return None;
-    }
-    if let Some(c) = contacts.get(&digits) {
-        return Some(c);
-    }
-    if digits.len() >= 8 {
-        let tail = &digits[digits.len() - 8..];
-        if let Some(c) = contacts.get(tail) {
+    for key in crate::models::phone_variants(jid_or_phone) {
+        if let Some(c) = contacts.get(&key) {
             return Some(c);
         }
     }
@@ -108,19 +103,10 @@ fn parse_vcf_into(content: &str, out: &mut HashMap<String, WaContact>) {
                     }
                     let contact = WaContact {
                         display_name: Some(name.clone()),
-                        phone_number: Some(phone.clone()),
+                        phone_number: crate::models::canonical_phone(phone),
                     };
-                    out.entry(digits.clone()).or_insert_with(|| contact.clone());
-                    if let Some(without_55) = digits.strip_prefix("55") {
-                        if without_55.len() >= 8 {
-                            out.entry(without_55.to_string()).or_insert_with(|| contact.clone());
-                        }
-                    } else if digits.len() == 10 || digits.len() == 11 {
-                        out.entry(format!("55{}", digits)).or_insert_with(|| contact.clone());
-                    }
-                    if digits.len() >= 8 {
-                        let tail = digits[digits.len() - 8..].to_string();
-                        out.entry(tail).or_insert(contact);
+                    for key in crate::models::phone_variants(phone) {
+                        out.entry(key).or_insert_with(|| contact.clone());
                     }
                 }
             }

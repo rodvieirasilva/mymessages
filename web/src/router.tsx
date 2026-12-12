@@ -107,11 +107,13 @@ function SearchRouteComponent() {
   const [tab, setTab] = useState<SearchTab>(initialTab);
   const mergedFilters = {
     ...filters,
-    query: s?.get('q') ?? filters.query,
+    query: s?.get('q') ?? s?.get('query') ?? filters.query,
     chat_id: s?.get('chat_id') ?? filters.chat_id,
     sender_id: s?.get('sender_id') ?? filters.sender_id,
     source: s?.get('source') ?? filters.source,
     media_type: s?.get('media_type') ?? filters.media_type,
+    from_date: s?.get('from_date') ?? filters.from_date,
+    to_date: s?.get('to_date') ?? filters.to_date,
   };
   return (
     <GlobalSearchPage
@@ -123,7 +125,16 @@ function SearchRouteComponent() {
       }}
       onFiltersChange={(patch) => {
         updateFilters(patch);
-        void navigate({ search: ((prev: Record<string, unknown>) => ({ ...prev, ...patch })) as never });
+        void navigate({
+          search: ((prev: Record<string, unknown>) => {
+            const next: Record<string, unknown> = { ...prev, ...patch };
+            if ('query' in patch) {
+              next.q = patch.query || undefined;
+              delete next.query;
+            }
+            return next;
+          }) as never,
+        });
       }}
     />
   );

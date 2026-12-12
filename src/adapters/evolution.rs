@@ -174,7 +174,7 @@ impl SourceAdapter for EvolutionApiAdapter {
             reply_to_id,
             is_from_me,
             raw_payload: payload.clone(),
-        }))
+        }.tag_adapter("evolution")))
     }
 }
 

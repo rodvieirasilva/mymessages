@@ -149,6 +149,7 @@ fn run_uback_pass_cached(
     let adapter = UbackAdapter::new(root, creds, cfg.accounts, cfg.index_media_without_db);
     let summary = adapter.scan_all_filtered(&existing_hashes)?;
     let scan_ms = t_pass.elapsed().as_millis();
+    refresh_conversation_names(st, &adapter.take_chat_names());
     for w in &summary.warnings {
         warn!("UBack poller warning: {}", w);
     }
@@ -163,6 +164,9 @@ fn run_uback_pass_cached(
     let t_filter = Instant::now();
     let mut pending: Vec<(usize, String)> = Vec::new();
     for (idx, msg) in messages.iter().enumerate() {
+        if media_already_referenced(st, msg) {
+            continue;
+        }
         let hash = msg.compute_content_hash();
         let key = hash_to_u64_prefix(&hash);
         if existing_hashes.insert(key) {
@@ -257,6 +261,51 @@ fn run_uback_pass_cached(
     Ok(newly_indexed)
 }
 
+/// A media-only UBack message is redundant when another adapter already
+/// references the exact same file on disk (waxum/telegram downloads live in the
+/// same UBack tree) - storing it would only duplicate the message.
+fn media_already_referenced(st: &AppState, msg: &CanonicalMessage) -> bool {
+    if !msg.id.starts_with("uback_media_") {
+        return false;
+    }
+    let Some(ext) = msg.attachments.iter().find_map(|a| a.external_path.as_ref()) else {
+        return false;
+    };
+    let Ok(guard) = st.db.lock() else { return false };
+    let Ok(mut stmt) = guard
+        .conn()
+        .prepare_cached("SELECT 1 FROM attachments WHERE external_path = ?1 LIMIT 1")
+    else {
+        return false;
+    };
+    stmt.exists([ext.to_string_lossy().as_ref()]).unwrap_or(false)
+}
+
+/// Refresh conversation names from msgstore chat subjects. Only fills missing
+/// or synthesized names (`Group <digits>`), never overwrites a real name.
+fn refresh_conversation_names(st: &AppState, names: &std::collections::HashMap<String, String>) {
+    if names.is_empty() {
+        return;
+    }
+    let Ok(mut guard) = st.db.lock() else { return };
+    let Ok(tx) = guard.conn_mut().transaction() else { return };
+    let mut updated = 0usize;
+    for (remote_id, subject) in names {
+        let Ok(n) = tx.execute(
+            "UPDATE conversations SET name = ?2
+             WHERE remote_id = ?1 AND (name IS NULL OR trim(name) = '' OR name LIKE 'Group %')",
+            [remote_id.as_str(), subject.as_str()],
+        ) else {
+            continue;
+        };
+        updated += n;
+    }
+    if tx.commit().is_ok() && updated > 0 {
+        info!("Refreshed {} conversation name(s) from msgstore subjects", updated);
+        st.invalidate_cache();
+    }
+}
+
 fn cleanup_superseded_media(
     st: &AppState,
     messages: &[CanonicalMessage],
@@ -327,6 +376,153 @@ mod tests {
         // Second pass should skip the already-indexed message
         let indexed_again = run_uback_pass(&state, dir.clone(), uback_cfg, None).unwrap();
         assert_eq!(indexed_again, 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_refresh_conversation_names_only_fills_unfriendly_names() {
+        let dir = std::env::temp_dir().join(format!("mymessages_poller_names_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(dir.join("messages.sqlite3")).unwrap();
+        let state = AppState::new(db, dir.clone(), AppConfig::default());
+
+        {
+            let guard = state.db.lock().unwrap();
+            guard.conn().execute_batch(
+                "INSERT INTO sources (id, name) VALUES ('whatsapp', 'WhatsApp');
+                 INSERT INTO conversations (id, source_id, remote_id, name, is_group)
+                   VALUES ('whatsapp:a:1@g.us', 'whatsapp', '1@g.us', 'Group 1', 1),
+                          ('whatsapp:a:2@g.us', 'whatsapp', '2@g.us', 'Real Name', 1),
+                          ('whatsapp:a:3@g.us', 'whatsapp', '3@g.us', NULL, 1);",
+            ).unwrap();
+        }
+
+        let mut names = std::collections::HashMap::new();
+        names.insert("1@g.us".to_string(), "Friendly One".to_string());
+        names.insert("2@g.us".to_string(), "Should Not Win".to_string());
+        names.insert("3@g.us".to_string(), "Friendly Three".to_string());
+        refresh_conversation_names(&state, &names);
+
+        let guard = state.db.lock().unwrap();
+        let name = |id: &str| -> Option<String> {
+            guard.conn().query_row("SELECT name FROM conversations WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(name("whatsapp:a:1@g.us").as_deref(), Some("Friendly One"));
+        assert_eq!(name("whatsapp:a:2@g.us").as_deref(), Some("Real Name"));
+        assert_eq!(name("whatsapp:a:3@g.us").as_deref(), Some("Friendly Three"));
+        drop(guard);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_run_uback_pass_with_background_maildir_worker() {
+        let dir = std::env::temp_dir().join(format!("mymessages_poller_maildir_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let acct_sms = dir.join("acct1").join("snapshots").join("sms");
+        std::fs::create_dir_all(&acct_sms).unwrap();
+        std::fs::write(
+            acct_sms.join("sms.json"),
+            r#"[{"address":"+5511999998888","body":"Oi maildir worker","date":1730000000001,"type":1}]"#,
+        )
+        .unwrap();
+
+        let db_path = dir.join("messages.sqlite3");
+        let mail_dir = dir.join("mail");
+        let db = Database::open(&db_path).unwrap();
+        let mut cfg = AppConfig::default();
+        cfg.storages = vec![
+            StorageEntry::new_maildir("maildir", &mail_dir),
+            StorageEntry::new_sqlite("sqlite", &db_path),
+        ];
+        let state = AppState::new(db, dir.clone(), cfg);
+        let uback_cfg = crate::config::UbackAdapterConfig {
+            enabled: true,
+            backup_root: dir.clone(),
+            ..Default::default()
+        };
+
+        let tx = spawn_maildir_worker(state.pipeline.clone());
+        let indexed = run_uback_pass(&state, dir.clone(), uback_cfg, Some(tx.clone())).unwrap();
+        assert_eq!(indexed, 1);
+        drop(tx);
+        // Give the background maildir thread time to drain the queued job.
+        std::thread::sleep(Duration::from_millis(300));
+
+        fn count_files(dir: &std::path::Path) -> usize {
+            let mut n = 0;
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for e in entries.flatten() {
+                    if e.path().is_dir() {
+                        n += count_files(&e.path());
+                    } else {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        }
+        assert!(count_files(&mail_dir) >= 1, "maildir worker should have written the EML");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_media_already_referenced_dedup() {
+        use crate::models::{CanonicalAttachment, CanonicalMessage, CanonicalParticipant};
+
+        let dir = std::env::temp_dir().join(format!("mymessages_poller_media_ref_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(dir.join("messages.sqlite3")).unwrap();
+        let state = AppState::new(db, dir.clone(), AppConfig::default());
+        let path = "D:/phone/acct/whatsapp/received/images/2026/12/file.jpg";
+        {
+            let guard = state.db.lock().unwrap();
+            guard.conn().execute_batch(&format!(
+                "INSERT INTO sources (id, name) VALUES ('whatsapp','WhatsApp');
+                 INSERT INTO conversations (id, source_id, account_id, remote_id, is_group)
+                   VALUES ('conv','whatsapp','acct','conv',0);
+                 INSERT INTO contacts (id, source_id, account_id, remote_id)
+                   VALUES ('sender','whatsapp','acct','sender');
+                 INSERT INTO messages (id, source_id, account_id, conversation_id, sender_id, timestamp, eml_path, content_hash)
+                   VALUES ('whatsapp:acct:real','whatsapp','acct','conv','sender',0,'','h1');
+                 INSERT INTO attachments (id, message_id, mimetype, file_size, sha256, external_path)
+                   VALUES ('att1','whatsapp:acct:real','image/jpeg',5,'sha1','{path}');"
+            )).unwrap();
+        }
+
+        let media_msg = |id: &str, ext: &str| CanonicalMessage {
+            id: id.into(),
+            source: "whatsapp".into(),
+            account: "acct".into(),
+            conversation_id: "conv".into(),
+            conversation_name: None,
+            is_group: false,
+            sender: CanonicalParticipant { id: "s".into(), name: None, phone_number: None },
+            recipients: vec![],
+            timestamp: chrono::Utc::now(),
+            body: None,
+            attachments: vec![CanonicalAttachment::from_external(
+                None,
+                "image/jpeg".into(),
+                std::path::PathBuf::from(ext),
+                5,
+                "sha1".into(),
+            )],
+            reply_to_id: None,
+            is_from_me: false,
+            raw_payload: serde_json::json!({}),
+        };
+
+        // Media-only UBack message for a file another adapter already references -> skip.
+        assert!(media_already_referenced(&state, &media_msg("uback_media_1", path)));
+        // Different file -> keep.
+        assert!(!media_already_referenced(&state, &media_msg("uback_media_2", "D:/phone/acct/other.jpg")));
+        // Real (non media-only) UBack message -> keep even if the path is known.
+        assert!(!media_already_referenced(&state, &media_msg("whatsapp:acct:3EB0", path)));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

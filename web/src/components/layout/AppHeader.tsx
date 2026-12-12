@@ -4,6 +4,7 @@ import { ArrowUpCircle, ChevronRight, Menu, Moon, Search, Sun, X } from 'lucide-
 import type { IngestionStatus, UpdateStatus } from '../../api';
 import { getVersionLabel } from '../../lib/format';
 import type { AccountSummary, AccountTreeNode } from '../../types';
+import { SearchExamples } from '../search/SearchExamples';
 import { AccountSwitcher } from './AccountSwitcher';
 
 export interface AppHeaderProps {
@@ -16,6 +17,8 @@ export interface AppHeaderProps {
   onSearchChange: (val: string) => void;
   onSearchSubmit: () => void;
   onSearchClear: () => void;
+  /** Fill the search box from a query example (usually also submits it). */
+  onPickExample?: (query: string) => void;
   accounts: AccountSummary[];
   accountTree?: AccountTreeNode[];
   selectedAccount?: string;
@@ -34,6 +37,7 @@ export function AppHeader({
   onSearchChange,
   onSearchSubmit,
   onSearchClear,
+  onPickExample,
   accounts,
   accountTree,
   selectedAccount,
@@ -138,6 +142,7 @@ export function AppHeader({
               </button>
             )}
           </div>
+          {onPickExample && <SearchExamples onPick={onPickExample} className="shrink-0" />}
           <button
             type="submit"
             data-testid="search-button"

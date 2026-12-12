@@ -113,10 +113,68 @@ backup_root = ""
 accounts = []                    # empty = scan all accounts under backup_root
 index_media_without_db = false   # true = also index unlinked files in received/ & sent/
 
+# Waxum Adapter (WhatsApp REST API gateway: http://waxum.home.arpa)
+# Webhook pushes are ingested live; history sync pulls recent messages (bounded by days).
+# Tokens/secrets come from env vars or ~/.credentials (never from this file).
+[adapters.waxum]
+enabled = false
+webhook_path = "/v1/webhook/waxum"
+api_url = "http://waxum.home.arpa"
+api_key_env = "WAXUM_SUPERADMIN_TOKEN"
+# webhook_secret_env = "WAXUM_WEBHOOK_SECRET"
+register_webhook = true          # ensure the webhook exists on every session at startup
+# webhook_base_url = "http://mymessages.home.arpa"
+ignored_chats = ["status@broadcast"]
+download_media = true
+
+[adapters.waxum.history]
+enabled = true
+days = 7                          # only pull messages newer than N days (0 = all)
+batch_size = 100
+poll_interval_seconds = 300
+overlap = 20                      # safe margin: re-check N messages behind the cursor (dups are skipped)
+# accounts = ["bob"]          # waxum session ids/phones (empty = all sessions)
+
+# Per-session destinations for a multi-session waxum (account + media dir overrides)
+# [adapters.waxum.sessions.bob]
+# account = "phone_a"          # vault account for this session
+# media_dir = "./data/media/bob"  # per-session destination (streamed via /v1/attachments)
+# enabled = true
+#
+# [adapters.waxum.sessions.second_phone]
+# account = "other_account"
+# media_dir = "./data/media/second_phone"
+
+# Telegram Adapter (telegram-mcp over Streamable HTTP: http://telegram.home.arpa/mcp)
+[adapters.telegram]
+enabled = false
+webhook_path = "/v1/webhook/telegram"
+mcp_url = "http://telegram.home.arpa/mcp"
+token_env = "TELEGRAM_MCP_HTTP_TOKEN"
+# webhook_secret_env = "TELEGRAM_WEBHOOK_SECRET"
+# webhook_base_url = "https://..." # telegram-mcp only delivers to public HTTPS callbacks
+media_dir = "./data/media/telegram"  # per-account media tree (e.g. D:/phone-backup/<account>/telegram-mcp)
+download_media = true
+
+[adapters.telegram.history]
+enabled = true
+days = 7
+batch_size = 50
+poll_interval_seconds = 300
+overlap = 20                      # safe margin: re-check N messages behind the cursor (dups are skipped)
+chats = []                        # chat ids to pull (bots cannot list chats); empty = already indexed chats
+# accounts = ["sfvs"]
+
 # Optional account aliases & hierarchical groups for the Web UI TreeView switcher
 # [accounts.aliases]
 # alex_phone = "Alex (Primary)"
 # carolina_phone = "Carolina (Primary)"
+#
+# Cross-platform identity equivalence: one person = one canonical account.
+# Keys are upstream session/account names (waxum session, telegram account, JID, LID...).
+# [accounts.identities.bob]
+# account = "phone_a"        # canonical account id stored in the vault
+# phone = "5511999990000"         # E.164 phone number used to match the same person elsewhere
 #
 # [[accounts.groups]]
 # id = "alex"

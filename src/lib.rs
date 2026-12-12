@@ -6,6 +6,7 @@ pub mod index;
 pub mod mcp;
 pub mod models;
 pub mod storage;
+pub mod sync;
 
 use anyhow::Result;
 use clap::Parser;

@@ -1,5 +1,6 @@
 pub mod adapter_cmd;
 pub mod handlers;
+pub mod history_poller;
 pub mod serve;
 pub mod uback_poller;
 pub mod update;
@@ -188,6 +189,16 @@ pub enum Commands {
         #[arg(long)]
         timeout: Option<u64>,
     },
+
+    /// Repair stored message timestamps that were captured in milliseconds
+    RepairTimestamps {
+        #[arg(short, long, env = "MYMESSAGES_CONFIG")]
+        config: Option<PathBuf>,
+
+        /// Only report how many rows would change
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -200,7 +211,7 @@ pub enum AdapterCommands {
 
     /// Run an adapter to ingest messages
     Run {
-        /// Adapter name: 'folder', 'uback', or 'evolution'
+        /// Adapter name: 'folder', 'uback', 'waxum' or 'telegram'
         name: String,
 
         #[arg(short, long)]
