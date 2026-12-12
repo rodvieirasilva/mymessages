@@ -199,12 +199,12 @@ BEGIN:VCARD
 VERSION:2.1
 N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:;=4D=C3=83=45=20;;;
 FN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=4D=C3=83=45
-TEL;CELL;PREF:01515997230299
+TEL;CELL;PREF:01511999990000
 END:VCARD
 ";
         let mut map = HashMap::new();
         parse_vcf_into(vcf, &mut map);
-        let found = lookup_contact(&map, "5511666660000@s.whatsapp.net")
+        let found = lookup_contact(&map, "5511999990000@s.whatsapp.net")
             .expect("should resolve via last 8 digits");
         assert_eq!(found.display_name.as_deref(), Some("MÃE"));
     }

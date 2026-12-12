@@ -103,10 +103,7 @@ phone = "5511999990000"
     assert_eq!(waxum.history.days, 30);
     assert_eq!(waxum.history.batch_size, 200);
     assert_eq!(waxum.sessions.len(), 2);
-    assert_eq!(
-        waxum.sessions["bob"].account.as_deref(),
-        Some("phone_a")
-    );
+    assert_eq!(waxum.sessions["bob"].account.as_deref(), Some("phone_a"));
     assert!(!crate::sync::waxum_sync::session_enabled(waxum, "backup"));
     assert!(crate::sync::waxum_sync::session_enabled(waxum, "bob"));
     assert!(
