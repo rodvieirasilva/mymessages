@@ -70,6 +70,18 @@ pub struct UbackAdapterConfig {
     pub index_media_without_db: bool,
     #[serde(default = "default_poll_interval")]
     pub poll_interval_seconds: u64,
+    /// After each scan, re-apply rich metadata (quotes, reactions, edits...) to
+    /// messages from the last N days that are missing it (`0` disables).
+    #[serde(default = "default_metadata_backfill_days")]
+    pub metadata_backfill_days: u64,
+    /// Also read UBack backups of the waxum gateway database
+    /// (`<account>/services/waxum/*/waxum.db`) as a message source.
+    #[serde(default = "default_true")]
+    pub read_waxum_backups: bool,
+}
+
+fn default_metadata_backfill_days() -> u64 {
+    30
 }
 
 /// How much history a pull-based adapter backfills, and how often.

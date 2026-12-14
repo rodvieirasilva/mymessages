@@ -170,7 +170,13 @@ pub(crate) fn download_waxum_media_with_api(
     let bytes = match api.download_media(session_id, &pointer) {
         Ok(bytes) => bytes,
         Err(e) => {
-            warn!("waxum media download failed for {}: {}", msg.id, e);
+            warn!(
+                "waxum media download failed for {} (will retry): {}",
+                msg.id, e
+            );
+            if let Some(obj) = msg.raw_payload.as_object_mut() {
+                obj.insert("media_pending".into(), pointer.clone());
+            }
             return Ok(());
         }
     };
@@ -246,7 +252,15 @@ pub(crate) fn run_waxum_history_pass_with_api(
             get_checkpoint(db.conn(), "waxum", &session_id)?.and_then(|c| c.parse().ok())
         };
 
+        if let Err(e) = retry_pending_media(state, cfg, api, &session_id, &account) {
+            warn!("waxum pending media retry failed: {}", e);
+        }
+
         let mut page_cursor: Option<i64> = None;
+        let mut proto_cache: std::collections::HashMap<
+            String,
+            std::collections::HashMap<String, String>,
+        > = std::collections::HashMap::new();
         let mut max_seq = checkpoint;
         let mut stop = false;
         let mut behind = 0usize;
@@ -294,6 +308,7 @@ pub(crate) fn run_waxum_history_pass_with_api(
                 msg.sender.phone_number =
                     accounts.resolve_contact_phone(msg.sender.phone_number.as_deref());
                 msg.set_capture("polling");
+                preserve_undecoded(api, &mut proto_cache, &session_id, hit, &mut msg);
                 resolve_lid_conversation(state, Some(cfg), &session_id, &mut msg);
                 if crate::sync::message_captured(state, &msg) {
                     continue;
@@ -321,8 +336,161 @@ pub(crate) fn run_waxum_history_pass_with_api(
             set_checkpoint(db.conn(), "waxum", &session_id, &seq.to_string())?;
         }
         refresh_group_names(state, api, &session_id, &seen_chats);
+        // Quote/reactions waxum omits from payloads are healed from its store
+        // for every recently active chat (webhook-only chats included).
+        if cfg.download_media {
+            let mut heal_chats = seen_chats.clone();
+            heal_chats.extend(crate::sync::waxum_heal::recent_whatsapp_chats(
+                state,
+                crate::config::UBACK_HEAL_DAYS,
+                20,
+            ));
+            crate::sync::waxum_heal::heal_recent_chats_logged(
+                state,
+                api,
+                &session_id,
+                &heal_chats,
+                cfg.history.batch_size.max(50),
+            );
+        }
     }
     Ok(indexed)
+}
+
+/// Retry media that failed to download on an earlier pass (the message kept a
+/// `media_pending` pointer in its raw payload).
+fn retry_pending_media(
+    state: &AppState,
+    cfg: &WaxumAdapterConfig,
+    api: &WaxumApi,
+    session_id: &str,
+    account: &str,
+) -> Result<usize> {
+    if !cfg.download_media {
+        return Ok(0);
+    }
+    let pending: Vec<(String, i64, bool, String, String, String)> = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+        let mut stmt = db.conn().prepare(
+            "SELECT m.raw_json, m.timestamp, m.is_from_me, m.id, a.id, a.mimetype
+             FROM messages m JOIN attachments a ON a.message_id = m.id
+             WHERE m.account_id = ?1
+               AND a.external_path IS NULL
+               AND m.raw_json LIKE '%media%'
+             LIMIT 25",
+        )?;
+        let rows = stmt.query_map([account], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, bool>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })?;
+        rows.flatten().collect()
+    };
+
+    if !pending.is_empty() {
+        info!(
+            "Retrying {} pending waxum media attachment(s)",
+            pending.len()
+        );
+    }
+    let media_dir = session_media_dir(state, cfg, session_id);
+    let mut retried = 0usize;
+    for (raw_json, timestamp, is_from_me, msg_id, att_id, mimetype) in pending {
+        let Ok(payload) = serde_json::from_str::<Value>(&raw_json) else {
+            continue;
+        };
+        let pointer = payload
+            .get("media_pending")
+            .or_else(|| payload.get("data").and_then(|d| d.get("media")))
+            .or_else(|| payload.get("media"))
+            .filter(|p| p.is_object());
+        let Some(pointer) = pointer else {
+            continue;
+        };
+        let bytes = match api.download_media(session_id, pointer) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                warn!("waxum pending media still failing for {}: {}", msg_id, e);
+                continue;
+            }
+        };
+        let att = save_media_attachment(
+            &crate::sync::MediaLocation {
+                account_root: &media_dir,
+                source: "whatsapp",
+                is_from_me,
+                timestamp: chrono::DateTime::from_timestamp(timestamp, 0)
+                    .unwrap_or_else(chrono::Utc::now),
+            },
+            &msg_id,
+            0,
+            None,
+            &mimetype,
+            bytes,
+        )?;
+        if let Some(path) = att.external_path.as_ref() {
+            let db = state
+                .db
+                .lock()
+                .map_err(|e| anyhow::anyhow!("DB lock: {}", e))?;
+            db.conn().execute(
+                "UPDATE attachments SET external_path = ?2 WHERE id = ?1",
+                rusqlite::params![att_id, path.to_string_lossy()],
+            )?;
+            retried += 1;
+        }
+    }
+    if retried > 0 {
+        info!("Recovered {} pending waxum media file(s)", retried);
+        state.invalidate_cache();
+    }
+    Ok(retried)
+}
+
+/// Keep the raw proto of messages we cannot decode yet (e.g. Meta AI rich
+/// responses): the message is still stored, and `raw_proto` lives in
+/// `messages.raw_json` so a future decoder can process it retroactively.
+fn preserve_undecoded(
+    api: &WaxumApi,
+    proto_cache: &mut std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+    session_id: &str,
+    hit: &Value,
+    msg: &mut CanonicalMessage,
+) {
+    if msg.body.is_some() || !msg.attachments.is_empty() {
+        return;
+    }
+    if let Some(obj) = msg.raw_payload.as_object_mut() {
+        obj.insert("undecoded".into(), serde_json::json!(true));
+    }
+    let Some(chat) = hit.get("chat_jid").and_then(|c| c.as_str()) else {
+        return;
+    };
+    let entries = proto_cache.entry(chat.to_string()).or_insert_with(|| {
+        api.list_store_messages(session_id, chat, 200)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|m| {
+                Some((
+                    m.get("id")?.as_str()?.to_string(),
+                    m.get("proto")?.as_str()?.to_string(),
+                ))
+            })
+            .collect()
+    });
+    if let Some(proto) = entries.get(&msg.id)
+        && let Some(obj) = msg.raw_payload.as_object_mut()
+    {
+        obj.insert("raw_proto".into(), serde_json::json!(proto));
+    }
 }
 
 /// Fill missing/synthesized group names from waxum's chat store
@@ -366,21 +534,26 @@ fn refresh_group_names(
         if !needs_name {
             continue;
         }
-        let Ok(info) = api.get_store_chat(session_id, chat) else {
-            continue;
-        };
-        let Some(name) = info
-            .get("name")
-            .and_then(|n| n.as_str())
-            .filter(|n| !n.trim().is_empty())
-        else {
+        let name = api
+            .get_store_chat(session_id, chat)
+            .ok()
+            .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(str::to_string))
+            .or_else(|| {
+                api.get_group_info(session_id, chat).ok().and_then(|v| {
+                    v.get("subject")
+                        .and_then(|n| n.as_str())
+                        .map(str::to_string)
+                })
+            })
+            .filter(|n| !n.trim().is_empty());
+        let Some(name) = name else {
             continue;
         };
         if let Ok(db) = state.db.lock() {
             let _ = db.conn().execute(
                 "UPDATE conversations SET name = ?2
                  WHERE remote_id = ?1 AND (name IS NULL OR trim(name) = '' OR name LIKE 'Group %')",
-                [chat.as_str(), name],
+                [chat.as_str(), name.as_str()],
             );
         }
     }
@@ -613,9 +786,16 @@ mod tests {
     fn test_refresh_group_names_from_waxum_store() {
         let server = TestHttpServer::spawn(|method, path, _body| {
             if method == "GET" && path.starts_with("/api/v1/sessions/bob/store/chats/") {
+                let name = if path.contains("456") {
+                    serde_json::Value::Null
+                } else {
+                    json!("Caixinha de Natal")
+                };
+                (200, json!({"jid":"123@g.us","name":name}).to_string())
+            } else if method == "GET" && path.starts_with("/api/v1/sessions/bob/groups/") {
                 (
                     200,
-                    json!({"jid":"123@g.us","name":"Caixinha de Natal"}).to_string(),
+                    json!({"jid":"456@g.us","subject":"homelab"}).to_string(),
                 )
             } else {
                 (404, "{}".to_string())
@@ -633,7 +813,8 @@ mod tests {
                 .execute_batch(
                     "INSERT INTO sources (id, name) VALUES ('whatsapp', 'WhatsApp');
                  INSERT INTO conversations (id, source_id, remote_id, name, is_group)
-                   VALUES ('whatsapp:a:123@g.us', 'whatsapp', '123@g.us', 'Group 123', 1);",
+                   VALUES ('whatsapp:a:123@g.us', 'whatsapp', '123@g.us', 'Group 123', 1),
+                          ('whatsapp:a:456@g.us', 'whatsapp', '456@g.us', NULL, 1);",
                 )
                 .unwrap();
         }
@@ -653,6 +834,75 @@ mod tests {
             )
             .unwrap();
         assert_eq!(name, "Caixinha de Natal");
+        let group_name: String = state
+            .db
+            .lock()
+            .unwrap()
+            .conn()
+            .query_row(
+                "SELECT name FROM conversations WHERE remote_id='456@g.us'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(group_name, "homelab");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_waxum_undecoded_message_keeps_raw_proto() {
+        let recent = (chrono::Utc::now() - chrono::Duration::hours(1))
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        let server = TestHttpServer::spawn(move |method, path, _body| match (method, path) {
+            ("GET", "/api/v1/sessions") => (200, json!({"sessions":[{"id":"bob"}]}).to_string()),
+            ("GET", p) if p.starts_with("/api/v1/sessions/bob/messages") => (
+                200,
+                json!({"messages":[{
+                    "id":100,"message_id":"M100",
+                    "chat_jid":"123@bot","sender_jid":"123@bot",
+                    "direction":"in","msg_type":"unknown","msg_timestamp":recent
+                }],"count":1,"next_cursor":null})
+                .to_string(),
+            ),
+            ("GET", p) if p.contains("/store/chats/") && p.contains("/messages") => (
+                200,
+                json!([{"id":"M100","kind":"unknown","proto":"cHJvdG8tYmFzZTY0"}]).to_string(),
+            ),
+            _ => (404, "{}".to_string()),
+        });
+
+        let dir =
+            std::env::temp_dir().join(format!("mymessages_waxum_undecoded_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = test_state(&dir);
+        let cfg = test_cfg(&server.base_url, &dir.join("media"));
+        let api = WaxumApi::new(&server.base_url, Some("test-token"));
+
+        assert_eq!(
+            run_waxum_history_pass_with_api(&state, &cfg, &AccountsConfig::default(), &api)
+                .unwrap(),
+            1
+        );
+        let guard = state.db.lock().unwrap();
+        let raw: String = guard
+            .conn()
+            .query_row("SELECT raw_json FROM messages LIMIT 1", [], |r| r.get(0))
+            .unwrap();
+        assert!(raw.contains("raw_proto"), "{raw}");
+        assert!(raw.contains("cHJvdG8tYmFzZTY0"));
+        let undecoded: i64 = guard
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM message_metadata WHERE key='undecoded' AND value='true'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(undecoded, 1);
+        drop(guard);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -721,6 +971,95 @@ mod tests {
                 .unwrap();
         assert_eq!(third, 0);
         assert_eq!(media_calls.load(Ordering::SeqCst), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_waxum_media_download_failure_is_retried() {
+        let recent = (chrono::Utc::now() - chrono::Duration::hours(1))
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        let media_calls = Arc::new(AtomicUsize::new(0));
+        let server = TestHttpServer::spawn({
+            let media_calls = media_calls.clone();
+            move |method, path, _body| {
+                match (method, path) {
+                ("GET", "/api/v1/sessions") => {
+                    (200, json!({"sessions":[{"id":"bob"}]}).to_string())
+                }
+                ("GET", p) if p.starts_with("/api/v1/sessions/bob/messages") => (
+                    200,
+                    json!({"messages":[{
+                        "id":100,"message_id":"M100",
+                        "chat_jid":"5511999999999@s.whatsapp.net",
+                        "sender_jid":"5511999999999@s.whatsapp.net",
+                        "direction":"in","msg_type":"image","msg_timestamp":recent,
+                        "media":{"direct_path":"/v/x","media_key":"k","file_sha256":"a","file_enc_sha256":"b","file_length":5,"media_type":"image","mimetype":"image/jpeg"}
+                    }],"count":1,"next_cursor":null})
+                    .to_string(),
+                ),
+                ("POST", p) if p.contains("/media/download") => {
+                    let n = media_calls.fetch_add(1, Ordering::SeqCst);
+                    if n == 0 {
+                        (500, "{}".to_string())
+                    } else {
+                        (200, json!({"data":"aGVsbG8=","size":5}).to_string())
+                    }
+                }
+                _ => (404, "{}".to_string()),
+            }
+            }
+        });
+
+        let dir =
+            std::env::temp_dir().join(format!("mymessages_waxum_retry_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = test_state(&dir);
+        let cfg = test_cfg(&server.base_url, &dir.join("media"));
+        let api = WaxumApi::new(&server.base_url, Some("test-token"));
+
+        // First pass: the download fails, the message is stored with a pending pointer.
+        assert_eq!(
+            run_waxum_history_pass_with_api(&state, &cfg, &AccountsConfig::default(), &api)
+                .unwrap(),
+            1
+        );
+        assert_eq!(media_calls.load(Ordering::SeqCst), 1);
+        {
+            let guard = state.db.lock().unwrap();
+            let ext: Option<String> = guard
+                .conn()
+                .query_row("SELECT external_path FROM attachments LIMIT 1", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(ext, None);
+            let raw: String = guard
+                .conn()
+                .query_row("SELECT raw_json FROM messages LIMIT 1", [], |r| r.get(0))
+                .unwrap();
+            assert!(raw.contains("media_pending"), "{raw}");
+        }
+
+        // Second pass: the cursor stops the walk, but the pending media is retried.
+        assert_eq!(
+            run_waxum_history_pass_with_api(&state, &cfg, &AccountsConfig::default(), &api)
+                .unwrap(),
+            0
+        );
+        assert_eq!(media_calls.load(Ordering::SeqCst), 2);
+        let guard = state.db.lock().unwrap();
+        let ext: Option<String> = guard
+            .conn()
+            .query_row("SELECT external_path FROM attachments LIMIT 1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let ext = ext.expect("attachment should be recovered");
+        assert!(std::path::Path::new(&ext).exists());
+        drop(guard);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

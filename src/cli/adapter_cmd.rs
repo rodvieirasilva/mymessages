@@ -126,7 +126,10 @@ pub fn execute_adapter_command(command: AdapterCommands) -> Result<()> {
                     "Running UBack adapter on {:?} (zero-duplication media mode)...",
                     backup_root
                 );
-                let adapter = UbackAdapter::new(backup_root, creds, acct_filter, media_fallback);
+                let adapter = UbackAdapter::new(backup_root, creds, acct_filter, media_fallback)
+                    .with_accounts(cfg.accounts.clone())
+                    .with_waxum_backups(true)
+                    .with_rich_extras(true);
                 let summary = adapter.scan_all()?;
 
                 for w in &summary.warnings {

@@ -172,7 +172,7 @@ export function DashboardPage({ account, onSelectAccount }: DashboardPageProps) 
             <Database className="h-4 w-4 text-blue-500" />
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Messages by Source</h2>
           </div>
-          <div className="overflow-x-auto">
+          <div className="sm:overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 dark:bg-slate-950/60 text-xs uppercase text-slate-500 dark:text-slate-400">
                 <tr>

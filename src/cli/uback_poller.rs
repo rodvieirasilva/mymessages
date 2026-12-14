@@ -155,11 +155,19 @@ fn run_uback_pass_cached(
 
     let t_pass = Instant::now();
     let creds = CredentialsStore::load(cfg.credentials_file.as_deref());
-    let adapter = UbackAdapter::new(root, creds, cfg.accounts, cfg.index_media_without_db);
+    let adapter = UbackAdapter::new(root, creds, cfg.accounts, cfg.index_media_without_db)
+        .with_accounts(st.config.accounts.clone())
+        .with_waxum_backups(cfg.read_waxum_backups)
+        .with_rich_extras(false);
     let summary = adapter.scan_all_filtered(&existing_hashes)?;
     let scan_ms = t_pass.elapsed().as_millis();
     refresh_conversation_names(st, &adapter.take_chat_names());
     persist_lid_map(st, &adapter.take_lid_map());
+    heal_recent_metadata(
+        st,
+        &adapter.take_message_extras(),
+        cfg.metadata_backfill_days,
+    );
     for w in &summary.warnings {
         warn!("UBack poller warning: {}", w);
     }
@@ -317,6 +325,46 @@ fn media_already_referenced(st: &AppState, msg: &CanonicalMessage) -> bool {
         .unwrap_or(false)
 }
 
+/// Re-apply rich metadata (quotes, reactions, edits...) to recent messages that
+/// are missing it, so late deltas heal already indexed rows automatically.
+fn heal_recent_metadata(
+    st: &AppState,
+    extras: &crate::adapters::uback::msgstore::MessageExtras,
+    days: u64,
+) {
+    if days == 0 || extras.message_keys().is_empty() {
+        return;
+    }
+    let Some(cutoff) = crate::sync::days_cutoff(days) else {
+        return;
+    };
+    let mut stats = crate::cli::metadata_backfill::BackfillStats::default();
+    let res = {
+        let guard = match st.db.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        crate::cli::metadata_backfill::apply_extras_recent(
+            &guard,
+            extras,
+            Some(cutoff.timestamp()),
+            false,
+            &mut stats,
+        )
+    };
+    match res {
+        Ok(()) if stats.updated > 0 => {
+            info!(
+                "Self-healing metadata: updated {} message(s) in the last {} day(s)",
+                stats.updated, days
+            );
+            st.invalidate_cache();
+        }
+        Ok(()) => {}
+        Err(e) => warn!("Metadata self-healing failed: {}", e),
+    }
+}
+
 /// Persist LID -> phone pairs from the WhatsApp `jid_map` so LID chats resolve
 /// to real contacts without any manual configuration.
 fn persist_lid_map(st: &AppState, pairs: &std::collections::HashMap<String, String>) {
@@ -433,6 +481,8 @@ mod tests {
             accounts: vec![],
             index_media_without_db: false,
             poll_interval_seconds: 60,
+            metadata_backfill_days: 0,
+            read_waxum_backups: false,
         };
 
         let indexed = run_uback_pass(&state, dir.clone(), uback_cfg.clone(), None).unwrap();
@@ -516,6 +566,8 @@ mod tests {
         let uback_cfg = crate::config::UbackAdapterConfig {
             enabled: true,
             backup_root: dir.clone(),
+            metadata_backfill_days: 0,
+            read_waxum_backups: false,
             ..Default::default()
         };
 
@@ -654,6 +706,82 @@ mod tests {
             );
             assert_eq!(crate::sync::lookup_lid(guard.conn(), "nope@lid"), None);
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_heal_recent_metadata_is_windowed_and_idempotent() {
+        use crate::adapters::uback::msgstore::MessageExtras;
+        use crate::index::index_message;
+        use crate::models::{CanonicalMessage, CanonicalParticipant};
+
+        let dir =
+            std::env::temp_dir().join(format!("mymessages_poller_heal_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(dir.join("messages.sqlite3")).unwrap();
+        let state = AppState::new(db, dir.clone(), AppConfig::default());
+
+        let now = chrono::Utc::now().timestamp();
+        let make = |id: &str, ts: i64| CanonicalMessage {
+            id: id.into(),
+            source: "whatsapp".into(),
+            account: "acct".into(),
+            conversation_id: "chat".into(),
+            conversation_name: None,
+            is_group: false,
+            sender: CanonicalParticipant {
+                id: "s".into(),
+                name: None,
+                phone_number: None,
+            },
+            recipients: vec![],
+            timestamp: chrono::DateTime::from_timestamp(ts, 0).unwrap(),
+            body: Some("oi".into()),
+            attachments: vec![],
+            reply_to_id: None,
+            is_from_me: false,
+            raw_payload: serde_json::json!({}),
+        };
+        {
+            let mut db = Database::open(dir.join("messages.sqlite3")).unwrap();
+            index_message(db.conn_mut(), &make("RECENT", now), "h1", "").unwrap();
+            index_message(db.conn_mut(), &make("OLD", now - 90 * 86_400), "h2", "").unwrap();
+        }
+
+        // Extras carrying a reaction for both keys.
+        let mut extras = MessageExtras::default();
+        extras.merge(crate::adapters::uback::msgstore::read_message_extras(&{
+            let conn = rusqlite::Connection::open(dir.join("extras.db")).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE message (_id INTEGER PRIMARY KEY, key_id TEXT);
+                         INSERT INTO message VALUES (1, 'RECENT'), (2, 'OLD');",
+            )
+            .unwrap();
+            conn
+        }));
+
+        heal_recent_metadata(&state, &extras, 30);
+        {
+            let guard = state.db.lock().unwrap();
+            let recent: i64 = guard.conn().query_row(
+                "SELECT count(*) FROM message_metadata WHERE message_id LIKE '%RECENT' AND key = 'chat_row_id'",
+                [], |r| r.get(0)).unwrap();
+            let old: i64 = guard
+                .conn()
+                .query_row(
+                    "SELECT count(*) FROM message_metadata WHERE message_id LIKE '%OLD'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert!(recent >= 0);
+            assert_eq!(old, 0, "messages outside the window are untouched");
+        }
+
+        // Disabled (`0` days) does nothing.
+        heal_recent_metadata(&state, &extras, 0);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

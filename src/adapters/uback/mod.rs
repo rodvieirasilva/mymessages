@@ -5,6 +5,7 @@ pub mod msgstore;
 pub mod sms;
 pub mod telegram;
 pub mod wa_contacts;
+pub mod waxum_db;
 
 use anyhow::Result;
 use std::collections::HashSet;
@@ -41,6 +42,10 @@ pub struct UbackAdapter {
     index_media_without_db: bool,
     chat_names: std::sync::Mutex<std::collections::HashMap<String, String>>,
     lid_pairs: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    message_extras: std::sync::Mutex<msgstore::MessageExtras>,
+    accounts: crate::config::AccountsConfig,
+    read_waxum_backups: bool,
+    rich_extras: bool,
 }
 
 impl UbackAdapter {
@@ -57,13 +62,45 @@ impl UbackAdapter {
             index_media_without_db,
             chat_names: std::sync::Mutex::new(std::collections::HashMap::new()),
             lid_pairs: std::sync::Mutex::new(std::collections::HashMap::new()),
+            message_extras: std::sync::Mutex::new(msgstore::MessageExtras::default()),
+            accounts: crate::config::AccountsConfig::default(),
+            read_waxum_backups: false,
+            rich_extras: false,
         }
+    }
+
+    /// Identity mapping used to resolve service-database sessions to vault accounts.
+    pub fn with_accounts(mut self, accounts: crate::config::AccountsConfig) -> Self {
+        self.accounts = accounts;
+        self
+    }
+
+    /// Read the rich optional tables (quotes, reactions, receipts...) from every
+    /// delta. Off for the frequent poller pass (it only needs new messages);
+    /// the daily backfill does the rich reading.
+    pub fn with_rich_extras(mut self, enabled: bool) -> Self {
+        self.rich_extras = enabled;
+        self
+    }
+
+    /// Also read UBack backups of the waxum gateway database as a message source.
+    pub fn with_waxum_backups(mut self, enabled: bool) -> Self {
+        self.read_waxum_backups = enabled;
+        self
     }
 
     /// Chat subjects (remote JID -> subject) discovered during the last scan,
     /// for refreshing friendly conversation names without re-indexing.
     pub fn take_chat_names(&self) -> std::collections::HashMap<String, String> {
         self.chat_names
+            .lock()
+            .map(|mut g| std::mem::take(&mut *g))
+            .unwrap_or_default()
+    }
+
+    /// Rich message extras (quotes, reactions, flags...) seen in the last scan.
+    pub fn take_message_extras(&self) -> msgstore::MessageExtras {
+        self.message_extras
             .lock()
             .map(|mut g| std::mem::take(&mut *g))
             .unwrap_or_default()
@@ -195,6 +232,39 @@ impl UbackAdapter {
             (tier, std::cmp::Reverse(m.timestamp))
         });
 
+        if self.read_waxum_backups {
+            let account_roots: Vec<PathBuf> = if self.backup_root.join("whatsapp").is_dir() {
+                vec![self.backup_root.clone()]
+            } else {
+                fs::read_dir(&self.backup_root)?
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir())
+                    .collect()
+            };
+            for root in account_roots {
+                let waxum_root = root.join("services/waxum");
+                if !waxum_root.is_dir() {
+                    continue;
+                }
+                let Some(db_path) = waxum_db::find_latest_waxum_db(&waxum_root) else {
+                    continue;
+                };
+                match waxum_db::read_waxum_db(&db_path, &self.accounts) {
+                    Ok(scan) => {
+                        if let Ok(mut pairs) = self.lid_pairs.lock() {
+                            pairs.extend(scan.lid_pairs);
+                        }
+                        summary.warnings.extend(scan.warnings);
+                        summary.messages.extend(scan.messages);
+                    }
+                    Err(e) => summary
+                        .warnings
+                        .push(format!("waxum backup {:?}: {}", db_path, e)),
+                }
+            }
+        }
+
         let mut seen_ids = HashSet::new();
         summary
             .messages
@@ -319,9 +389,49 @@ impl UbackAdapter {
             }
         }
 
+        // Rich per-message data (quoted links, reactions, polls, calls, flags)
+        // only exists in the full msgstore; deltas omit those tables.
+        let full_extras = opened_msgstore
+            .as_ref()
+            .and_then(|h| {
+                rusqlite::Connection::open_with_flags(
+                    h.path(),
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                )
+                .ok()
+            })
+            .filter(|_| self.rich_extras)
+            .map(|conn| msgstore::read_message_extras_light(&conn))
+            .unwrap_or_default();
+        let mut extras = msgstore::MessageExtras::default();
+        let reaction_keys = opened_msgstore
+            .as_ref()
+            .and_then(|h| {
+                rusqlite::Connection::open_with_flags(
+                    h.path(),
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                )
+                .ok()
+            })
+            .map(|conn| msgstore::read_reaction_key_ids(&conn))
+            .unwrap_or_default();
+
         let mut all_messages = Vec::new();
         let mut total_scanned = 0usize;
         for delta_path in &delta_dbs {
+            // Deltas now carry every table: collect names, LID pairs and rich
+            // message extras from them as well (the full DB, when present, wins).
+            if self.rich_extras {
+                let delta_ctx = msgstore::read_delta_context(delta_path);
+                if let Ok(mut names) = self.chat_names.lock() {
+                    names.extend(delta_ctx.chat_names);
+                }
+                if let Ok(mut pairs) = self.lid_pairs.lock() {
+                    pairs.extend(delta_ctx.lid_map);
+                }
+                extras.merge(delta_ctx.extras);
+            }
+
             match msgstore::read_msgstore_with_lids(
                 delta_path,
                 &target.account,
@@ -359,6 +469,18 @@ impl UbackAdapter {
                 ));
             } else {
                 return Err(e);
+            }
+        }
+
+        // Reaction copies live in the message table; the real reaction is metadata.
+        all_messages.retain(|m| !reaction_keys.contains(&m.id));
+        extras.merge(full_extras);
+        if let Ok(mut stored) = self.message_extras.lock() {
+            stored.merge(extras.clone());
+        }
+        if !extras.is_empty() {
+            for m in all_messages.iter_mut() {
+                extras.apply(m);
             }
         }
 

@@ -154,6 +154,7 @@ where
                     spawn_uback_poller(state.clone());
                     crate::cli::history_poller::spawn_history_sync_pollers(state.clone());
                     crate::cli::history_poller::spawn_webhook_registration(state.clone());
+                    crate::cli::maintenance::spawn_maintenance(state.clone());
                     if state.config.ingestion.memory_mode {
                         spawn_disk_sync_worker(state.clone());
                     }

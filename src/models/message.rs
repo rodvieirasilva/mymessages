@@ -60,6 +60,14 @@ impl CanonicalMessage {
         self
     }
 
+    /// Mark a view-once message whose media is no longer available.
+    pub fn with_view_once(mut self, view_once: bool) -> Self {
+        if view_once && let Some(obj) = self.raw_payload.as_object_mut() {
+            obj.insert("view_once".into(), serde_json::json!(true));
+        }
+        self
+    }
+
     /// Record how the message was captured (`webhook`, `polling`, `backup`,
     /// `import`), indexed as `capture` metadata (`meta.capture:webhook`).
     pub fn set_capture(&mut self, capture: &str) {

@@ -1,4 +1,7 @@
 pub mod adapters;
+
+/// Default window for self-healing of missing message metadata (days).
+pub const UBACK_HEAL_DAYS: u64 = 30;
 pub mod credentials;
 
 use anyhow::{Context, Result};
@@ -474,8 +477,19 @@ pub struct AccountsConfig {
 impl AccountsConfig {
     /// Canonical account id for an upstream session/account name.
     /// Falls back to the first identity whose phone matches `phone_hint`, then to `upstream`.
+    /// Identity entry for `upstream`, exact first then case-insensitive
+    /// (`Rodrigo`, `rodrigo` and `RODRIGO` are the same upstream account).
+    fn identity(&self, upstream: &str) -> Option<&IdentityMapping> {
+        self.identities.get(upstream).or_else(|| {
+            self.identities
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(upstream))
+                .map(|(_, v)| v)
+        })
+    }
+
     pub fn resolve_account(&self, upstream: &str, phone_hint: Option<&str>) -> String {
-        if let Some(m) = self.identities.get(upstream)
+        if let Some(m) = self.identity(upstream)
             && let Some(acct) = &m.account
         {
             return acct.clone();
@@ -494,7 +508,7 @@ impl AccountsConfig {
 
     /// Canonical phone number for an upstream session/account name or raw phone/JID.
     pub fn resolve_phone(&self, upstream: &str, phone_hint: Option<&str>) -> Option<String> {
-        if let Some(m) = self.identities.get(upstream)
+        if let Some(m) = self.identity(upstream)
             && m.phone.is_some()
         {
             return m.phone.clone();
@@ -549,6 +563,40 @@ impl Default for ObservabilityConfig {
     }
 }
 
+/// Periodic background maintenance (0 hours = disabled for that job).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MaintenanceConfig {
+    /// Re-read every UBack msgstore/delta and heal missing metadata, every N hours.
+    #[serde(default = "default_metadata_backfill_hours")]
+    pub metadata_backfill_hours: u64,
+    /// Window in days for that pass (`0` = whole history).
+    #[serde(default = "default_metadata_backfill_window")]
+    pub metadata_backfill_days: u64,
+    /// Merge LID-split conversations into their phone chat, every N hours.
+    #[serde(default = "default_repair_lid_hours")]
+    pub repair_lid_chats_hours: u64,
+}
+
+fn default_metadata_backfill_hours() -> u64 {
+    24
+}
+fn default_metadata_backfill_window() -> u64 {
+    30
+}
+fn default_repair_lid_hours() -> u64 {
+    168
+}
+
+impl Default for MaintenanceConfig {
+    fn default() -> Self {
+        Self {
+            metadata_backfill_hours: default_metadata_backfill_hours(),
+            metadata_backfill_days: default_metadata_backfill_window(),
+            repair_lid_chats_hours: default_repair_lid_hours(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppConfig {
     #[serde(default)]
@@ -564,6 +612,8 @@ pub struct AppConfig {
     pub search: SearchConfig,
     #[serde(default)]
     pub observability: ObservabilityConfig,
+    #[serde(default)]
+    pub maintenance: MaintenanceConfig,
     #[serde(default)]
     pub external_media_roots: Vec<PathBuf>,
     /// Rewrite indexed `external_path` prefixes when the runner (e.g. Docker) mounts
@@ -585,6 +635,7 @@ impl Default for AppConfig {
             ingestion: IngestionConfig::default(),
             search: SearchConfig::default(),
             observability: ObservabilityConfig::default(),
+            maintenance: MaintenanceConfig::default(),
             external_media_roots: Vec::new(),
             external_media_path_mappings: BTreeMap::new(),
         }

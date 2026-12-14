@@ -421,3 +421,235 @@ async fn test_cli_repair_lid_chats() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_cli_backfill_metadata_from_msgstore() {
+    let dir = std::env::temp_dir().join(format!("mymessages_cli_backfill_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    // A phone backup tree with a full msgstore carrying the optional tables.
+    let databases = dir.join("phone/acct/whatsapp/databases");
+    fs::create_dir_all(&databases).unwrap();
+    let conn = rusqlite::Connection::open(databases.join("msgstore.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE jid (_id INTEGER PRIMARY KEY, raw_string TEXT);
+         CREATE TABLE chat (_id INTEGER PRIMARY KEY, jid_row_id INTEGER, subject TEXT);
+         CREATE TABLE message (_id INTEGER PRIMARY KEY, key_id TEXT, starred INTEGER DEFAULT 0);
+         CREATE TABLE message_quoted (message_row_id INTEGER, key_id TEXT);
+         CREATE TABLE message_add_on (_id INTEGER PRIMARY KEY, parent_message_row_id INTEGER, sender_jid_row_id INTEGER, timestamp INTEGER);
+         CREATE TABLE message_add_on_reaction (message_add_on_row_id INTEGER, reaction TEXT);
+         INSERT INTO jid VALUES (1, '5511999990000@s.whatsapp.net');
+         INSERT INTO message VALUES (1, 'KEY1', 1), (2, 'KEY2', 0);
+         INSERT INTO message_add_on VALUES (10, 1, 1, 1700000001);
+         INSERT INTO message_add_on_reaction VALUES (10, 'thumbs');
+         INSERT INTO message_quoted VALUES (2, 'KEY1');",
+    )
+    .unwrap();
+    drop(conn);
+
+    // Vault already containing those messages (indexed before the extras existed).
+    let db_path = dir.join("messages.sqlite3");
+    {
+        let mut db = Database::open(&db_path).unwrap();
+        for id in ["KEY1", "KEY2"] {
+            let msg = CanonicalMessage {
+                id: id.into(),
+                source: "whatsapp".into(),
+                account: "acct".into(),
+                conversation_id: "chat".into(),
+                conversation_name: Some("Chat".into()),
+                is_group: false,
+                sender: CanonicalParticipant {
+                    id: "s".into(),
+                    name: None,
+                    phone_number: None,
+                },
+                recipients: vec![],
+                timestamp: Utc::now(),
+                body: Some("oi".into()),
+                attachments: vec![],
+                reply_to_id: None,
+                is_from_me: false,
+                raw_payload: serde_json::json!({}),
+            };
+            index_message(db.conn_mut(), &msg, &format!("hash_{}", id), "").unwrap();
+        }
+    }
+
+    let mut cfg = AppConfig::default();
+    cfg.storages = vec![StorageEntry::new_sqlite("sqlite", &db_path)];
+    cfg.adapters.uback = Some(crate::config::UbackAdapterConfig {
+        enabled: true,
+        backup_root: dir.join("phone"),
+        ..Default::default()
+    });
+    let cfg_path = dir.join("mymessages.toml");
+    cfg.save_to_file(&cfg_path).unwrap();
+
+    // Dry run changes nothing.
+    execute_command(Commands::BackfillMetadata {
+        config: Some(cfg_path.clone()),
+        dry_run: true,
+    })
+    .await
+    .unwrap();
+    {
+        let db = Database::open(&db_path).unwrap();
+        let n: i64 = db
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM message_metadata WHERE key LIKE 'reactions%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 0);
+    }
+
+    execute_command(Commands::BackfillMetadata {
+        config: Some(cfg_path),
+        dry_run: false,
+    })
+    .await
+    .unwrap();
+    let db = Database::open(&db_path).unwrap();
+    let n: i64 = db
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM message_metadata WHERE key LIKE 'reactions%' AND message_id LIKE '%KEY1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(n >= 2, "reactions metadata backfilled: {n}");
+    let reply: Option<String> = db
+        .conn()
+        .query_row(
+            "SELECT reply_to_id FROM messages WHERE id LIKE '%KEY2'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(reply.as_deref(), Some("KEY1"));
+    // The FTS metadata text was refreshed, so the new metadata is searchable.
+    let hits = crate::index::search_messages(
+        db.conn(),
+        &crate::index::SearchQuery {
+            query: "meta.starred:true".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert!(hits[0].id.ends_with("KEY1"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_cli_prune_reaction_messages() {
+    let dir = std::env::temp_dir().join(format!("mymessages_cli_prune_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let databases = dir.join("phone/acct/whatsapp/databases");
+    fs::create_dir_all(&databases).unwrap();
+    let conn = rusqlite::Connection::open(databases.join("msgstore.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE jid (_id INTEGER PRIMARY KEY, raw_string TEXT);
+         CREATE TABLE chat (_id INTEGER PRIMARY KEY, jid_row_id INTEGER, subject TEXT);
+         CREATE TABLE message (_id INTEGER PRIMARY KEY, key_id TEXT);
+         CREATE TABLE message_add_on (_id INTEGER PRIMARY KEY, key_id TEXT, parent_message_row_id INTEGER);
+         CREATE TABLE message_add_on_reaction (message_add_on_row_id INTEGER, reaction TEXT);
+         INSERT INTO message VALUES (1, 'REAL_MSG'), (2, 'REACT_KEY'), (3, 'COLLIDING_KEY');
+         INSERT INTO message_add_on (_id, key_id, parent_message_row_id) VALUES (10, 'REACT_KEY', 1), (11, 'COLLIDING_KEY', 3);
+         INSERT INTO message_add_on_reaction VALUES (10, 'thumbs'), (11, 'thumbs');",
+    )
+    .unwrap();
+    drop(conn);
+
+    let db_path = dir.join("messages.sqlite3");
+    {
+        let mut db = Database::open(&db_path).unwrap();
+        for (id, hash) in [("REAL_MSG", "h1"), ("REACT_KEY", "h2")] {
+            let msg = CanonicalMessage {
+                id: id.into(),
+                source: "whatsapp".into(),
+                account: "acct".into(),
+                conversation_id: "chat".into(),
+                conversation_name: Some("Chat".into()),
+                is_group: false,
+                sender: CanonicalParticipant {
+                    id: "s".into(),
+                    name: None,
+                    phone_number: None,
+                },
+                recipients: vec![],
+                timestamp: Utc::now(),
+                body: Some("oi".into()),
+                attachments: vec![],
+                reply_to_id: None,
+                is_from_me: false,
+                raw_payload: serde_json::json!({}),
+            };
+            index_message(db.conn_mut(), &msg, hash, "").unwrap();
+        }
+    }
+
+    let mut cfg = AppConfig::default();
+    cfg.storages = vec![StorageEntry::new_sqlite("sqlite", &db_path)];
+    cfg.adapters.uback = Some(crate::config::UbackAdapterConfig {
+        enabled: true,
+        backup_root: dir.join("phone"),
+        ..Default::default()
+    });
+    let cfg_path = dir.join("mymessages.toml");
+    cfg.save_to_file(&cfg_path).unwrap();
+
+    execute_command(Commands::PruneReactions {
+        config: Some(cfg_path.clone()),
+        dry_run: true,
+    })
+    .await
+    .unwrap();
+    {
+        let db = Database::open(&db_path).unwrap();
+        let n: i64 = db
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM messages WHERE id LIKE '%REACT_KEY'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1, "dry run keeps the row");
+    }
+
+    execute_command(Commands::PruneReactions {
+        config: Some(cfg_path),
+        dry_run: false,
+    })
+    .await
+    .unwrap();
+    let db = Database::open(&db_path).unwrap();
+    let reactions: i64 = db
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM messages WHERE id LIKE '%REACT_KEY'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(reactions, 0);
+    let real: i64 = db
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM messages WHERE id LIKE '%REAL_MSG'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(real, 1);
+
+    let _ = fs::remove_dir_all(&dir);
+}

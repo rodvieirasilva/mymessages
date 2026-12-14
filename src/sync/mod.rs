@@ -8,6 +8,7 @@
 pub mod telegram_mcp_api;
 pub mod telegram_mcp_sync;
 pub mod waxum_api;
+pub mod waxum_heal;
 pub mod waxum_sync;
 
 #[cfg(test)]

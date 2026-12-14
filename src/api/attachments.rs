@@ -60,6 +60,13 @@ pub async fn get_attachment_handler(
         .map_err(|_| (StatusCode::NOT_FOUND, "Attachment not found".into()))?
     };
 
+    if external_path.is_none() && eml_rel_path.trim().is_empty() {
+        return Err((
+            StatusCode::NOT_FOUND,
+            "Media was not captured for this attachment (no stored file and no archived EML)"
+                .into(),
+        ));
+    }
     let binary = if let Some(ext_path_str) = external_path {
         read_external_attachment(&state, StdPath::new(&ext_path_str))?
     } else {
@@ -132,10 +139,12 @@ fn read_eml_attachment(
         state.data_dir.join(rel_path)
     };
     let eml_content = fs::read_to_string(&full_eml_path).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to read EML at {:?}: {}", full_eml_path, e),
-        )
+        let msg = format!("Failed to read EML at {:?}: {}", full_eml_path, e);
+        if e.kind() == std::io::ErrorKind::NotFound {
+            (StatusCode::NOT_FOUND, msg)
+        } else {
+            (StatusCode::INTERNAL_SERVER_ERROR, msg)
+        }
     })?;
 
     let header_end = eml_content
@@ -215,4 +224,44 @@ fn build_attachment_headers(mimetype: &str, filename: Option<String>) -> HeaderM
     }
 
     headers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::AppConfig;
+    use crate::index::Database;
+
+    #[tokio::test]
+    async fn test_missing_media_returns_404_not_500() {
+        let dir = std::env::temp_dir().join(format!("mymessages_att_404_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(dir.join("messages.sqlite3")).unwrap();
+        let state = AppState::new(db, dir.clone(), AppConfig::default());
+        {
+            let guard = state.db.lock().unwrap();
+            guard
+                .conn()
+                .execute_batch(
+                    "INSERT INTO sources (id, name) VALUES ('whatsapp', 'WhatsApp');
+                     INSERT INTO conversations (id, source_id, remote_id) VALUES ('c', 'whatsapp', 'r');
+                     INSERT INTO contacts (id, source_id, remote_id) VALUES ('s', 'whatsapp', 's');
+                     INSERT INTO messages (id, source_id, account_id, conversation_id, sender_id, timestamp, eml_path, content_hash)
+                       VALUES ('m', 'whatsapp', 'a', 'c', 's', 0, '', 'h');
+                     INSERT INTO attachments (id, message_id, mimetype, file_size, sha256)
+                       VALUES ('att', 'm', 'image/jpeg', 0, 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');",
+                )
+                .unwrap();
+        }
+
+        let err = get_attachment_handler(State(state), Path("att".into()))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(err.0, StatusCode::NOT_FOUND);
+        assert!(err.1.contains("not captured"), "{}", err.1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

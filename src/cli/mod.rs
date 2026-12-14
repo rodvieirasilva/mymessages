@@ -1,6 +1,8 @@
 pub mod adapter_cmd;
 pub mod handlers;
 pub mod history_poller;
+pub mod maintenance;
+pub mod metadata_backfill;
 pub mod serve;
 pub mod uback_poller;
 pub mod update;
@@ -236,6 +238,16 @@ pub enum Commands {
         dry_run: bool,
     },
 
+    /// Delete messages that are only copies of WhatsApp reaction emojis
+    PruneReactions {
+        #[arg(short, long, env = "MYMESSAGES_CONFIG")]
+        config: Option<PathBuf>,
+
+        /// Only report how many messages would be deleted
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+    },
+
     /// Merge one conversation into another (moves messages, removes the empty chat)
     MergeChat {
         /// Conversation id to move messages from
@@ -251,6 +263,24 @@ pub enum Commands {
         dry_run: bool,
     },
 
+    /// Heal waxum replies/reactions from waxum's chat store for recent messages
+    HealWaxum {
+        #[arg(short, long, env = "MYMESSAGES_CONFIG")]
+        config: Option<PathBuf>,
+
+        /// Window in days (default 30)
+        #[arg(long)]
+        days: Option<u64>,
+
+        /// Only this chat JID (e.g. a group that is not in the recent window)
+        #[arg(long)]
+        chat: Option<String>,
+
+        /// Only this message id
+        #[arg(long)]
+        message_id: Option<String>,
+    },
+
     /// Print shell completions to stdout
     Completions {
         /// Shell to generate completions for
@@ -260,6 +290,16 @@ pub enum Commands {
 
     /// Print the man page to stdout
     Man,
+
+    /// Backfill metadata (reactions, stars, edits, quotes...) for already indexed messages
+    BackfillMetadata {
+        #[arg(short, long, env = "MYMESSAGES_CONFIG")]
+        config: Option<PathBuf>,
+
+        /// Only report how many messages would be updated
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+    },
 
     /// Merge conversations split by WhatsApp LIDs into their phone-number chat
     RepairLidChats {

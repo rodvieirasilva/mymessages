@@ -24,6 +24,20 @@ export interface AttachmentInfo {
   mimetype: string;
   file_size: number;
   media_type: string;
+  duration_seconds?: number | null;
+}
+
+export interface ReplyPreview {
+  id: string;
+  sender_name?: string;
+  body?: string;
+}
+
+export interface ReactionInfo {
+  reaction: string;
+  sender?: string;
+  sender_name?: string;
+  timestamp?: number;
 }
 
 export interface SearchResult {
@@ -41,6 +55,9 @@ export interface SearchResult {
   is_from_me: boolean;
   snippet: string | null;
   attachments: AttachmentInfo[];
+  reactions?: ReactionInfo[];
+  reply_to?: ReplyPreview;
+  view_once?: boolean;
 }
 
 export interface ChatSummary {

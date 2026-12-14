@@ -30,7 +30,7 @@ async fn test_e2e_fields_and_stats_endpoints() {
     let body = fields_resp.into_body().collect().await.unwrap().to_bytes();
     let json: Value = serde_json::from_slice(&body).unwrap();
     let fields = json["fields"].as_array().unwrap();
-    assert_eq!(fields.len(), 11);
+    assert_eq!(fields.len(), 18);
     assert!(
         fields
             .iter()

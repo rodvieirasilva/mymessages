@@ -82,6 +82,15 @@ const MIGRATIONS: &[Migration] = &[
             CREATE INDEX IF NOT EXISTS idx_attachments_sha ON attachments(sha256);
         ",
     },
+    Migration {
+        version: 14,
+        name: "014_reaction_lookup_indexes",
+        sql: "
+            CREATE INDEX IF NOT EXISTS idx_meta_key_msg_value ON message_metadata(key, message_id, value);
+            CREATE INDEX IF NOT EXISTS idx_messages_conversation_ts ON messages(conversation_id, timestamp DESC, id);
+            CREATE INDEX IF NOT EXISTS idx_attachments_message_media ON attachments(message_id, media_type, duration_seconds);
+        ",
+    },
 ];
 
 const LID_MAP_SQL: &str = "

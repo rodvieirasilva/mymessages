@@ -1,4 +1,6 @@
-use crate::index::fts::{SearchResult, attach_message_attachments_batch};
+use crate::index::fts::{
+    SearchResult, attach_message_attachments_batch, attach_message_reactions_batch,
+};
 use crate::index::lucene::parse_lucene_string;
 use crate::index::query_dsl::CompiledQuery;
 use anyhow::Result;
@@ -282,7 +284,7 @@ fn query_chat_messages_raw(
     let sql = format!(
         "SELECT 
             m.id, m.source_id, m.account_id, m.conversation_id, c.name, ct.display_name,
-            m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me, m.sender_id
+            m.timestamp, m.body, m.eml_path, m.has_attachments, m.is_from_me, m.sender_id, m.reply_to_id
         FROM messages m
         JOIN conversations c ON c.id = m.conversation_id
         JOIN contacts ct ON ct.id = m.sender_id
@@ -307,6 +309,15 @@ fn query_chat_messages_raw(
             is_from_me: row.get(10)?,
             snippet: None,
             attachments: Vec::new(),
+            reactions: Vec::new(),
+            reply_to: row.get::<_, Option<String>>(12)?.map(|id| {
+                crate::index::search_models::ReplyPreview {
+                    id,
+                    sender_name: None,
+                    body: None,
+                }
+            }),
+            view_once: false,
             context: None,
         })
     })?;
@@ -316,6 +327,8 @@ fn query_chat_messages_raw(
         results.push(row?);
     }
     attach_message_attachments_batch(conn, &mut results)?;
+    attach_message_reactions_batch(conn, &mut results)?;
+    crate::index::fts::attach_reply_previews_batch(conn, &mut results)?;
     Ok(results)
 }
 
@@ -323,6 +336,28 @@ fn query_chat_messages_raw(
 mod tests {
     use super::*;
     use crate::index::Database;
+
+    #[test]
+    fn test_chat_messages_include_reply_preview() {
+        let db = Database::in_memory().unwrap();
+        db.conn()
+            .execute_batch(
+                "INSERT OR IGNORE INTO sources (id, name) VALUES ('wa', 'WhatsApp');
+                 INSERT INTO contacts (id, source_id, account_id, remote_id, display_name) VALUES ('ct1', 'wa', 'a1', '123', 'Alice');
+                 INSERT INTO conversations (id, source_id, account_id, remote_id, name, is_group) VALUES ('c1', 'wa', 'a1', '123', 'Alice', 0);
+                 INSERT INTO messages (id, source_id, account_id, conversation_id, sender_id, timestamp, body, eml_path, has_attachments, is_from_me, content_hash, reply_to_id) VALUES
+                   ('wa:a1:ORIG', 'wa', 'a1', 'c1', 'ct1', 100, 'pergunta original', '', 0, 0, 'h1', NULL),
+                   ('wa:a1:REPLY', 'wa', 'a1', 'c1', 'ct1', 200, 'resposta', '', 0, 0, 'h2', 'ORIG');",
+            )
+            .unwrap();
+
+        let msgs = get_chat_messages_window(db.conn(), "c1", 10, None, None, None).unwrap();
+        let reply = msgs.iter().find(|m| m.id.ends_with("REPLY")).unwrap();
+        let quoted = reply.reply_to.as_ref().expect("reply preview");
+        assert_eq!(quoted.id, "ORIG");
+        assert_eq!(quoted.body.as_deref(), Some("pergunta original"));
+        assert_eq!(quoted.sender_name.as_deref(), Some("Alice"));
+    }
 
     #[test]
     fn test_get_chat_messages_window_around_after_before() {

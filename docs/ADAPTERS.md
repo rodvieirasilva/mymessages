@@ -159,6 +159,38 @@ With `register_webhook = true` and `webhook_base_url` set, the server ensures ev
 - **Incremental SQLite Deltas (`deltas/`)**: UBack Option 1A decrypts on-phone using `WHATSAPP_64DIGI_<account>` and uploads append-only SQLite deltas (`msgstore_delta_*.db`). `mymessages` reads **all** delta `.db` files chronologically so messages deleted later on the phone remain permanently searchable in the vault.
 - **Encrypted Snapshots (`databases/` & `backups/`)**: If full `.crypt15` databases are present, `mymessages` decrypts them natively in Rust using `WHATSAPP_64DIGI_<account>`.
 
+### Extra WhatsApp data (full `msgstore.db`)
+
+Every delta `.db` and the full `msgstore.db` (decrypted with the account key) are read for the optional tables, merged into each message's metadata (the full database wins when both have a row):
+
+- quoted-message links -> `reply_to_id`
+- `starred`, `edited`/`edited_at`, `revoked`
+- `reactions` (sender, emoji, timestamp)
+- `poll_options` (option + vote totals)
+- `call` (result, duration, video)
+- `system_action` (group/participant events)
+
+The same extras are re-applied automatically after every scan to messages of the last `metadata_backfill_days` (default 30, `0` disables) that are missing them - a late delta or an expired media retry heals already indexed rows without a manual command. They are indexed like any metadata, so you can search `meta.starred:true`, `meta.reactions:*`, `meta.revoked:true`, `meta.call.duration:>0`, etc. Receipts are intentionally not imported (millions of volatile rows with no durable value).
+
+### Scheduled maintenance
+
+`[maintenance]` keeps the vault self-healing while the server runs:
+
+```toml
+[maintenance]
+metadata_backfill_hours = 24   # 0 disables
+metadata_backfill_days = 30    # 0 = whole history (slow; may block the API)
+repair_lid_chats_hours = 168
+```
+
+Every N hours a background pass re-reads the account's full msgstore and deltas,
+re-applies quotes/reactions/edits to messages in the window, and periodically merges
+LID-split conversations into their phone chat.
+
+### Telegram
+
+The UBack Telegram delta database contains only `chats`, `messages` and `users` - no reactions, polls or call logs - so nothing extra is imported from it. Live telegram-mcp records already keep their full JSON as metadata when pulled, so fields like polls or reactions are searchable if the server returns them.
+
 ### Credentials & `.crypt15` Decryption Keys
 For each account's end-to-end encrypted `.crypt15` database, provide its 64-digit hex backup key via environment variable or a local gitignored credentials file (default `~/.credentials` or `MYMESSAGES_CREDENTIALS_FILE`):
 

@@ -256,6 +256,7 @@ export const en = {
   // Sender / message card
   'message.me': 'Me',
   'message.unknown': 'Unknown',
+  'message.viewOnceUnavailable': 'View once - media no longer available',
 } as const;
 
 export type MessageKey = keyof typeof en;

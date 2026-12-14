@@ -1,6 +1,7 @@
 import { translate } from '../i18n';
 
-export const BASE_URL = '/v1';
+// Configurable for deployments under a path prefix / separate API origin.
+export const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/v1';
 
 export class ApiError extends Error {
   status: number;

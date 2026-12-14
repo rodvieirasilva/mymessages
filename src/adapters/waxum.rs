@@ -64,6 +64,9 @@ impl WaxumAdapter {
         if let Some(size) = media.get("file_length").and_then(|s| s.as_u64()) {
             att.file_size = size;
         }
+        if let Some(seconds) = media.get("seconds").and_then(|s| s.as_u64()) {
+            att = att.with_duration(seconds as u32);
+        }
         // Keep the download pointer for the history poller (never re-serialized to the vault).
         att.external_path = None;
         Some(att)
@@ -76,6 +79,17 @@ impl WaxumAdapter {
         data: &Value,
         raw_payload: Value,
     ) -> Result<Option<CanonicalMessage>> {
+        // Reactions arrive as `message` events with message_type "reaction";
+        // the reaction itself is stored as metadata on its target message.
+        let kind = data
+            .get("message_type")
+            .or_else(|| data.get("type"))
+            .and_then(|k| k.as_str())
+            .unwrap_or("");
+        if kind == "reaction" {
+            return Ok(None);
+        }
+
         let id = data
             .get("message_id")
             .or_else(|| data.get("id"))

@@ -16,6 +16,7 @@ pub mod problem;
 pub mod rate_limit;
 pub mod search;
 pub mod search_facets;
+pub mod security_headers;
 pub mod state;
 pub mod static_assets;
 pub mod stats;
@@ -126,7 +127,10 @@ pub fn create_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         ))
         .with_state(state)
         .merge(openapi::swagger_ui())
-        .layer(cors);
+        .layer(cors)
+        .layer(axum::middleware::from_fn(
+            security_headers::security_headers_middleware,
+        ));
 
     if let Some(dir) = static_dir
         && dir.exists()

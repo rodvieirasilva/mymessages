@@ -1,18 +1,38 @@
-import { Paperclip } from 'lucide-react';
+import { EyeOff, Paperclip } from 'lucide-react';
 import { getAttachmentUrl } from '../api';
 import { formatDate } from '../lib/format';
 import { linkify } from '../lib/linkify';
-import type { SearchResult } from '../types';
+import type { ReactionInfo, SearchResult } from '../types';
 import { SpaLink } from './ui/SpaLink';
 import { useI18n } from '../i18n';
+
+interface ReactionGroup {
+  emoji: string;
+  count: number;
+  names: string[];
+}
+
+/** Group reactions by emoji like WhatsApp does (👍 2), keeping who reacted. */
+function groupReactions(reactions: ReactionInfo[]): ReactionGroup[] {
+  const groups = new Map<string, ReactionGroup>();
+  for (const r of reactions) {
+    const group = groups.get(r.reaction) ?? { emoji: r.reaction, count: 0, names: [] };
+    group.count += 1;
+    const who = r.sender_name || r.sender;
+    if (who) group.names.push(who);
+    groups.set(r.reaction, group);
+  }
+  return [...groups.values()];
+}
 
 export interface MessageCardProps {
   msg: SearchResult;
   hideViewInChat?: boolean;
 }
 
-export function MessageCard({ msg, hideViewInChat = false }: MessageCardProps) {  const { t } = useI18n();
+export function MessageCard({ msg, hideViewInChat = false }: MessageCardProps) {
 
+  const { t } = useI18n();
   const senderLabel = msg.is_from_me
     ? t('message.me')
     : msg.sender_name || msg.conversation_name || t('message.unknown');
@@ -55,6 +75,28 @@ export function MessageCard({ msg, hideViewInChat = false }: MessageCardProps) {
         </span>
       </div>
 
+      {msg.view_once && (
+        <div
+          data-testid="view-once-badge"
+          className="mb-1.5 inline-flex items-center gap-1 self-start rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+        >
+          <EyeOff className="h-3 w-3" aria-hidden="true" />
+          {t('message.viewOnceUnavailable')}
+        </div>
+      )}
+
+      {msg.reply_to && (
+        <div
+          data-testid="message-reply"
+          className="mb-1.5 rounded-md border-l-2 border-blue-500 bg-slate-100/80 px-2 py-1 text-[11px] text-slate-600 dark:bg-slate-700/60 dark:text-slate-300"
+        >
+          <div className="font-semibold text-blue-600 dark:text-blue-400">
+            {msg.reply_to.sender_name || msg.reply_to.id}
+          </div>
+          <div className="line-clamp-2 break-words">{msg.reply_to.body || msg.reply_to.id}</div>
+        </div>
+      )}
+
       {msg.body && (
         <div className="text-sm text-slate-900 dark:text-slate-100 whitespace-pre-wrap break-words leading-relaxed">
           {linkify(msg.body)}
@@ -79,7 +121,20 @@ export function MessageCard({ msg, hideViewInChat = false }: MessageCardProps) {
               );
             }
             if (att.media_type === 'audio') {
-              return <audio key={att.id} controls preload="none" src={url} className="max-w-full h-9" />;
+              const duration = att.duration_seconds ?? 0;
+              const label = duration > 0
+                ? `${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')}`
+                : null;
+              return (
+                <div key={att.id} className="flex items-center gap-2">
+                  <audio controls preload="metadata" src={url} className="max-w-full h-9" />
+                  {label && (
+                    <span data-testid="audio-duration" className="shrink-0 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                      {label}
+                    </span>
+                  )}
+                </div>
+              );
             }
             if (att.media_type === 'video') {
               return <video key={att.id} controls preload="none" src={url} className="max-h-72 max-w-full rounded-lg" />;
@@ -97,6 +152,26 @@ export function MessageCard({ msg, hideViewInChat = false }: MessageCardProps) {
               </a>
             );
           })}
+        </div>
+      )}
+
+      {(msg.reactions?.length ?? 0) > 0 && (
+        <div
+          data-testid="message-reactions"
+          className={`mt-1.5 flex flex-wrap gap-1 ${msg.is_from_me ? 'justify-end' : ''}`}
+        >
+          {groupReactions(msg.reactions ?? []).map((group) => (
+            <span
+              key={group.emoji}
+              data-testid="reaction-chip"
+              title={group.names.join(', ')}
+              aria-label={`${group.emoji} ${group.names.join(', ')}`}
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[11px] dark:border-slate-600 dark:bg-slate-700/80"
+            >
+              <span aria-hidden="true">{group.emoji}</span>
+              {group.count > 1 && <span className="font-semibold">{group.count}</span>}
+            </span>
+          ))}
         </div>
       )}
 

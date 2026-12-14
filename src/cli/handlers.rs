@@ -308,6 +308,77 @@ pub async fn execute_command(command: Commands) -> Result<()> {
             );
         }
 
+        Commands::PruneReactions { config, dry_run } => {
+            let cfg = AppConfig::load_or_default(config.as_deref());
+            let db_path = cfg
+                .get_storage_path("sqlite")
+                .unwrap_or_else(|| PathBuf::from("./data/messages.sqlite3"));
+            if !db_path_exists(&db_path) {
+                println!("No database found at {:?}", db_path);
+                return Ok(());
+            }
+            let Some(uback) = cfg.adapters.uback.clone() else {
+                println!("No [adapters.uback] configured");
+                return Ok(());
+            };
+            let backup_root = crate::config::expand_tilde(&uback.backup_root);
+            if backup_root.as_os_str().is_empty() {
+                println!("[adapters.uback] backup_root is not set");
+                return Ok(());
+            }
+            let creds = crate::config::CredentialsStore::load(uback.credentials_file.as_deref());
+            let keys = crate::cli::metadata_backfill::reaction_key_ids(&backup_root, &creds)?;
+            let db = Database::open(&db_path)?;
+            // One pass over the message ids (O(messages)); per-key LIKE queries
+            // would be O(keys x messages) and take hours on a real vault.
+            let mut ids: Vec<String> = Vec::new();
+            {
+                let mut stmt = db.conn().prepare("SELECT id FROM messages")?;
+                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                for id in rows.flatten() {
+                    if let Some((_, key)) = id.rsplit_once(':')
+                        && keys.contains(key)
+                    {
+                        ids.push(id);
+                    }
+                }
+            }
+            // Webhook reaction events were imported as messages before the
+            // adapter filtered them; their own payload proves what they are.
+            {
+                let mut stmt = db.conn().prepare(
+                    "SELECT id FROM messages WHERE raw_json LIKE '%\"message_type\":\"reaction\"%'",
+                )?;
+                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                for id in rows.flatten() {
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+            }
+            let found = ids.len();
+            if !dry_run {
+                let tx = db.conn().unchecked_transaction()?;
+                for id in &ids {
+                    tx.execute("DELETE FROM messages_fts WHERE message_id = ?1", [id])?;
+                    tx.execute("DELETE FROM attachments WHERE message_id = ?1", [id])?;
+                    tx.execute("DELETE FROM message_metadata WHERE message_id = ?1", [id])?;
+                    tx.execute("DELETE FROM message_embeddings WHERE message_id = ?1", [id])?;
+                    tx.execute("DELETE FROM messages WHERE id = ?1", [id])?;
+                }
+                tx.commit()?;
+            }
+            println!(
+                "{} reaction-copy message(s) {}",
+                found,
+                if dry_run {
+                    "would be deleted"
+                } else {
+                    "deleted"
+                }
+            );
+        }
+
         Commands::MergeChat {
             from,
             to,
@@ -338,6 +409,40 @@ pub async fn execute_command(command: Commands) -> Result<()> {
             println!(
                 "Moved {} message(s) from {} to {}; stats rebuilt",
                 moved, from, to
+            );
+        }
+
+        Commands::BackfillMetadata { config, dry_run } => {
+            let cfg = AppConfig::load_or_default(config.as_deref());
+            let db_path = cfg
+                .get_storage_path("sqlite")
+                .unwrap_or_else(|| PathBuf::from("./data/messages.sqlite3"));
+            if !db_path_exists(&db_path) {
+                println!("No database found at {:?}", db_path);
+                return Ok(());
+            }
+            let Some(uback) = cfg.adapters.uback.clone() else {
+                println!("No [adapters.uback] configured");
+                return Ok(());
+            };
+            let backup_root = crate::config::expand_tilde(&uback.backup_root);
+            if backup_root.as_os_str().is_empty() {
+                println!("[adapters.uback] backup_root is not set");
+                return Ok(());
+            }
+            let creds = crate::config::CredentialsStore::load(uback.credentials_file.as_deref());
+            let db = Database::open(&db_path)?;
+            let stats =
+                crate::cli::metadata_backfill::backfill(&db, &backup_root, &creds, dry_run)?;
+            println!(
+                "{} message(s) {} (msgstore rows read: {})",
+                stats.updated,
+                if dry_run {
+                    "would be updated"
+                } else {
+                    "updated"
+                },
+                stats.extras_read
             );
         }
 
@@ -381,6 +486,58 @@ pub async fn execute_command(command: Commands) -> Result<()> {
                 "{} conversation(s) {}",
                 merged,
                 if dry_run { "would be merged" } else { "merged" }
+            );
+        }
+
+        Commands::HealWaxum {
+            config,
+            days,
+            chat,
+            message_id,
+        } => {
+            let cfg = AppConfig::load_or_default(config.as_deref());
+            let db_path = cfg
+                .get_storage_path("sqlite")
+                .unwrap_or_else(|| PathBuf::from("./data/messages.sqlite3"));
+            if !db_path_exists(&db_path) {
+                println!("No database found at {:?}", db_path);
+                return Ok(());
+            }
+            let Some(waxum) = cfg.adapters.waxum.clone() else {
+                println!("No [adapters.waxum] configured");
+                return Ok(());
+            };
+            let days = days.unwrap_or(crate::config::UBACK_HEAL_DAYS);
+            let data_dir = std::env::var("MYMESSAGES_DATA_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| PathBuf::from("./data"));
+            let session_id = waxum
+                .sessions
+                .keys()
+                .next()
+                .cloned()
+                .or_else(|| waxum.history.accounts.first().cloned())
+                .unwrap_or_else(|| "default".to_string());
+            let db = Database::open(&db_path)?;
+            let state = crate::api::state::AppState::new(db, data_dir, cfg.clone());
+            let api = crate::sync::waxum_api::WaxumApi::from_config(&waxum);
+            let chats = match chat {
+                Some(chat) => [chat].into_iter().collect(),
+                None => crate::sync::waxum_heal::recent_whatsapp_chats(&state, days, 30),
+            };
+            println!(
+                "Healing {} chat(s) of session '{}' from the last {} day(s)...",
+                chats.len(),
+                session_id,
+                days
+            );
+            crate::sync::waxum_heal::heal_recent_chats_filtered(
+                &state,
+                &api,
+                &session_id,
+                &chats,
+                100,
+                message_id.as_deref(),
             );
         }
 

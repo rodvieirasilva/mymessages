@@ -97,18 +97,34 @@ impl WaxumApi {
         Ok((messages, next))
     }
 
-    /// Download the decrypted bytes of a media pointer (`MessageHit.media`).
+    /// Download the decrypted bytes of a media pointer (`MessageHit.media` or
+    /// a webhook `data.media`). The request body is rebuilt with exactly the
+    /// fields waxum's `DownloadMediaRequest` accepts: webhook pointers use
+    /// `kind` instead of `media_type` and carry extra metadata, which the
+    /// endpoint rejects with a 422.
     pub fn download_media(&self, session: &str, media: &Value) -> Result<Vec<u8>> {
         use base64::Engine;
-        let mut req_body = media.clone();
-        if let Some(obj) = req_body.as_object_mut() {
-            obj.remove("mimetype");
-            obj.remove("filename");
+        let field = |name: &str| media.get(name).cloned();
+        let media_type = field("media_type").or_else(|| field("kind"));
+        let mut req_body = serde_json::Map::new();
+        for name in [
+            "direct_path",
+            "media_key",
+            "file_sha256",
+            "file_enc_sha256",
+            "file_length",
+        ] {
+            if let Some(v) = field(name) {
+                req_body.insert(name.to_string(), v);
+            }
+        }
+        if let Some(v) = media_type {
+            req_body.insert("media_type".to_string(), v);
         }
         let v = self.request(
             "POST",
             &format!("/sessions/{}/media/download", urlencode(session)),
-            Some(req_body),
+            Some(Value::Object(req_body)),
         )?;
         let data = v
             .get("data")
@@ -142,6 +158,61 @@ impl WaxumApi {
             ),
             None,
         )
+    }
+
+    /// Raw store messages for a chat (`id`, `kind`, `text`, `proto`...). The
+    /// proto keeps undecodable messages recoverable for a later decoder.
+    pub fn list_store_messages(
+        &self,
+        session: &str,
+        chat_jid: &str,
+        limit: usize,
+    ) -> Result<Vec<Value>> {
+        let v = self.request(
+            "GET",
+            &format!(
+                "/sessions/{}/store/chats/{}/messages?limit={}",
+                urlencode(session),
+                urlencode(chat_jid),
+                limit.clamp(1, 500)
+            ),
+            None,
+        )?;
+        Ok(v.as_array().cloned().unwrap_or_default())
+    }
+
+    /// Group metadata (`subject`, participants...) - the only source of a group
+    /// name when the chat store has none.
+    pub fn get_group_info(&self, session: &str, group_jid: &str) -> Result<Value> {
+        self.request(
+            "GET",
+            &format!(
+                "/sessions/{}/groups/{}",
+                urlencode(session),
+                urlencode(group_jid)
+            ),
+            None,
+        )
+    }
+
+    /// Reactions on one stored message: `[{sender_jid, emoji, timestamp_ms}]`.
+    pub fn get_store_reactions(
+        &self,
+        session: &str,
+        chat_jid: &str,
+        message_id: &str,
+    ) -> Result<Vec<Value>> {
+        let v = self.request(
+            "GET",
+            &format!(
+                "/sessions/{}/store/chats/{}/messages/{}/reactions",
+                urlencode(session),
+                urlencode(chat_jid),
+                urlencode(message_id)
+            ),
+            None,
+        )?;
+        Ok(v.as_array().cloned().unwrap_or_default())
     }
 
     /// Chat metadata from waxum's chat store (name/subject, unread, archive...).
@@ -187,6 +258,53 @@ fn urlencode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_download_media_normalizes_pointer() {
+        use crate::sync::test_http::TestHttpServer;
+        let server = TestHttpServer::spawn(|method, _path, body| {
+            if method != "POST" {
+                return (404, "{}".to_string());
+            }
+            let req: serde_json::Value = serde_json::from_str(body).unwrap();
+            let mut keys: Vec<&str> = req
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(|k| k.as_str())
+                .collect();
+            keys.sort_unstable();
+            let mut expected = vec![
+                "direct_path",
+                "media_key",
+                "file_sha256",
+                "file_enc_sha256",
+                "file_length",
+                "media_type",
+            ];
+            expected.sort_unstable();
+            assert_eq!(keys, expected);
+            assert_eq!(req["media_type"], "image");
+            (
+                200,
+                serde_json::json!({"data":"aGVsbG8=","size":5}).to_string(),
+            )
+        });
+        let api = WaxumApi::new(&server.base_url, Some("t"));
+        // Webhook-style pointer: `kind` + extra metadata.
+        let pointer = serde_json::json!({
+            "kind": "image",
+            "direct_path": "/v/x",
+            "media_key": "k",
+            "file_sha256": "a",
+            "file_enc_sha256": "b",
+            "file_length": 5,
+            "mimetype": "image/jpeg",
+            "width": 10,
+            "height": 20
+        });
+        assert_eq!(api.download_media("s", &pointer).unwrap(), b"hello");
+    }
 
     #[test]
     fn test_http_error_is_propagated() {

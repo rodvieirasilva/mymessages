@@ -36,3 +36,6 @@ utoipa-swagger-ui = { version = "10", features = ["axum"] }
 
 [dev-dependencies]
 http-body-util = "0.1.5"
+
+[profile.release]
+strip = true

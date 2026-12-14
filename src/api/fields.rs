@@ -110,6 +110,62 @@ pub async fn fields_handler() -> impl IntoResponse {
                 wildcard_supported: true,
             },
             FieldInfo {
+                name: "view_once",
+                lucene_key: "meta.view_once",
+                kind: "boolean (metadata)",
+                fts_indexed: true,
+                facetable: true,
+                wildcard_supported: false,
+            },
+            FieldInfo {
+                name: "adapter",
+                lucene_key: "meta.adapter",
+                kind: "keyword (metadata)",
+                fts_indexed: true,
+                facetable: true,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "capture",
+                lucene_key: "meta.capture",
+                kind: "keyword (metadata)",
+                fts_indexed: true,
+                facetable: true,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "reactions",
+                lucene_key: "meta.reactions[0].reaction",
+                kind: "keyword (metadata)",
+                fts_indexed: true,
+                facetable: true,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "reply_to",
+                lucene_key: "reply_to",
+                kind: "keyword",
+                fts_indexed: false,
+                facetable: true,
+                wildcard_supported: true,
+            },
+            FieldInfo {
+                name: "receipts",
+                lucene_key: "meta.receipts.read_at",
+                kind: "date (metadata)",
+                fts_indexed: true,
+                facetable: true,
+                wildcard_supported: false,
+            },
+            FieldInfo {
+                name: "status",
+                lucene_key: "meta.status",
+                kind: "keyword (metadata)",
+                fts_indexed: true,
+                facetable: true,
+                wildcard_supported: true,
+            },
+            FieldInfo {
                 name: "timestamp",
                 lucene_key: "after/before",
                 kind: "date",
@@ -130,5 +186,27 @@ mod tests {
     async fn test_fields_handler() {
         let resp = fields_handler().await.into_response();
         assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let keys: Vec<&str> = json["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|f| f["lucene_key"].as_str())
+            .collect();
+        for expected in [
+            "meta.view_once",
+            "meta.adapter",
+            "meta.capture",
+            "meta.reactions[0].reaction",
+            "meta.receipts.read_at",
+            "meta.status",
+            "reply_to",
+            "after/before",
+        ] {
+            assert!(keys.contains(&expected), "missing {expected} in {keys:?}");
+        }
     }
 }

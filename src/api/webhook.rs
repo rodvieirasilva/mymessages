@@ -301,26 +301,50 @@ pub async fn waxum_webhook_handler(
     msg.set_capture("webhook");
     crate::sync::waxum_sync::resolve_lid_conversation(&state, Some(&cfg), &session, &mut msg);
 
-    // Download media in the background thread pool so the webhook stays responsive.
-    if cfg.download_media {
-        let st = state.clone();
-        let c = cfg.clone();
-        let to_enrich = msg.clone();
-        let enriched = tokio::task::spawn_blocking(move || {
-            let mut to_enrich = to_enrich;
-            crate::sync::waxum_sync::download_waxum_media(&st, &c, &session, &mut to_enrich)?;
-            anyhow::Ok(to_enrich)
-        })
-        .await;
-        match enriched {
-            Ok(Ok(m)) => msg = m,
-            Ok(Err(e)) => tracing::warn!("waxum webhook media handling failed: {}", e),
-            Err(e) => tracing::warn!("waxum webhook media task panicked: {}", e),
-        }
-    }
-
+    // Answer first: the media is downloaded afterwards, in the background.
     let res = ingest_message(&state, &msg)?;
+    if cfg.download_media {
+        spawn_media_download(state.clone(), cfg.clone(), session.clone(), msg.clone());
+    }
     Ok(Json(res))
+}
+
+/// Download webhook media after the response was sent and attach the stored
+/// files to the already indexed message (a later sync pass retries failures).
+fn spawn_media_download(
+    state: AppState,
+    cfg: crate::config::WaxumAdapterConfig,
+    session: String,
+    msg: crate::models::CanonicalMessage,
+) {
+    tokio::task::spawn_blocking(move || {
+        let mut enriched = msg;
+        if let Err(e) =
+            crate::sync::waxum_sync::download_waxum_media(&state, &cfg, &session, &mut enriched)
+        {
+            tracing::warn!("waxum webhook media handling failed: {}", e);
+            return;
+        }
+        let Ok(db) = state.db.lock() else { return };
+        for att in &enriched.attachments {
+            let Some(path) = &att.external_path else {
+                continue;
+            };
+            let _ = db.conn().execute(
+                "UPDATE attachments SET external_path = ?2, file_size = ?3
+                 WHERE message_id = ?1 AND external_path IS NULL",
+                rusqlite::params![
+                    enriched_full_id(&enriched),
+                    path.to_string_lossy(),
+                    att.file_size as i64
+                ],
+            );
+        }
+    });
+}
+
+fn enriched_full_id(msg: &crate::models::CanonicalMessage) -> String {
+    crate::models::scoped_id(&msg.source, &msg.account, &msg.id)
 }
 
 #[utoipa::path(

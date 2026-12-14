@@ -203,6 +203,9 @@ pub fn vector_search_with_scan_limit(
             is_from_me: row.get(10)?,
             snippet: None,
             attachments: Vec::new(),
+            reactions: Vec::new(),
+            reply_to: None,
+            view_once: false,
             context: None,
         })
     })?;

@@ -125,6 +125,9 @@ phone = "5511999990000"
         "phone_a"
     );
     assert_eq!(cfg.accounts.resolve_account("unknown", None), "unknown");
+    // Upstream account names are matched case-insensitively.
+    assert_eq!(cfg.accounts.resolve_account("BOB", None), "phone_a");
+    assert_eq!(cfg.accounts.resolve_account("Bob", None), "phone_a");
     assert_eq!(
         cfg.accounts.resolve_phone("bob", None).as_deref(),
         Some("5511999990000")

@@ -59,8 +59,66 @@ describe('MessageCard', () => {
     const img = screen.getByAltText('pic.jpg');
     expect(img.getAttribute('loading')).toBe('lazy');
     expect(img.getAttribute('decoding')).toBe('async');
-    expect(document.querySelector('audio')?.getAttribute('preload')).toBe('none');
+    expect(document.querySelector('audio')?.getAttribute('preload')).toBe('metadata');
     expect(document.querySelector('video')?.getAttribute('preload')).toBe('none');
     expect(screen.getByText('doc.pdf')).toBeTruthy();
+  });
+
+  it('renders grouped reaction chips with who reacted', () => {
+    render(
+      <MessageCard
+        msg={{
+          id: 'm3',
+          source: 'whatsapp',
+          account: 'phone_a',
+          conversation_id: 'c3',
+          conversation_name: 'Alice',
+          sender_name: 'Alice',
+          timestamp: 1700000000,
+          body: 'Reagiu isso',
+          is_from_me: false,
+          has_attachments: false,
+          eml_path: '',
+          snippet: '',
+          attachments: [],
+          reactions: [
+            { reaction: '👍', sender: '111@s.whatsapp.net', sender_name: 'Alice' },
+            { reaction: '👍', sender: '222@s.whatsapp.net', sender_name: 'Bob' },
+            { reaction: '❤️', sender: '333@s.whatsapp.net' },
+          ],
+        }}
+      />,
+    );
+    const chips = screen.getAllByTestId('reaction-chip');
+    expect(chips).toHaveLength(2);
+    expect(chips[0].getAttribute('title')).toBe('Alice, Bob');
+    expect(chips[0].textContent).toContain('👍');
+    expect(chips[0].textContent).toContain('2');
+    // Sender without a display name falls back to the raw id.
+    expect(chips[1].getAttribute('title')).toBe('333@s.whatsapp.net');
+  });
+
+  it('marks view-once messages whose media is unavailable', () => {
+    render(
+      <MessageCard
+        msg={{
+          id: 'm4',
+          source: 'whatsapp',
+          account: 'phone_a',
+          conversation_id: 'c4',
+          conversation_name: 'Alice',
+          sender_name: 'Alice',
+          timestamp: 1700000000,
+          body: null,
+          is_from_me: false,
+          has_attachments: false,
+          eml_path: '',
+          snippet: '',
+          attachments: [],
+          view_once: true,
+        }}
+      />,
+    );
+    expect(screen.getByTestId('view-once-badge').textContent).toBe('View once - media no longer available');
   });
 });

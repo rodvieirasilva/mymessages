@@ -50,6 +50,11 @@ jobs:
       - name: Build Web Assets
         run: npm --prefix web run build
 
+      - name: Audit Dependencies (RustSec)
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Run Linters (Rust Clippy, Biome React/TS/A11y & jscpd Duplicate Check)
         run: |
           cargo fmt --check
@@ -112,3 +117,42 @@ jobs:
           # Release build MUST compile out /v1/debug/sql-plans (HTTP 404)
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18766/v1/debug/sql-plans)
           test "$STATUS" = "404"
+
+  windows-build:
+    name: Windows Release Build
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Install Web Dependencies
+        run: npm --prefix web ci
+
+      - name: Build Web Assets
+        run: npm --prefix web run build
+
+      - name: Build Release Binary (MSVC)
+        run: cargo build --release
+
+      - name: Smoke Test (--version)
+        run: ./target/release/mymessages.exe --version

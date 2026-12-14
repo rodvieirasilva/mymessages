@@ -105,6 +105,18 @@ impl SearchQuery {
     }
 }
 
+/// One reaction on a message (emoji plus who reacted).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct ReactionInfo {
+    pub reaction: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct AttachmentInfo {
     pub id: String,
@@ -112,6 +124,18 @@ pub struct AttachmentInfo {
     pub mimetype: String,
     pub file_size: i64,
     pub media_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_seconds: Option<i64>,
+}
+
+/// Quoted message a reply points at (WhatsApp-style preview).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ReplyPreview {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -131,6 +155,13 @@ pub struct SearchResult {
     pub is_from_me: bool,
     pub snippet: Option<String>,
     pub attachments: Vec<AttachmentInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<ReactionInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<ReplyPreview>,
+    /// The message was a view-once message whose media is no longer available.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub view_once: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(no_recursion)]
     pub context: Option<Vec<SearchResult>>,

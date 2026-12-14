@@ -124,6 +124,8 @@ async fn test_e2e_uback_multi_account_zero_duplication_and_api() {
         accounts: vec![],
         index_media_without_db: false,
         poll_interval_seconds: 30,
+        metadata_backfill_days: 0,
+        read_waxum_backups: false,
     });
 
     let pipeline = StoragePipeline::from_config(&cfg, db_arc, storage_arc);

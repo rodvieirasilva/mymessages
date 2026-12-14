@@ -52,6 +52,12 @@ synonyms_enabled = true            # Enable multilingual synonym expansion
 # extra_synonyms = [["zap", "whatsapp"]]
 
 # Observability (Prometheus metrics & debug SQL EXPLAIN)
+# Periodic background maintenance (server mode; 0 hours = disabled)
+[maintenance]
+metadata_backfill_hours = 24   # re-read UBack databases and heal missing metadata
+metadata_backfill_days = 30    # window for that pass (0 = whole history)
+repair_lid_chats_hours = 168    # merge LID-split conversations (weekly)
+
 [observability]
 prometheus_enabled = true          # Expose Prometheus text metrics at GET /metrics
 debug_sql_explain = false          # Requires debug build or --features debug-tools; enables GET /v1/debug/sql-plans
@@ -114,6 +120,7 @@ backup_root = ""
 # credentials_file = "~/.credentials"
 accounts = []                    # empty = scan all accounts under backup_root
 index_media_without_db = false   # true = also index unlinked files in received/ & sent/
+metadata_backfill_days = 30      # after each scan, self-heal quotes/reactions for the last N days (0 = off)
 
 # Waxum Adapter (WhatsApp REST API gateway: http://waxum.home.arpa)
 # Webhook pushes are ingested live; history sync pulls recent messages (bounded by days).
