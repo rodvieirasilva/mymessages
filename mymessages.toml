@@ -64,6 +64,13 @@ debug_sql_explain = false          # Requires debug build or --features debug-to
 slow_query_ms = 250                # Threshold (ms) to log WARN SLOW API entries
 max_slow_samples = 50              # Max recent slow request samples kept for diagnostics
 
+# Self-watchdog: probe the database and exit (code 70) when it stays unresponsive,
+# so a supervisor (process-compose, herdr, Task Scheduler) can restart a hung process.
+[watchdog]
+enabled = false                    # true = exit when the DB is unresponsive for max_failures probes
+interval_seconds = 60              # Seconds between database probes (minimum 5)
+max_failures = 5                   # Consecutive failed probes before exiting with code 70
+
 # Ingestion & SQLite Performance Tuning
 [ingestion]
 batch_size = 500
