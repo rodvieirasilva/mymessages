@@ -1,0 +1,134 @@
+# process-compose.yml - run the mymessages stack as local processes (no Docker).
+#
+# The native counterpart of docker-compose.yml, for use with process-compose
+# (https://github.com/F1bonacc1/process-compose, tested with v1.124).
+#
+# Usage:
+#   process-compose -f process-compose.yml up             # TUI
+#   process-compose -f process-compose.yml up -t=false    # headless (logs to file)
+#   process-compose -f process-compose.yml down           # stop everything
+#   process-compose -f process-compose.yml --dry-run      # validate only
+#   process-compose -f process-compose.yml -f local.yml up  # merge local overrides
+#
+# Cross-platform notes:
+# - Linux/macOS: bash is used; Windows: cmd is used (see `shell` below).
+# - The defaults below target a dev checkout. On another host, override paths
+#   in a local file merged with -f (never commit machine-specific paths):
+#
+#     # local.yml (git-ignored)
+#     vars:
+#       MYMESSAGES_BIN: C:\tools\mymessages\mymessages.exe
+#       MYMESSAGES_CONFIG: C:\mymessages\mymessages.windows.toml
+#
+# - Evolution API/manager adapters are containerized services and stay in
+#   docker-compose.yml; point mymessages at a running Evolution instance via
+#   [adapters.evolution] in mymessages.toml instead.
+#
+# The mymessages server exposes (see src/api/mod.rs):
+#   /healthz, /readyz        plain health/readiness (also under /v1)
+#   /metrics                 Prometheus metrics (when [observability] enabled)
+#   /v1/*                    REST API and Web UI backend
+
+version: "0.5"
+
+# --- Project -----------------------------------------------------------------
+name: mymessages
+
+# Combined project log; per-process logs go to ./data/logs/<process>.log.
+log_location: ./data/logs/process-compose.log
+log_level: info
+log_length: 3000
+log_configuration:
+  rotation:                # size-bounded, compressed rotation
+    max_size_mb: 10
+    max_backups: 3
+    max_age_days: 7
+    compress: true
+  disable_json: true       # human-readable text instead of JSON lines
+  add_timestamp: true
+  timestamp_format: "2006-01-02 15:04:05.000"
+
+# Shell used to run commands. Defaults are bash on Unix and cmd on Windows;
+# uncomment to force one (e.g. Git Bash on Windows).
+# shell:
+#   shell_command: "bash"
+#   shell_argument: "-c"
+
+# Values usable as {{.VAR}} in commands below; overridable from a merged -f file.
+vars:
+  MYMESSAGES_BIN: ./target/release/mymessages
+  MYMESSAGES_CONFIG: mymessages.toml
+
+# --- MCP control server (optional) -------------------------------------------
+# Lets MCP-capable agents inspect and control this project (list/start/stop
+# processes, read logs). Keep it on localhost: the control tools are powerful.
+mcp_server:
+  host: "127.0.0.1"
+  port: 9002
+  transport: "sse"
+  expose_control_tools: true
+  trusted_hosts:
+    - "localhost"
+    - "127.0.0.1"
+
+processes:
+  mymessages:
+    description: "Local-first messaging vault, search engine and web API"
+    # ${MYMESSAGES_BIN} wins when exported, otherwise the vars default above.
+    command: '{{or "${MYMESSAGES_BIN}" .MYMESSAGES_BIN}} serve --config {{or "${MYMESSAGES_CONFIG}" .MYMESSAGES_CONFIG}}'
+    working_dir: .
+    log_location: ./data/logs/mymessages.log
+    environment:
+      - "RUST_LOG=info"             # debug for verbose startup/query logs
+      - "MYMESSAGES_HOST=0.0.0.0"
+      - "MYMESSAGES_PORT=8765"
+      - "MYMESSAGES_DATA_DIR=./data"
+
+    # Readiness: /readyz answers 503 while the DB is still opening and when the
+    # DB probe cannot take the lock, so "running but useless" shows as not ready.
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        port: 8765
+        path: /v1/readyz
+        scheme: http
+      initial_delay_seconds: 10
+      period_seconds: 15
+      timeout_seconds: 5
+      success_threshold: 1
+      failure_threshold: 3
+
+    # Liveness: /healthz answers 503 when the database stays unresponsive;
+    # process-compose then restarts the process instead of trusting a hang.
+    liveness_probe:
+      http_get:
+        host: 127.0.0.1
+        port: 8765
+        path: /healthz
+        scheme: http
+      initial_delay_seconds: 60
+      period_seconds: 30
+      timeout_seconds: 5
+      success_threshold: 1
+      failure_threshold: 10
+
+    # Restart on crash, on watchdog exit (code 70) and on liveness failures.
+    availability:
+      restart: always
+      backoff_seconds: 5
+      max_restarts: 0              # 0 = unlimited
+    shutdown:
+      signal: 15                  # graceful: flush WAL/checkpoint on shutdown
+      timeout_seconds: 30
+
+  # Optional: Vite dev server for the Web UI (npm --prefix web run dev).
+  # Enable with: process-compose ... up --hide-disabled=false, or delete `disabled`.
+  web-dev:
+    description: "Vite dev server for the Web UI (hot reload)"
+    command: "npm --prefix web run dev"
+    working_dir: .
+    disabled: true
+    log_location: ./data/logs/web-dev.log
+    depends_on:
+      mymessages:
+        condition: process_healthy
