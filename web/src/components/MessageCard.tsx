@@ -164,6 +164,7 @@ export function MessageCard({ msg, hideViewInChat = false }: MessageCardProps) {
             <span
               key={group.emoji}
               data-testid="reaction-chip"
+              role="img"
               title={group.names.join(', ')}
               aria-label={`${group.emoji} ${group.names.join(', ')}`}
               className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[11px] dark:border-slate-600 dark:bg-slate-700/80"
