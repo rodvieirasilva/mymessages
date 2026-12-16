@@ -2,10 +2,14 @@
 //!
 //! A process that deadlocks or stalls on the database goes silent: no logs,
 //! no requests, just a mutex nobody releases. When `[watchdog] enabled = true`,
-//! this task probes the write lock (non-blocking, plus a trivial query) every
+//! this task probes a read connection (same probe as `/healthz`) every
 //! `interval_seconds`, and after `max_failures` consecutive failed probes it
 //! exits with code 70 so a supervisor (process-compose, herdr, Task Scheduler)
 //! can restart the process.
+//!
+//! The probe deliberately never waits on the write lock: a long ingestion
+//! batch or metadata backfill holds it legitimately for minutes, and treating
+//! that as a hang would restart a working service.
 
 use crate::api::state::AppState;
 use std::sync::TryLockError;
@@ -50,9 +54,10 @@ impl TripCounter {
     }
 }
 
-/// One probe: can the write lock be acquired, and does a trivial query run?
+/// One probe: can a read connection be locked, and does a trivial query run?
 fn probe(state: &AppState) -> Result<(), String> {
-    match state.db.try_lock() {
+    let db = state.reader_db().clone();
+    match db.try_lock() {
         Ok(guard) => match guard
             .conn()
             .query_row("SELECT 1", [], |row| row.get::<_, i64>(0))
@@ -60,7 +65,7 @@ fn probe(state: &AppState) -> Result<(), String> {
             Ok(_) => Ok(()),
             Err(e) => Err(format!("query failed: {e}")),
         },
-        Err(TryLockError::WouldBlock) => Err("write lock held by another operation".to_string()),
+        Err(TryLockError::WouldBlock) => Err("read connection busy".to_string()),
         Err(TryLockError::Poisoned(_)) => Err("database lock poisoned".to_string()),
     }
 }
@@ -86,11 +91,17 @@ pub fn spawn_watchdog(state: AppState) {
             ticker.tick().await;
             let result = probe(&state);
             if let Err(reason) = &result {
+                let phase = state
+                    .ingestion
+                    .try_lock()
+                    .map(|g| g.phase.clone())
+                    .unwrap_or_default();
                 warn!(
-                    "DB watchdog: probe failed ({}/{}) - {}",
+                    "DB watchdog: probe failed ({}/{}) - {} (ingestion phase={:?})",
                     counter.failures + 1,
                     max_failures,
-                    reason
+                    reason,
+                    phase
                 );
             }
             if let Some(held) = counter.record(result.is_ok(), Instant::now()) {
