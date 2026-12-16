@@ -18,5 +18,15 @@ pub async fn run_app() -> Result<()> {
         .with_writer(std::io::stderr)
         .with_env_filter(tracing_subscriber::EnvFilter::new(cli.log_filter()))
         .init();
-    execute_command(cli.command).await
+    // Earliest possible log line: if startup hangs, this shows the process really
+    // began (and with which arguments) before any config/DB work happens.
+    tracing::info!(
+        "mymessages v{} starting (pid={}, args={:?})",
+        env!("CARGO_PKG_VERSION"),
+        std::process::id(),
+        std::env::args_os().skip(1).collect::<Vec<_>>()
+    );
+    let command = cli.command;
+    tracing::debug!("CLI parsed; dispatching command");
+    execute_command(command).await
 }

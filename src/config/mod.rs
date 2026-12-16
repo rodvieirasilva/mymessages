@@ -563,6 +563,39 @@ impl Default for ObservabilityConfig {
     }
 }
 
+/// Self-watchdog: probe the database and exit when it stays unresponsive, so
+/// a supervisor (process-compose, herdr, Task Scheduler) can restart a hung
+/// process. Off by default.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WatchdogConfig {
+    /// Enable the watchdog (default: false).
+    #[serde(default)]
+    pub enabled: bool,
+    /// Seconds between database probes (default: 60, minimum 5).
+    #[serde(default = "default_watchdog_interval")]
+    pub interval_seconds: u64,
+    /// Consecutive failed probes before exiting with code 70 (default: 5).
+    #[serde(default = "default_watchdog_max_failures")]
+    pub max_failures: u32,
+}
+
+fn default_watchdog_interval() -> u64 {
+    60
+}
+fn default_watchdog_max_failures() -> u32 {
+    5
+}
+
+impl Default for WatchdogConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval_seconds: default_watchdog_interval(),
+            max_failures: default_watchdog_max_failures(),
+        }
+    }
+}
+
 /// Periodic background maintenance (0 hours = disabled for that job).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MaintenanceConfig {
@@ -615,6 +648,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub maintenance: MaintenanceConfig,
     #[serde(default)]
+    pub watchdog: WatchdogConfig,
+    #[serde(default)]
     pub external_media_roots: Vec<PathBuf>,
     /// Rewrite indexed `external_path` prefixes when the runner (e.g. Docker) mounts
     /// the same media directory at a different path than the indexer.
@@ -636,6 +671,7 @@ impl Default for AppConfig {
             search: SearchConfig::default(),
             observability: ObservabilityConfig::default(),
             maintenance: MaintenanceConfig::default(),
+            watchdog: WatchdogConfig::default(),
             external_media_roots: Vec::new(),
             external_media_path_mappings: BTreeMap::new(),
         }

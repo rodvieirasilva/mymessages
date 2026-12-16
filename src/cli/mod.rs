@@ -6,6 +6,7 @@ pub mod metadata_backfill;
 pub mod serve;
 pub mod uback_poller;
 pub mod update;
+pub mod watchdog;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;

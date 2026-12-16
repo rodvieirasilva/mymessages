@@ -3,6 +3,7 @@ use rusqlite::{Connection, OpenFlags, backup::Backup};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tracing::{debug, info};
 
 pub struct Database {
     conn: Connection,
@@ -11,6 +12,7 @@ pub struct Database {
 impl Database {
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self> {
         let path_ref = path.as_ref();
+        info!("SQLite: opening {:?}", path_ref);
         let raw = path_ref.to_string_lossy();
         let (conn, journal_mode) = if raw.starts_with("file:") || raw.starts_with("sqlite://") {
             let uri = if let Some(rest) = raw.strip_prefix("sqlite://") {
@@ -46,6 +48,7 @@ impl Database {
         };
         let db = Self { conn };
         db.init_schema(&journal_mode)?;
+        info!("SQLite: schema ready");
         Ok(db)
     }
 
@@ -212,6 +215,10 @@ impl Database {
         let sync_mode = cfg.sanitized_synchronous();
         let cache_kb = cfg.sqlite_cache_kb.max(1024);
         let mmap_bytes = cfg.sqlite_mmap_size_mb.saturating_mul(1_048_576);
+        debug!(
+            "SQLite: tuning synchronous={} cache_kb={} mmap_bytes={} busy_timeout_ms={}",
+            sync_mode, cache_kb, mmap_bytes, cfg.sqlite_busy_timeout_ms
+        );
         self.conn.execute_batch(&format!(
             "PRAGMA synchronous = {}; PRAGMA cache_size = -{}; PRAGMA mmap_size = {}; PRAGMA busy_timeout = {};",
             sync_mode, cache_kb, mmap_bytes, cfg.sqlite_busy_timeout_ms
@@ -221,6 +228,10 @@ impl Database {
 
     fn init_schema(&self, journal_mode: &str) -> Result<()> {
         let defaults = crate::config::IngestionConfig::default();
+        info!(
+            "SQLite: setting journal_mode={} and base PRAGMAs",
+            journal_mode
+        );
         self.conn.execute_batch(&format!(
             "
             PRAGMA journal_mode = {};
@@ -236,6 +247,7 @@ impl Database {
             defaults.sqlite_busy_timeout_ms,
             defaults.sqlite_cache_kb.max(1024),
         ))?;
+        debug!("SQLite: base PRAGMAs applied; ensuring base schema");
         self.conn
             .execute_batch(
                 "
@@ -330,7 +342,9 @@ impl Database {
             )
             .context("Failed to initialize database schema")?;
 
+        debug!("SQLite: base schema ensured; running migrations");
         self.run_migrations()?;
+        debug!("SQLite: migrations complete");
         Ok(())
     }
 

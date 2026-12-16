@@ -181,11 +181,17 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             |r| r.get(0),
         )?;
         if !already {
+            tracing::info!(
+                "SQLite: applying migration {} ({}) - this can take a while on large DBs",
+                m.version,
+                m.name
+            );
             conn.execute_batch(m.sql)?;
             conn.execute(
                 "INSERT INTO schema_migrations (version, name) VALUES (?1, ?2)",
                 rusqlite::params![m.version, m.name],
             )?;
+            tracing::info!("SQLite: migration {} applied", m.version);
         }
     }
 

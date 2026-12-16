@@ -9,6 +9,7 @@ use tracing::{error, info, warn};
 use crate::api::create_router;
 use crate::api::state::AppState;
 use crate::cli::uback_poller::spawn_uback_poller;
+use crate::cli::watchdog::spawn_watchdog;
 use crate::config::{AppConfig, expand_tilde};
 use crate::index::{Database, get_vault_stats};
 
@@ -36,7 +37,19 @@ where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
     let t_start = std::time::Instant::now();
+    info!(
+        "serve: starting up (config={:?}, port={:?}, host={:?}, readonly={})",
+        config, port, host, readonly
+    );
+    let t_cfg = std::time::Instant::now();
     let mut cfg = AppConfig::load_or_default(config.as_deref());
+    info!(
+        "serve: configuration loaded in {}ms (host={}, port={}, static_dir={:?})",
+        t_cfg.elapsed().as_millis(),
+        cfg.server.host,
+        cfg.server.port,
+        cfg.server.static_dir
+    );
     if let Some(h) = host {
         cfg.server.host = h;
     }
@@ -66,6 +79,7 @@ where
 
     fs::create_dir_all(&base_data_dir)
         .with_context(|| format!("Failed to create data dir {:?}", base_data_dir))?;
+    info!("serve: data dir ready at {:?}", base_data_dir);
 
     let db_path = cfg
         .get_storage_path("sqlite")
@@ -74,6 +88,7 @@ where
     let static_opt = cfg.server.static_dir.clone().filter(|p| p.exists());
     let addr = format!("{}:{}", cfg.server.host, cfg.server.port);
 
+    info!("serve: binding HTTP listener on {}", addr);
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     info!(
         "HTTP listener bound on http://{} (startup={}ms) — loading database {:?} (memory_mode={})...",
@@ -95,13 +110,19 @@ where
         let t_db = std::time::Instant::now();
         let db_path_c = db_path.clone();
         let cfg_c = cfg.clone();
+        info!("serve: opening database {:?} in background task", db_path_c);
         let db_res = tokio::task::spawn_blocking(move || {
             let db = open_or_recover_db(
                 &db_path_c,
                 memory_mode,
                 cfg_c.ingestion.check_integrity_on_startup,
             )?;
+            info!(
+                "serve: database opened in {}ms; applying SQLite tuning",
+                t_db.elapsed().as_millis()
+            );
             db.apply_tuning(&cfg_c.ingestion)?;
+            info!("serve: SQLite tuning applied; syncing account aliases/groups");
             if !cfg_c.server.readonly {
                 if !cfg_c.accounts.aliases.is_empty()
                     && let Err(e) =
@@ -116,6 +137,7 @@ where
                     warn!("Failed to sync account groups: {}", e);
                 }
             }
+            info!("serve: building application state");
             let state = AppState::new(db, base_data_dir, cfg_c);
             Ok::<AppState, anyhow::Error>(state)
         })
@@ -146,6 +168,7 @@ where
                     addr
                 );
 
+                spawn_watchdog(state.clone());
                 if state.config.server.readonly {
                     info!(
                         "Server running in READ-ONLY mode: all ingestion pollers, webhooks, and background embeddings are disabled."
@@ -316,6 +339,61 @@ where
     cleanup_temp_files();
     info!("Shutdown complete.");
     Ok(())
+}
+
+/// Probes the database on an interval and exits when it stays locked, so a
+/// supervisor restarts a hung process instead of leaving it "green".
+fn spawn_watchdog(state: AppState) {
+    let cfg = state.config.watchdog.clone();
+    if !cfg.enabled {
+        return;
+    }
+    let interval = Duration::from_secs(cfg.interval_seconds.max(5));
+    let max_failures = cfg.max_failures.max(1);
+    info!(
+        "Watchdog enabled: probing the database every {}s, exiting after {} consecutive failures",
+        interval.as_secs(),
+        max_failures
+    );
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(interval);
+        let mut failures: u32 = 0;
+        loop {
+            ticker.tick().await;
+            let db = state.reader_db().clone();
+            let ok = tokio::task::spawn_blocking(move || match db.try_lock() {
+                Ok(guard) => guard
+                    .conn()
+                    .query_row("SELECT 1", [], |row| row.get::<_, i64>(0))
+                    .is_ok(),
+                Err(_) => false,
+            })
+            .await
+            .unwrap_or(false);
+            if ok {
+                if failures > 0 {
+                    info!(
+                        "Watchdog: database responsive again after {} failed checks",
+                        failures
+                    );
+                }
+                failures = 0;
+                continue;
+            }
+            failures += 1;
+            warn!(
+                "Watchdog: database unresponsive ({}/{})",
+                failures, max_failures
+            );
+            if failures >= max_failures {
+                error!(
+                    "Watchdog: database unresponsive for {} checks - exiting (code 70) so the supervisor can restart",
+                    failures
+                );
+                std::process::exit(70);
+            }
+        }
+    });
 }
 
 fn spawn_embedding_backfill_worker(state: AppState) {

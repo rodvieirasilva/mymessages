@@ -80,6 +80,8 @@ pub struct AppState {
     pub metrics: Arc<MetricsRegistry>,
     pub rate_limiter: Arc<crate::api::rate_limit::RateLimiter>,
     pub update_status: Arc<Mutex<crate::cli::update::UpdateStatus>>,
+    /// Process start, for uptime in /healthz.
+    pub started_at: std::time::Instant,
 }
 
 impl AppState {
@@ -98,6 +100,11 @@ impl AppState {
         let mut read_pool = Vec::new();
         if config.ingestion.separate_read_connection && !config.ingestion.memory_mode {
             let pool_size = config.ingestion.sqlite_read_pool_size.clamp(1, 16);
+            tracing::info!(
+                "AppState: opening {} read-only SQLite connection(s) for {:?}",
+                pool_size,
+                db_path
+            );
             for _ in 0..pool_size {
                 if let Ok(rdb) = Database::open_read_only_with_config(&db_path, &config.ingestion) {
                     read_pool.push(Arc::new(Mutex::new(rdb)));
@@ -105,6 +112,10 @@ impl AppState {
                     break;
                 }
             }
+            tracing::info!(
+                "AppState: {} read-only connection(s) ready",
+                read_pool.len()
+            );
         }
         let read_db = read_pool.first().cloned();
 
@@ -151,6 +162,7 @@ impl AppState {
                 config_rate_limit.1,
             )),
             update_status: Arc::new(Mutex::new(initial_update)),
+            started_at: std::time::Instant::now(),
         }
     }
 
