@@ -42,18 +42,11 @@ impl WebhookResult {
 fn verify_webhook_secret(
     headers: &axum::http::HeaderMap,
     body: &[u8],
-    secret_env: Option<&str>,
+    secret: Option<&str>,
     label: &str,
 ) -> Result<(), (StatusCode, String)> {
-    let Some(env_name) = secret_env.filter(|s| !s.trim().is_empty()) else {
+    let Some(secret) = secret else {
         return Ok(());
-    };
-    let creds = crate::config::CredentialsStore::load(None);
-    let Some(secret) = creds.get(env_name) else {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            format!("{} webhook secret env {} is not set", label, env_name),
-        ));
     };
     let header = |name: &str| {
         headers
@@ -70,7 +63,7 @@ fn verify_webhook_secret(
     let provided =
         header("x-webhook-signature").map(|v| v.trim_start_matches("sha256=").to_string());
     if let Some(sig) = provided {
-        if hmac_hex_matches(&secret, &signed_body, &sig) {
+        if hmac_hex_matches(secret, &signed_body, &sig) {
             return Ok(());
         }
         return Err((
@@ -85,7 +78,7 @@ fn verify_webhook_secret(
         let signed = [event_id.as_bytes(), b".", ts.as_bytes(), b".", body].concat();
         for part in sig_header.split(' ') {
             let encoded = part.trim_start_matches("v1,");
-            if hmac_b64_matches(&secret, &signed, encoded) {
+            if hmac_b64_matches(secret, &signed, encoded) {
                 return Ok(());
             }
         }
@@ -272,7 +265,10 @@ pub async fn waxum_webhook_handler(
     if !cfg.enabled {
         return Err((StatusCode::FORBIDDEN, "Waxum adapter is disabled".into()));
     }
-    verify_webhook_secret(&headers, &body, cfg.webhook_secret_env.as_deref(), "waxum")?;
+    let secret = cfg
+        .resolve_webhook_secret(&crate::config::CredentialsStore::load(None))
+        .map_err(|e| (StatusCode::UNAUTHORIZED, e))?;
+    verify_webhook_secret(&headers, &body, secret.as_deref(), "waxum")?;
     let payload: Value = serde_json::from_slice(&body)
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid JSON body: {}", e)))?;
 
@@ -374,12 +370,10 @@ pub async fn telegram_webhook_handler(
     if !cfg.enabled {
         return Err((StatusCode::FORBIDDEN, "Telegram adapter is disabled".into()));
     }
-    verify_webhook_secret(
-        &headers,
-        &body,
-        cfg.webhook_secret_env.as_deref(),
-        "telegram",
-    )?;
+    let secret = cfg
+        .resolve_webhook_secret(&crate::config::CredentialsStore::load(None))
+        .map_err(|e| (StatusCode::UNAUTHORIZED, e))?;
+    verify_webhook_secret(&headers, &body, secret.as_deref(), "telegram")?;
     let payload: Value = serde_json::from_slice(&body)
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid JSON body: {}", e)))?;
 

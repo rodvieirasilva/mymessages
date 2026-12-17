@@ -16,7 +16,7 @@ pub struct WaxumApi {
 impl WaxumApi {
     pub fn from_config(cfg: &WaxumAdapterConfig) -> Self {
         let creds = CredentialsStore::load(None);
-        let token = creds.get(&cfg.api_key_env).filter(|t| !t.trim().is_empty());
+        let token = cfg.resolve_api_key(&creds);
         Self {
             base_url: cfg.api_url.trim_end_matches('/').to_string(),
             token,

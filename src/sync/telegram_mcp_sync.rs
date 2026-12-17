@@ -40,7 +40,7 @@ pub fn run_telegram_history_pass(
     let mcp = TelegramMcp::from_config(cfg);
     if !mcp.has_token() {
         bail!(
-            "telegram history sync needs {} (env or ~/.credentials)",
+            "telegram history sync needs an MCP token: set [adapters.telegram] token or {} (env or ~/.credentials)",
             cfg.token_env
         );
     }
@@ -429,14 +429,14 @@ pub fn ensure_telegram_events(cfg: &TelegramAdapterConfig) -> Result<bool> {
         );
         return Ok(false);
     };
-    let Some(env) = cfg.webhook_secret_env.as_deref() else {
+    let Some(secret) = cfg
+        .resolve_webhook_secret(&CredentialsStore::load(None))
+        .ok()
+        .flatten()
+    else {
         warn!(
-            "telegram webhook subscription skipped: webhook_secret_env is not set (needs a whsec_ secret)"
+            "telegram webhook subscription skipped: no webhook secret configured ([adapters.telegram] webhook_secret or webhook_secret_env, needs a whsec_ secret)"
         );
-        return Ok(false);
-    };
-    let Some(secret) = CredentialsStore::load(None).get(env) else {
-        warn!("telegram webhook subscription skipped: {} is not set", env);
         return Ok(false);
     };
     let mcp = TelegramMcp::from_config(cfg);

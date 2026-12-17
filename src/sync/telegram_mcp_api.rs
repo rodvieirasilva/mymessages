@@ -21,7 +21,7 @@ impl TelegramMcp {
         let creds = CredentialsStore::load(None);
         Self {
             url: cfg.mcp_url.clone(),
-            token: creds.get(&cfg.token_env).filter(|t| !t.trim().is_empty()),
+            token: cfg.resolve_token(&creds),
             session_id: Mutex::new(None),
             agent: ureq::AgentBuilder::new()
                 .timeout(Duration::from_secs(60))

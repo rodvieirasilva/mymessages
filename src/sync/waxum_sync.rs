@@ -214,7 +214,7 @@ pub fn run_waxum_history_pass(
     let api = WaxumApi::from_config(cfg);
     if !api.has_token() {
         bail!(
-            "waxum history sync needs {} (env or ~/.credentials)",
+            "waxum history sync needs an API token: set [adapters.waxum] api_key or {} (env or ~/.credentials)",
             cfg.api_key_env
         );
     }
@@ -574,17 +574,14 @@ pub fn ensure_waxum_webhooks(cfg: &WaxumAdapterConfig) -> Result<usize> {
     };
     let api = WaxumApi::from_config(cfg);
     if !api.has_token() {
-        bail!("waxum webhook registration needs {}", cfg.api_key_env);
+        bail!(
+            "waxum webhook registration needs an API token: set [adapters.waxum] api_key or {}",
+            cfg.api_key_env
+        );
     }
-    let secret = match cfg.webhook_secret_env.as_deref() {
-        Some(env) => Some(CredentialsStore::load(None).get(env).ok_or_else(|| {
-            anyhow::anyhow!(
-                "{} is not set; refusing to register an unsigned webhook",
-                env
-            )
-        })?),
-        None => None,
-    };
+    let secret = cfg
+        .resolve_webhook_secret(&CredentialsStore::load(None))
+        .map_err(|e| anyhow::anyhow!("{}; refusing to register an unsigned webhook", e))?;
     ensure_waxum_webhooks_with_api(cfg, &api, base, secret.as_deref())
 }
 

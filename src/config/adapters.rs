@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+use super::CredentialsStore;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EvolutionAdapterConfig {
     pub enabled: bool,
@@ -161,9 +163,16 @@ pub struct WaxumAdapterConfig {
     /// Env var (or credentials file key) holding the superadmin bearer token.
     #[serde(default = "default_waxum_api_key_env")]
     pub api_key_env: String,
+    /// Literal superadmin bearer token; takes precedence over `api_key_env`.
+    /// Use it where env vars are unavailable (e.g. a Windows service).
+    #[serde(default)]
+    pub api_key: Option<String>,
     /// Env var holding the HMAC secret shared with waxum's webhook config.
     #[serde(default)]
     pub webhook_secret_env: Option<String>,
+    /// Literal HMAC secret; takes precedence over `webhook_secret_env`.
+    #[serde(default)]
+    pub webhook_secret: Option<String>,
     /// Register the webhook on every configured session at startup.
     #[serde(default = "default_true")]
     pub register_webhook: bool,
@@ -207,7 +216,9 @@ impl Default for WaxumAdapterConfig {
             webhook_path: "/v1/webhook/waxum".into(),
             api_url: "http://127.0.0.1:3451".into(),
             api_key_env: default_waxum_api_key_env(),
+            api_key: None,
             webhook_secret_env: None,
+            webhook_secret: None,
             register_webhook: true,
             history: HistorySyncConfig::default(),
             download_media: true,
@@ -229,9 +240,15 @@ pub struct TelegramAdapterConfig {
     /// Env var (or credentials file key) holding the MCP bearer token.
     #[serde(default = "default_telegram_token_env")]
     pub token_env: String,
+    /// Literal MCP bearer token; takes precedence over `token_env`.
+    #[serde(default)]
+    pub token: Option<String>,
     /// Env var holding the HMAC secret used to verify pushed webhook payloads.
     #[serde(default)]
     pub webhook_secret_env: Option<String>,
+    /// Literal HMAC secret; takes precedence over `webhook_secret_env`.
+    #[serde(default)]
+    pub webhook_secret: Option<String>,
     #[serde(default)]
     pub history: HistorySyncConfig,
     /// Download media referenced by history messages.
@@ -258,11 +275,79 @@ impl Default for TelegramAdapterConfig {
             webhook_path: "/v1/webhook/telegram".into(),
             mcp_url: "http://127.0.0.1:8765/mcp".into(),
             token_env: default_telegram_token_env(),
+            token: None,
             webhook_secret_env: None,
+            webhook_secret: None,
             history: HistorySyncConfig::default(),
             download_media: true,
             media_dir: None,
             webhook_base_url: None,
+        }
+    }
+}
+
+fn non_empty(value: Option<&String>) -> Option<String> {
+    value
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn non_empty_name(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|s| !s.is_empty())
+}
+
+impl WaxumAdapterConfig {
+    /// Superadmin token: the literal `api_key` wins, else the env/credentials
+    /// entry named by `api_key_env`.
+    pub fn resolve_api_key(&self, creds: &CredentialsStore) -> Option<String> {
+        non_empty(self.api_key.as_ref()).or_else(|| {
+            creds
+                .get(&self.api_key_env)
+                .filter(|t| !t.trim().is_empty())
+        })
+    }
+
+    /// Webhook HMAC secret; `Err` when an env name is configured but unset.
+    pub fn resolve_webhook_secret(
+        &self,
+        creds: &CredentialsStore,
+    ) -> Result<Option<String>, String> {
+        if let Some(secret) = non_empty(self.webhook_secret.as_ref()) {
+            return Ok(Some(secret));
+        }
+        match non_empty_name(self.webhook_secret_env.as_deref()) {
+            Some(env) => creds
+                .get(env)
+                .map(Some)
+                .ok_or_else(|| format!("waxum webhook secret env {} is not set", env)),
+            None => Ok(None),
+        }
+    }
+}
+
+impl TelegramAdapterConfig {
+    /// MCP token: the literal `token` wins, else the env/credentials entry
+    /// named by `token_env`.
+    pub fn resolve_token(&self, creds: &CredentialsStore) -> Option<String> {
+        non_empty(self.token.as_ref())
+            .or_else(|| creds.get(&self.token_env).filter(|t| !t.trim().is_empty()))
+    }
+
+    /// Webhook HMAC secret; `Err` when an env name is configured but unset.
+    pub fn resolve_webhook_secret(
+        &self,
+        creds: &CredentialsStore,
+    ) -> Result<Option<String>, String> {
+        if let Some(secret) = non_empty(self.webhook_secret.as_ref()) {
+            return Ok(Some(secret));
+        }
+        match non_empty_name(self.webhook_secret_env.as_deref()) {
+            Some(env) => creds
+                .get(env)
+                .map(Some)
+                .ok_or_else(|| format!("telegram webhook secret env {} is not set", env)),
+            None => Ok(None),
         }
     }
 }
@@ -279,4 +364,73 @@ pub struct AdaptersConfig {
     pub waxum: Option<WaxumAdapterConfig>,
     #[serde(default)]
     pub telegram: Option<TelegramAdapterConfig>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn creds(pairs: &[(&str, &str)]) -> CredentialsStore {
+        CredentialsStore::from_map(
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect::<HashMap<_, _>>(),
+        )
+    }
+
+    #[test]
+    fn test_literal_secrets_parse_from_toml() {
+        let cfg: WaxumAdapterConfig =
+            toml::from_str("api_key = \"tok\"\nwebhook_secret = \"whsec\"\n").unwrap();
+        assert_eq!(cfg.api_key.as_deref(), Some("tok"));
+        assert_eq!(cfg.webhook_secret.as_deref(), Some("whsec"));
+        let tg: TelegramAdapterConfig = toml::from_str("token = \"mcp\"\n").unwrap();
+        assert_eq!(tg.token.as_deref(), Some("mcp"));
+    }
+
+    #[test]
+    fn test_waxum_api_key_prefers_literal_over_env() {
+        let store = creds(&[("WAXUM_SUPERADMIN_TOKEN", "from-env")]);
+        let mut cfg = WaxumAdapterConfig::default();
+        assert_eq!(cfg.resolve_api_key(&store).as_deref(), Some("from-env"));
+        cfg.api_key = Some("literal".into());
+        assert_eq!(cfg.resolve_api_key(&store).as_deref(), Some("literal"));
+        cfg.api_key = Some("   ".into());
+        assert_eq!(cfg.resolve_api_key(&store).as_deref(), Some("from-env"));
+    }
+
+    #[test]
+    fn test_waxum_webhook_secret_resolution() {
+        let store = creds(&[("WH_SECRET", "from-env")]);
+        let mut cfg = WaxumAdapterConfig::default();
+        assert_eq!(cfg.resolve_webhook_secret(&store), Ok(None));
+        cfg.webhook_secret_env = Some("MISSING".into());
+        assert!(
+            cfg.resolve_webhook_secret(&store)
+                .unwrap_err()
+                .contains("MISSING")
+        );
+        cfg.webhook_secret_env = Some("WH_SECRET".into());
+        assert_eq!(
+            cfg.resolve_webhook_secret(&store),
+            Ok(Some("from-env".into()))
+        );
+        cfg.webhook_secret = Some("literal".into());
+        assert_eq!(
+            cfg.resolve_webhook_secret(&store),
+            Ok(Some("literal".into()))
+        );
+    }
+
+    #[test]
+    fn test_telegram_token_prefers_literal_over_env() {
+        let store = creds(&[("TELEGRAM_MCP_HTTP_TOKEN", "from-env")]);
+        let mut cfg = TelegramAdapterConfig::default();
+        assert_eq!(cfg.resolve_token(&store).as_deref(), Some("from-env"));
+        cfg.token = Some("literal".into());
+        assert_eq!(cfg.resolve_token(&store).as_deref(), Some("literal"));
+        assert_eq!(cfg.resolve_webhook_secret(&store), Ok(None));
+    }
 }

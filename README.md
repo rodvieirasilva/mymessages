@@ -235,7 +235,9 @@ enabled = false
 webhook_path = "/v1/webhook/waxum"
 api_url = "http://waxum.home.arpa"
 api_key_env = "WAXUM_SUPERADMIN_TOKEN"
+# api_key = "..."                  # literal token instead of the env var
 # webhook_secret_env = "WAXUM_WEBHOOK_SECRET"
+# webhook_secret = "..."           # literal HMAC secret instead of the env var
 # webhook_base_url = "http://mymessages.home.arpa"
 
 [adapters.waxum.history]
@@ -249,6 +251,7 @@ poll_interval_seconds = 300
 enabled = false
 mcp_url = "http://telegram.home.arpa/mcp"
 token_env = "TELEGRAM_MCP_HTTP_TOKEN"
+# token = "..."                    # literal token instead of the env var
 media_dir = "./data/media/telegram"
 
 [adapters.telegram.history]

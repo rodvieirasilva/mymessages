@@ -113,7 +113,7 @@ WhatsApp sometimes addresses a *person* by LID instead of their phone number. Ma
 `mymessages merge-chat <from-conversation-id> <to-conversation-id>` merges a chat that was already split this way. There is no adapter-wide media dir: each session declares its own destination (falling back to `<data_dir>/media/waxum`), and every configured dir is an allowed media root so attachments stream correctly from all of them.
 
 ### Webhook Registration
-With `register_webhook = true` and `webhook_base_url` set, the server ensures every waxum session has a webhook pointing at `<webhook_base_url><webhook_path>` on startup. Set `webhook_secret_env` to have deliveries HMAC-signed (`X-Webhook-Timestamp` + `X-Webhook-Signature: sha256=<hex>`); the adapter verifies it when configured.
+With `register_webhook = true` and `webhook_base_url` set, the server ensures every waxum session has a webhook pointing at `<webhook_base_url><webhook_path>` on startup. Set `webhook_secret_env` (or the literal `webhook_secret`) to have deliveries HMAC-signed (`X-Webhook-Timestamp` + `X-Webhook-Signature: sha256=<hex>`); the adapter verifies it when configured.
 
 > **Public URL required:** waxum's SSRF guard (like telegram-mcp's) refuses webhook targets that resolve to private/LAN addresses, so `webhook_base_url` must be a publicly routable `http(s)` URL (e.g. a Tailscale Funnel or Cloudflare Tunnel hostname). Without one, registration logs a warning and history sync remains the working ingestion path.
 
