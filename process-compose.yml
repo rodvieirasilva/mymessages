@@ -83,20 +83,25 @@ processes:
       - "MYMESSAGES_HOST=0.0.0.0"
       - "MYMESSAGES_PORT=8765"
       - "MYMESSAGES_DATA_DIR=./data"
+      # When run as a Windows service (LocalSystem), ~/.credentials resolves to
+      # the system profile - point the app at the real credentials file instead:
+      # - "MYMESSAGES_CREDENTIALS_FILE=C:/Users/<you>/.credentials"
 
     # Readiness: /readyz answers 503 while the DB is still opening and when the
     # DB probe cannot take the lock, so "running but useless" shows as not ready.
+    # Generous timings: startup work (DB open, FTS, stats warm-up) on a large DB
+    # over SMB/NAS can easily exceed a few seconds.
     readiness_probe:
       http_get:
         host: 127.0.0.1
         port: 8765
         path: /v1/readyz
         scheme: http
-      initial_delay_seconds: 10
-      period_seconds: 15
-      timeout_seconds: 5
+      initial_delay_seconds: 60
+      period_seconds: 20
+      timeout_seconds: 10
       success_threshold: 1
-      failure_threshold: 3
+      failure_threshold: 5
 
     # Liveness: /healthz answers 503 when the database stays unresponsive;
     # process-compose then restarts the process instead of trusting a hang.
